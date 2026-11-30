@@ -1,0 +1,119 @@
+{
+  "schema": "qml-exp009-upstream-download-verification-v1",
+  "model": "Qwen/Qwen2.5-3B-Instruct",
+  "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+  "upstream_api_sha256": "1813496a2f2d0f12cb25c7f4d41afe60b2e55b8ae136003c8c90c0d55d3317fa",
+  "total_checkpoint_bytes": 6171926992,
+  "files": [
+    {
+      "rfilename": "config.json",
+      "expected_bytes": 661,
+      "actual_bytes": 661,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "eed00b17e22553979d090fa492e587e92885e328914c8e0b0b78f0a0d3576b3b",
+      "upstream_git_blob_id": "51b83fbd4e2d363b60235b9c8d494046a83c1cbf",
+      "verified_git_blob_id": "51b83fbd4e2d363b60235b9c8d494046a83c1cbf",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "generation_config.json",
+      "expected_bytes": 242,
+      "actual_bytes": 242,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "ea35dfb6fc5051b01114f9b995820d55dab01ed33ee490f6378b442af82c09f9",
+      "upstream_git_blob_id": "bf077f03dc569cfb8a90b3ec1ad20365a620bad6",
+      "verified_git_blob_id": "bf077f03dc569cfb8a90b3ec1ad20365a620bad6",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "LICENSE",
+      "expected_bytes": 7388,
+      "actual_bytes": 7388,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "ef52482bb785733093dc9a2e8edd8e764c77d12d8e9d8f10a80c9b547d32d0f9",
+      "upstream_git_blob_id": "ed317377ac0abff39f17eec693ce664f4b8152af",
+      "verified_git_blob_id": "ed317377ac0abff39f17eec693ce664f4b8152af",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "merges.txt",
+      "expected_bytes": 1671839,
+      "actual_bytes": 1671839,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "upstream_git_blob_id": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+      "verified_git_blob_id": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "model-00001-of-00002.safetensors",
+      "expected_bytes": 3968658944,
+      "actual_bytes": 3968658944,
+      "upstream_lfs_sha256": "67347b23fb4165b652eb6611f5e1f2a06dfcddba8e909df1b2b0b1857bee06c2",
+      "local_sha256": "67347b23fb4165b652eb6611f5e1f2a06dfcddba8e909df1b2b0b1857bee06c2",
+      "upstream_git_blob_id": "023b91070b9cfb1f9ab22fe215519bd786db6906",
+      "verified_git_blob_id": null,
+      "status": "PASS"
+    },
+    {
+      "rfilename": "model-00002-of-00002.safetensors",
+      "expected_bytes": 2203268048,
+      "actual_bytes": 2203268048,
+      "upstream_lfs_sha256": "a40d941d0e7e0b966ad8b62bb6d6b7c88cce1299197b599d9d0a4ce59aabfc1d",
+      "local_sha256": "a40d941d0e7e0b966ad8b62bb6d6b7c88cce1299197b599d9d0a4ce59aabfc1d",
+      "upstream_git_blob_id": "02754809bbcaf9c3f1a667c1ca0c3b153d6d72ac",
+      "verified_git_blob_id": null,
+      "status": "PASS"
+    },
+    {
+      "rfilename": "model.safetensors.index.json",
+      "expected_bytes": 35581,
+      "actual_bytes": 35581,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "bc8aaa0c87d4335177e01c765f1de0db81661c67c1a72fbfb0d521b09f5ddc56",
+      "upstream_git_blob_id": "38047c6284a25427043f0ab040f623a2a20dd093",
+      "verified_git_blob_id": "38047c6284a25427043f0ab040f623a2a20dd093",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "README.md",
+      "expected_bytes": 4930,
+      "actual_bytes": 4930,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "2c74693e6ae36ba878124d465195b4dad0f71035b54ece1c9fd1553cc497ef8c",
+      "upstream_git_blob_id": "0b87f6362ee8ad33b2223afb47134264380f13fe",
+      "verified_git_blob_id": "0b87f6362ee8ad33b2223afb47134264380f13fe",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "tokenizer_config.json",
+      "expected_bytes": 7305,
+      "actual_bytes": 7305,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+      "upstream_git_blob_id": "07bfe0640cb5a0037f9322287fbfc682806cf672",
+      "verified_git_blob_id": "07bfe0640cb5a0037f9322287fbfc682806cf672",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "tokenizer.json",
+      "expected_bytes": 7031645,
+      "actual_bytes": 7031645,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "upstream_git_blob_id": "443909a61d429dff23010e5bddd28ff530edda00",
+      "verified_git_blob_id": "443909a61d429dff23010e5bddd28ff530edda00",
+      "status": "PASS"
+    },
+    {
+      "rfilename": "vocab.json",
+      "expected_bytes": 2776833,
+      "actual_bytes": 2776833,
+      "upstream_lfs_sha256": null,
+      "local_sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "upstream_git_blob_id": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "verified_git_blob_id": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "status": "PASS"
+    }
+  ]
+}

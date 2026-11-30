@@ -121,6 +121,10 @@ text-only exp-008 report and raw prompt outputs are tracked at the user's reques
 
 Experiment [008](experiments/exp-008-real-world-prompt-comparison.toml) adds two exact everyday and strict-format prompts over the existing 14B INT3, INT2 and QMR-200 artifacts. See the [report](docs/REAL_WORLD_COMPRESSION_PROMPT_EXPERIMENT.md) and [machine-readable raw responses and token IDs](experiments/exp-008-real-world-prompt-comparison/results.json). The BF16 text-generation baseline was not run; all three compressed variants failed literal JSON-only formatting by emitting Markdown fences. This two-prompt sample is illustrative, not a broad benchmark.
 
+### EXP-009 — smaller-model BF16 baseline and INT4
+
+The original 14B BF16 checkpoint was not safely runnable at preflight (29.54 GB of checkpoint files versus 15.51 GB free RAM), so EXP-009 used pinned `Qwen/Qwen2.5-3B-Instruct` instead. With the exact EXP-008 prompts and tokenizer/template, a 768-token cap, and CPU inference, both the 3B BF16 baseline and calibrated INT4 completed one run per prompt. Both returned the requested JSON as an unfenced, valid object; this does **not** answer whether the distinct 14B BF16 model would fence it. INT3, INT2, QMR-200, QMR-175 and QMR-150 were skipped after the free-RAM calibration gate failed. See the [EXP-009 report](docs/EXP-009_ORIGINAL_MODEL_BASELINE.md), [machine-readable results and raw responses](experiments/exp-009-bf16-baseline/results/results.json), and [full copy-ready Reddit response](experiments/exp-009-bf16-baseline/REDDIT_RESPONSE.md). Qwen Research License: non-commercial use only unless separately licensed. EXP-008 remains unchanged and is not combined with these CPU/768-token measurements.
+
 ### Historical exp-006 — Qwen2.5-7B-Instruct
 
 The following measurements are retained from [exp-006](experiments/exp-006-event-horizon-wave3-7b-sub2bit.toml), recorded for Qwen2.5-7B-Instruct on an i9-14900HX, RTX 4070 Laptop GPU (8 GB), Windows 11 and the specified short evaluation corpus. They were **not rerun during repository restoration**.

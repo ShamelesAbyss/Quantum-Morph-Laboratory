@@ -1,0 +1,136 @@
+{
+  "schema": "qml-exp009-original-model-baseline-results-v1",
+  "experiment_id": "exp-009",
+  "status": "complete_with_resource_skips",
+  "run_commit": "f22301aa647720f1f954671cf9dd90c340e5b815",
+  "original_exp008_model_preflight": {
+    "model": "Qwen/Qwen2.5-Coder-14B-Instruct",
+    "checkpoint_bytes": 29540133960,
+    "preflight_free_ram_bytes": 15510949888,
+    "status": "not_run_unsafe_resource_preflight",
+    "reason": "The checkpoint alone exceeded measured free RAM before runtime overhead; no overcommit/OOM run was attempted."
+  },
+  "selected_model": {
+    "identifier": "Qwen/Qwen2.5-3B-Instruct",
+    "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "parameters": 3085938688,
+    "source_checkpoint_bytes": 6171926992,
+    "license": "Qwen Research License; non-commercial use only unless separately licensed",
+    "source_verification": "results/source-verification.json",
+    "tokenizer_parity": "results/tokenizer-parity.json"
+  },
+  "protocol": {
+    "exact_exp008_user_prompts": true,
+    "system_prompt": "You are Qwen, created by Alibaba Cloud. You are a helpful assistant.",
+    "tokenizer_json_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+    "tokenizer_byte_identical_to_exp008": true,
+    "chat_template_exact_match": true,
+    "prompt_A_input_tokens": 81,
+    "prompt_B_input_tokens": 109,
+    "temperature": 0.0,
+    "seed": 42,
+    "decoding": "greedy",
+    "kv_cache": "INT8",
+    "context_limit": 1024,
+    "max_new_tokens": 768,
+    "backend": "Rayon Multi-Threaded CPU",
+    "rayon_threads": 8,
+    "runs_per_prompt_per_variant": 1
+  },
+  "hardware": {
+    "os": "Windows 11 Home build 26300",
+    "cpu": "Intel Core i9-14900HX",
+    "physical_cores": 24,
+    "logical_processors": 32,
+    "total_ram_bytes": 34124718080,
+    "gpu_requested": false
+  },
+  "bf16_fidelity_comparison": {
+    "status": "complete",
+    "tensors_compared": 253,
+    "source_tensor_count": 434,
+    "mean_relative_frobenius_error": 0.0,
+    "max_relative_frobenius_error": 0.0,
+    "mean_matvec_relative_error": 0.0,
+    "max_matvec_relative_error": 0.0,
+    "scope_limitation": "Comparison covers 253 tensors, not all 434 source tensors."
+  },
+  "variants": [
+    {
+      "representation": "bf16",
+      "status": "complete",
+      "artifact_bytes": 6172432824,
+      "effective_bits_per_parameter_including_complete_qmf": 16.001439945653257,
+      "qmf_sha256": "c50e842380be0e67a93b32ff6271c147812072a2eb4b052abfcb22559e9d6467",
+      "sampled_peak_process_working_set_bytes": 6248873984,
+      "stage_elapsed_seconds": 1066.8738107,
+      "raw_generation_record": "results/response-bf16-run01.json",
+      "process_measurement": "results/generation-bf16.process.json",
+      "prompt_A": {
+        "generated_tokens": 555,
+        "tokens_per_second_reported": 0.8804355792425335,
+        "elapsed_seconds": 630.3780425,
+        "termination_reason": "eos"
+      },
+      "prompt_B": {
+        "generated_tokens": 33,
+        "tokens_per_second_reported": 0.23020467714097484,
+        "elapsed_seconds": 143.3532593,
+        "termination_reason": "eos",
+        "literal_json_valid": true,
+        "markdown_fence": false,
+        "exact_key_order": true,
+        "exact_values_and_integer": true,
+        "instruction_following_pass": true
+      }
+    },
+    {
+      "representation": "int4",
+      "method": "INT4_Q4_0 symmetric, group size 32; native calibrated resonance-ladder",
+      "status": "complete",
+      "artifact_bytes": 1736764833,
+      "effective_bits_per_parameter_including_complete_qmf": 4.502396213518031,
+      "qmf_sha256": "36d789777c6d490a7d982d2fd6106f61716fc1b3a24e0477501de2084d58650a",
+      "sampled_peak_process_working_set_bytes": 1809485824,
+      "stage_elapsed_seconds": 3722.4926294,
+      "raw_generation_record": "results/response-int4-run01.json",
+      "process_measurement": "results/generation-int4.process.json",
+      "prompt_A": {
+        "generated_tokens": 531,
+        "tokens_per_second_reported": 0.17830460199463252,
+        "elapsed_seconds": 2978.0580748,
+        "termination_reason": "eos"
+      },
+      "prompt_B": {
+        "generated_tokens": 33,
+        "tokens_per_second_reported": 0.04881878894114838,
+        "elapsed_seconds": 675.9716887,
+        "termination_reason": "eos",
+        "literal_json_valid": true,
+        "markdown_fence": false,
+        "exact_key_order": true,
+        "exact_values_and_integer": true,
+        "instruction_following_pass": true
+      }
+    }
+  ],
+  "compression_tier_manifest": "results/compression-tier-manifest.json",
+  "compression_tier_status": {
+    "int4": "complete",
+    "int3": "not_run_insufficient_free_ram",
+    "int2": "not_run_insufficient_free_ram",
+    "qmr-200": "not_run_insufficient_free_ram",
+    "qmr-175": "not_run_insufficient_free_ram",
+    "qmr-150": "not_run_insufficient_free_ram"
+  },
+  "generation_attempt_manifest": "results/generation-attempt-manifest.json",
+  "limitations": [
+    "The EXP-008 14B model's BF16 text-generation baseline was not safely run.",
+    "Only BF16 and INT4 generated the prompts; five requested compression tiers were skipped below a 21 GiB free-RAM calibration threshold.",
+    "One greedy sample per prompt and variant; no repeated trials or statistical claim.",
+    "EXP-008 used a different 14B checkpoint, WGPU/Vulkan backend, and 384-token output cap; performance numbers are not directly comparable.",
+    "Process working set is sampled per process and is not system-wide peak RAM; total GPU memory was not measured.",
+    "BF16 numerical fidelity comparison covers 253 of 434 source tensors.",
+    "The Qwen Research License is non-commercial unless separately licensed."
+  ]
+}

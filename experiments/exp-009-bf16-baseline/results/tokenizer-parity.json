@@ -1,0 +1,36 @@
+{
+  "schema": "qml-exp009-tokenizer-parity-v1",
+  "candidate_model": "Qwen/Qwen2.5-3B-Instruct",
+  "candidate_revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+  "candidate_tokenizer_bytes": 7031645,
+  "candidate_tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "exp008_tokenizer_bytes": 7031645,
+  "exp008_tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "tokenizer_json_byte_identity": true,
+  "candidate_tokenizer_config_sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+  "exp008_tokenizer_config_sha256": "959e7f1d9a1b7641a6d6ce05ca97b75c7894fcb66cbe5a040406458fb1128ee4",
+  "tokenizer_config_files_byte_identical": false,
+  "chat_template_exact_string_match": true,
+  "chat_template_sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+  "prompt_token_counts_from_exp008": {
+    "B": 109,
+    "A": 81
+  },
+  "runner_enforces_formatted_prompt_and_counts": true,
+  "architecture": {
+    "architectures": [
+      "Qwen2ForCausalLM"
+    ],
+    "attention_heads": 16,
+    "kv_heads": 2,
+    "hidden_size": 2048,
+    "vocab_size": 151936,
+    "dtype": "bfloat16",
+    "intermediate_size": 11008,
+    "tie_word_embeddings": true,
+    "model_type": "qwen2",
+    "layers": 36
+  },
+  "source_verification_manifest_sha256": "f1aea24fb9bbf01f52595d6326970481e9e15d882fb9636bbdd6e0f338ac835d",
+  "source_files_all_pass": true
+}

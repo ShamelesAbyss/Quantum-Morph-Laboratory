@@ -1,0 +1,90 @@
+{
+  "schema": "qml-exp009-generation-attempt-manifest-v1",
+  "experiment_id": "exp-009",
+  "repository_commit": "f22301aa647720f1f954671cf9dd90c340e5b815",
+  "created_utc": "2026-11-30T13:09:29.8367118Z",
+  "max_new_tokens": 768,
+  "context_limit": 1024,
+  "backend": "CPU",
+  "runs_per_prompt_per_variant": 1,
+  "variants": [
+    {
+      "schema": "qml-exp009-generation-attempt-v1",
+      "experiment_id": "exp-009",
+      "variant": "bf16",
+      "run_id": "bf16-run01",
+      "status": "complete",
+      "artifact": "qmf/bf16.qmf",
+      "verified_against_manifest": true,
+      "expected_manifest_bytes": 6172432824,
+      "expected_manifest_sha256": "c50e842380be0e67a93b32ff6271c147812072a2eb4b052abfcb22559e9d6467",
+      "preflight": {
+        "status": "pass",
+        "free_physical_bytes": 18877980672,
+        "minimum_free_physical_bytes": 9393658296,
+        "free_disk_bytes": 474931654656,
+        "minimum_free_disk_bytes": 10737418240
+      },
+      "raw_results": "results/response-bf16-run01.json",
+      "process_measurement": "results/generation-bf16.process.json",
+      "stdout": "results/generation-bf16.stdout.log",
+      "stderr": "results/generation-bf16.stderr.log",
+      "exit_code": 0,
+      "controller_error": null,
+      "artifact_bytes": 6172432824,
+      "artifact_sha256": "c50e842380be0e67a93b32ff6271c147812072a2eb4b052abfcb22559e9d6467",
+      "note": "One invocation contains exactly one generation per exact EXP-008 prompt; no retry or regeneration is performed.",
+      "started_utc": "2026-11-30T11:49:07.7619676Z",
+      "finished_utc": "2026-11-30T12:06:55.9017584Z",
+      "elapsed_seconds_wall": 1066.8738107,
+      "sampled_peak_working_set_bytes": 6248873984,
+      "system_memory_before": {
+        "total_physical_bytes": 34124718080,
+        "free_physical_bytes": 20089569280
+      },
+      "system_memory_after": {
+        "total_physical_bytes": 34124718080,
+        "free_physical_bytes": 20936151040
+      }
+    },
+    {
+      "schema": "qml-exp009-generation-attempt-v1",
+      "experiment_id": "exp-009",
+      "variant": "int4",
+      "run_id": "int4-run01",
+      "status": "complete",
+      "artifact": "qmf/int4_q4_0.qmf",
+      "verified_against_manifest": true,
+      "expected_manifest_bytes": 1736764833,
+      "expected_manifest_sha256": "36d789777c6d490a7d982d2fd6106f61716fc1b3a24e0477501de2084d58650a",
+      "preflight": {
+        "status": "pass",
+        "free_physical_bytes": 20934709248,
+        "minimum_free_physical_bytes": 4957990305,
+        "free_disk_bytes": 474931605504,
+        "minimum_free_disk_bytes": 10737418240
+      },
+      "raw_results": "results/response-int4-run01.json",
+      "process_measurement": "results/generation-int4.process.json",
+      "stdout": "results/generation-int4.stdout.log",
+      "stderr": "results/generation-int4.stderr.log",
+      "exit_code": 0,
+      "controller_error": null,
+      "artifact_bytes": 1736764833,
+      "artifact_sha256": "36d789777c6d490a7d982d2fd6106f61716fc1b3a24e0477501de2084d58650a",
+      "note": "One invocation contains exactly one generation per exact EXP-008 prompt; no retry or regeneration is performed.",
+      "started_utc": "2026-11-30T12:07:20.6678843Z",
+      "finished_utc": "2026-11-30T13:09:24.0104222Z",
+      "elapsed_seconds_wall": 3722.4926294,
+      "sampled_peak_working_set_bytes": 1809485824,
+      "system_memory_before": {
+        "total_physical_bytes": 34124718080,
+        "free_physical_bytes": 20926963712
+      },
+      "system_memory_after": {
+        "total_physical_bytes": 34124718080,
+        "free_physical_bytes": 21175263232
+      }
+    }
+  ]
+}

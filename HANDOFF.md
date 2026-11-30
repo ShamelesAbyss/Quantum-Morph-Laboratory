@@ -17,6 +17,12 @@ and experiment-results directories. Preflight free D: space was
 585,672,253,440 bytes; 200 GiB was reserved as the planning floor.
 No other models are downloaded; no existing files or models are deleted.
 
+## EXP-009 — smaller-model baseline completed (2026-11-30)
+
+The exact EXP-008 14B BF16 text-generation baseline was not safely runnable: its 29,540,133,960-byte checkpoint exceeded the 15,510,949,888 bytes of free RAM recorded at preflight. No overcommit/OOM attempt was made. The user-authorized fallback was pinned `Qwen/Qwen2.5-3B-Instruct` at `aa8e72537993ba99e69dfaafa59ed015b17504d1`; its original BF16 and calibrated INT4 versions each generated the exact two prompts once, with a 768-token cap, greedy decoding, and CPU backend. Both JSON outputs were valid, unfenced, and exact in key order and values. INT3, INT2, QMR-200, QMR-175 and QMR-150 were recorded as not run after the 21 GiB free-RAM calibration preflight failed. Do not describe those tiers as tested.
+
+Evidence and the complete copy-ready public reply are in `docs/EXP-009_ORIGINAL_MODEL_BASELINE.md` and `experiments/exp-009-bf16-baseline/`. The run records retain full unedited output text, token IDs, performance, termination, hashes and process sampling. BF16 numerical comparison covers 253 of 434 source tensors. The Qwen Research License is non-commercial unless separately licensed. EXP-008 is unchanged; its 14B/WGPU/384-token results must remain distinct from EXP-009’s 3B/CPU/768-token results. README’s exact memorial section was rechecked against its protected SHA-256 after this update.
+
 The only application correction counts emitted generation tokens over total
 generation-call time including prefill, and separates ladder evaluation rate
 from optional sample-generation rate. Prompt tokens no longer inflate the

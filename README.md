@@ -113,10 +113,13 @@ and this measured latency do not establish a generally useful programming
 assistant.
 
 Original BF16 task generation is unmeasured after available-RAM preflight;
-streaming BF16 numerical references do not substitute for that task baseline.
-The published approximately 9 GB Ollama Q4_K_M size is a storage comparator
-only, with no measured quality comparison. All model/cache/QMF/result files
-remain outside Git under the dedicated D: experiment tree.
+streaming BF16 numerical references do not substitute for that task
+baseline. The published approximately 9 GB Ollama Q4_K_M size is a storage
+comparator only, with no measured quality comparison. Model, cache and QMF
+artifacts remain outside Git under the dedicated D: experiment tree. The small,
+text-only exp-008 report and raw prompt outputs are tracked at the user's request.
+
+Experiment [008](experiments/exp-008-real-world-prompt-comparison.toml) adds two exact everyday and strict-format prompts over the existing 14B INT3, INT2 and QMR-200 artifacts. See the [report](docs/REAL_WORLD_COMPRESSION_PROMPT_EXPERIMENT.md) and [machine-readable raw responses and token IDs](experiments/exp-008-real-world-prompt-comparison/results.json). The BF16 text-generation baseline was not run; all three compressed variants failed literal JSON-only formatting by emitting Markdown fences. This two-prompt sample is illustrative, not a broad benchmark.
 
 ### Historical exp-006 — Qwen2.5-7B-Instruct
 

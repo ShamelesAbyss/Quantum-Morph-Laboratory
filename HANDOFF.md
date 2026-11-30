@@ -5,8 +5,14 @@
 Owner selected only Qwen/Qwen2.5-Coder-14B-Instruct, superseding the earlier
 22B–24B choice and authorizing this one original BF16 download after SENTINEL.
 Pinned revision: aedcc2d42b622764e023cf882b6652e646b95671.
-All experiment storage is D:\QML-COLOSSUS, with dedicated original-model,
-download-cache, scratch, calibration, reference-evaluation, compressed-qmf
+The separate exp-008 two-prompt follow-up completed one run each on the
+existing INT3, INT2 and QMR-200 artifacts; all three strict JSON-only outputs
+added Markdown fences, and INT3/INT2 everyday answers hit the 384-token limit.
+See docs/REAL_WORLD_COMPRESSION_PROMPT_EXPERIMENT.md and its raw JSON record.
+This is an illustrative compressed-only comparison, not a BF16 retention test.
+Model, cache, calibration and QMF artifacts remain under D:\QML-COLOSSUS,
+with dedicated original-model, download-cache, scratch, calibration,
+reference-evaluation, compressed-qmf
 and experiment-results directories. Preflight free D: space was
 585,672,253,440 bytes; 200 GiB was reserved as the planning floor.
 No other models are downloaded; no existing files or models are deleted.

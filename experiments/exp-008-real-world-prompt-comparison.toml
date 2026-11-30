@@ -1,0 +1,152 @@
+# Executed follow-up using already built and integrity-verified COLOSSUS artifacts.
+schema_version = 1
+experiment_id = "exp-008"
+created_utc = "2026-11-30T09:12:17Z"
+status = "completed"
+outcome = "Three compressed variants generated both exact prompts once each. No uncompressed baseline. All strict JSON responses used Markdown fences and failed literal format compliance."
+
+[model]
+identifier = "Qwen/Qwen2.5-Coder-14B-Instruct"
+source_format = "six-shard BF16 Safetensors"
+source_hash_sha256 = "UNSET" # Pinned revision and official per-shard verification are recorded in exp-007; no aggregate checkpoint hash was recomputed for this follow-up.
+source_revision = "aedcc2d42b622764e023cf882b6652e646b95671"
+license = "Apache-2.0"
+parameter_count = 14770033664
+source_shard_file_bytes = 29540133960
+fixture_description = "Two exact user-supplied prompts; one greedy run per existing compressed artifact; outputs and token IDs retained in the machine-readable record."
+
+[transformation]
+name = "Existing COLOSSUS QMF artifacts; no compression code or artifact modified"
+version = "QML 0.6.4"
+configuration = "INT3 Hadamard GPTQ; INT2 Hadamard GPTQ; QMR-200 GPTQ with ECHO and no VQ. Effective bits/parameter computed from complete QMF file bytes including container metadata divided by 14,770,033,664 source parameters."
+random_seed = 42
+
+[hardware]
+os = "Microsoft Windows 11 Home 10.0.26300 (build 26300)"
+cpu = "Not captured by the available Windows inventory query"
+logical_processors = -1
+system_memory_bytes = 34124718080
+accelerator = "NVIDIA GeForce RTX 4070 Laptop GPU; driver 32.0.16.1742"
+accelerator_memory_bytes = -1 # nvidia-smi/NVML failed; reported Q-Core GPU weight accounting is not whole-device memory.
+backend = "WGPU Full-Resident / Vulkan; 337 GPU-resident operators, zero CPU-fallback operators for each tested artifact"
+
+[software]
+qml_version = "0.6.4"
+rustc_version = "rustc 1.94.0 (4a4ef493e 2026-03-02)"
+cargo_version = "cargo 1.94.0 (85eff7c80 2026-01-15)"
+git_commit = "296cbad023498ec8d20ec5b885fd864a32a1133a"
+dependency_lock_hash_sha256 = "d8e2472823fdec566fc8b5eb81a7be245eba950eac978f038769443178b519d8"
+dependency_lock_path = "experiments/exp-008-real-world-prompt-comparison/runner/Cargo.lock"
+
+[evaluation]
+methodology = "Native Q-Core generation; exact user prompts and shared Qwen system prompt; repository BPE tokenizer and chat template; temperature 0, seed 42, greedy decoding, INT8 KV cache, 384 max new tokens, 1024 context; one run per prompt per variant. No retries or response edits."
+dataset_identifier = "Two exact prompts embedded below; illustrative only, not a standardized benchmark."
+dataset_license = "User-supplied prompt text"
+seed = 42
+context_length = 1024
+
+[resources]
+configured_ram_budget_bytes = -1
+configured_vram_budget_bytes = -1
+peak_ram_bytes = -1 # Per-variant one-second process working-set samples are listed below; not system-wide RAM high-water marks.
+peak_vram_bytes = -1 # Whole-device VRAM could not be read via NVML.
+elapsed_milliseconds = -1 # Per-prompt times are recorded by variant below.
+
+[results]
+input_bytes = -1 # Model files are external; QMF artifact bytes are listed per variant.
+output_bytes = -1 # Raw text and token IDs are preserved in the JSON result artifact.
+metadata_bytes = -1 # Not measured separately; complete QMF bytes include its container and metadata.
+reconstruction_error = "not measured in this prompt experiment"
+matvec_error = "not measured in this prompt experiment"
+perplexity = "not measured"
+task_accuracy = "Test A hand-reviewed qualitatively; Test B literal format compliance 0/3, with expected JSON values and key order inside each fence."
+
+[limitations]
+items = [
+  "No original FP16/BF16 autoregressive baseline: the 29,540,133,960-byte source checkpoint exceeded free physical RAM in the recorded COLOSSUS preflight; this run did not attempt memory overcommit or substitute a quantized model.",
+  "Only INT3, INT2 and QMR-200 artifacts that had already been built and integrity-verified for this exact checkpoint were tested. Generic INT4 support does not itself establish an evaluated INT4 artifact for this checkpoint; no INT4 run is claimed.",
+  "No QMR-175, QMR-150, ternary, or other lower-rate representation was prepared and executed for this checkpoint in this prompt experiment. These are untested here, not failed runs.",
+  "Two prompts and one generation per variant cannot establish broad intelligence, reliability, or a compression-quality curve. No repeated generation or cherry-picking was performed.",
+  "All Test B outputs contain Markdown code fences. The inner JSON has correct keys, order and values, but the complete unedited response is not valid JSON-only output.",
+  "Both INT3 and INT2 Test A outputs reached the 384-token limit without EOS and are truncated. QMR-200 Test A reached EOS.",
+  "Process working set was sampled externally once per second. Q-Core GPU weight accounting excludes other device allocations and is not peak total VRAM. nvidia-smi/NVML failed in this environment.",
+  "CPU model was not retrieved by the available Windows inventory query."
+]
+
+[artifacts]
+report_path = "docs/REAL_WORLD_COMPRESSION_PROMPT_EXPERIMENT.md"
+raw_results_path = "experiments/exp-008-real-world-prompt-comparison/results.json"
+runner_source_path = "experiments/exp-008-real-world-prompt-comparison/runner/src/main.rs"
+
+[prompts]
+test_a = "I'm exhausted after working all day and only have eggs, rice, frozen vegetables, soy sauce, and butter at home. Suggest a simple dinner I can make in under 20 minutes. Explain how to make it in a friendly and practical way."
+test_b = "Return only a valid JSON object containing exactly three keys in this order: title, items, and total. The title must be 'Shopping List'. The items must be an array containing exactly three strings: 'apples', 'rice', and 'milk', in that order. The total must be the integer 3. Do not include Markdown, code fences, explanations, or any additional text."
+
+[variants.int3]
+compression_method = "INT3 Hadamard GPTQ"
+complete_qmf_bytes = 6003510569
+effective_bits_per_parameter = 3.2517247857777125
+qmf_sha256 = "181e5c6afa8cf1af9399b44212b9d8bc1e4be6e2c6a278d88616fed5e475a5c3"
+reported_gpu_weight_bytes = 5687212304
+sampled_peak_process_working_set_bytes = 13441261568
+integrity_seconds = 146.4379298
+model_load_seconds = 96.695001
+strict_json_literal_pass = false
+
+[variants.int3.test_a]
+generated_tokens = 384
+eos_stopped = false
+tokens_per_second = 1.07931042856719
+elapsed_seconds = 355.7976433
+
+[variants.int3.test_b]
+generated_tokens = 37
+eos_stopped = true
+tokens_per_second = 0.365283687160112
+elapsed_seconds = 101.2931175
+
+[variants.int2]
+compression_method = "INT2 Hadamard GPTQ"
+complete_qmf_bytes = 4157361402
+effective_bits_per_parameter = 2.25178167989313
+qmf_sha256 = "8b583c51208b88d4951dc805ee603e113ca9cccf0e6e84332d3ae49a50071171"
+reported_gpu_weight_bytes = 3938384144
+sampled_peak_process_working_set_bytes = 9235206144
+integrity_seconds = 100.7845018
+model_load_seconds = 62.6856038
+strict_json_literal_pass = false
+
+[variants.int2.test_a]
+generated_tokens = 384
+eos_stopped = false
+tokens_per_second = 2.30106777694465
+elapsed_seconds = 166.8824951
+
+[variants.int2.test_b]
+generated_tokens = 37
+eos_stopped = true
+tokens_per_second = 0.73917592233123
+elapsed_seconds = 50.0609057
+
+[variants.qmr200]
+compression_method = "QMR-200 GPTQ with ECHO; no VQ"
+complete_qmf_bytes = 3692505269
+effective_bits_per_parameter = 1.999998295467663
+qmf_sha256 = "5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1"
+reported_gpu_weight_bytes = 3376217200
+sampled_peak_process_working_set_bytes = 7644422144
+integrity_seconds = 94.3280298
+model_load_seconds = 56.4227671
+strict_json_literal_pass = false
+
+[variants.qmr200.test_a]
+generated_tokens = 133
+eos_stopped = true
+tokens_per_second = 2.24698694677978
+elapsed_seconds = 59.1912232
+
+[variants.qmr200.test_b]
+generated_tokens = 37
+eos_stopped = true
+tokens_per_second = 0.937867233638672
+elapsed_seconds = 39.4520665

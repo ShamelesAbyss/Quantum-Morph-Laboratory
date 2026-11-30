@@ -1,0 +1,15 @@
+[package]
+name = "qml-prompt-runner"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+qml-core = { path = "../../../crates/qml-core" }
+qml-format = { path = "../../../crates/qml-format" }
+qml-runtime = { path = "../../../crates/qml-runtime" }
+qml-tokenizer = { path = "../../../crates/qml-tokenizer" }
+serde_json = "1"

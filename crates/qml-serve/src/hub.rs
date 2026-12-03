@@ -1,0 +1,749 @@
+//! Public Hugging Face model metadata and safe, pinned-revision QMF downloads.
+
+use qml_core::Sha256;
+use qml_format::{QmfBudget, QmfFileReader};
+use reqwest::blocking::{Client, Response};
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+const API_ROOT: &str = "https://huggingface.co/api/models";
+const FILE_ROOT: &str = "https://huggingface.co";
+const MAX_API_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_BUNDLE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_SMALL_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const IO_BUFFER_BYTES: usize = 1024 * 1024;
+
+/// A bounded, public model repository description returned by the Hub API.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HubModelInfo {
+    pub id: String,
+    pub sha: String,
+    #[serde(default, rename = "usedStorage")]
+    pub used_storage: u64,
+    #[serde(default)]
+    pub gated: bool,
+    #[serde(default, rename = "cardData")]
+    pub card_data: Option<serde_json::Value>,
+    #[serde(default)]
+    pub siblings: Vec<HubFile>,
+}
+
+/// A file entry in the repository. `lfs_sha256` is present for Git LFS objects.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HubFile {
+    pub rfilename: String,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub lfs: Option<LfsMetadata>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct LfsMetadata {
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// Paths and provenance for a successfully downloaded QMF model bundle.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DownloadedModelBundle {
+    pub repo_id: String,
+    pub revision: String,
+    pub variant: String,
+    pub license: Option<String>,
+    pub directory: PathBuf,
+    pub qmf_path: PathBuf,
+    pub config_path: PathBuf,
+    pub tokenizer_path: PathBuf,
+    pub total_bytes: u64,
+    pub files: Vec<DownloadedFile>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DownloadedFile {
+    pub name: String,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+/// Progress for one in-flight file, suitable for a desktop progress panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub file: String,
+    pub file_bytes: u64,
+    pub file_total_bytes: u64,
+    pub total_bytes: u64,
+    pub total_total_bytes: u64,
+}
+
+/// Blocking client for public, ungated Hugging Face repositories.
+#[derive(Clone)]
+pub struct HuggingFaceClient {
+    client: Client,
+}
+
+impl HuggingFaceClient {
+    pub fn new() -> Result<Self, String> {
+        let client = Client::builder()
+            .user_agent(concat!(
+                "QuantumMorphLaboratory/",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .connect_timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(6 * 60 * 60))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 8
+                    || !is_hugging_face_host(attempt.url().host_str().unwrap_or_default())
+                {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
+            }))
+            .build()
+            .map_err(|err| format!("could not initialize HTTPS client: {err}"))?;
+        Ok(Self { client })
+    }
+
+    /// Fetch current metadata and LFS hashes for one public model repository.
+    /// If a revision is supplied it must be `main` or a full 40-hex commit SHA.
+    pub fn inspect_public_model(
+        &self,
+        repo_id: &str,
+        revision: Option<&str>,
+    ) -> Result<HubModelInfo, String> {
+        validate_repo_id(repo_id)?;
+        if let Some(revision) = revision {
+            validate_revision(revision)?;
+        }
+        let mut url = format!("{API_ROOT}/{repo_id}?blobs=true");
+        if let Some(revision) = revision {
+            url.push_str("&revision=");
+            url.push_str(revision);
+        }
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .map_err(|err| format!("Hugging Face metadata request failed: {err}"))?
+            .error_for_status()
+            .map_err(|err| format!("Hugging Face metadata request failed: {err}"))?;
+        let bytes = read_bounded(response, MAX_API_BYTES)?;
+        let info: HubModelInfo = serde_json::from_slice(&bytes)
+            .map_err(|err| format!("invalid Hugging Face model metadata: {err}"))?;
+        if info.id != repo_id {
+            return Err(format!(
+                "Hub returned repository '{}' for requested '{}'; refusing unexpected repository",
+                info.id, repo_id
+            ));
+        }
+        validate_commit_sha(&info.sha)?;
+        if let Some(revision) = revision
+            && revision != "main"
+            && !info.sha.eq_ignore_ascii_case(revision)
+        {
+            return Err(format!(
+                "Hub resolved revision {} instead of requested pinned commit {revision}",
+                info.sha
+            ));
+        }
+        if info.gated {
+            return Err("this model repository is gated; QML Serve currently downloads public ungated repositories only".into());
+        }
+        for file in &info.siblings {
+            if let (Some(size), Some(lfs)) = (file.size, &file.lfs)
+                && size != lfs.size
+            {
+                return Err(format!(
+                    "Hub metadata reports inconsistent sizes for {}",
+                    file.rfilename
+                ));
+            }
+            if let Some(lfs) = &file.lfs {
+                validate_sha256(&lfs.sha256)?;
+            }
+        }
+        Ok(info)
+    }
+
+    /// Download one QMF representation and its runtime config/tokenizer to a new
+    /// directory. Existing destinations are never overwritten. The model card's
+    /// license and attribution files are copied when present.
+    pub fn download_qmf_bundle<F>(
+        &self,
+        repo_id: &str,
+        revision: Option<&str>,
+        qmf_filename: &str,
+        destination_root: &Path,
+        cancel: &AtomicBool,
+        mut on_progress: F,
+    ) -> Result<DownloadedModelBundle, String>
+    where
+        F: FnMut(DownloadProgress),
+    {
+        validate_repo_id(repo_id)?;
+        validate_remote_filename(qmf_filename)?;
+        if !qmf_filename.to_ascii_lowercase().ends_with(".qmf") {
+            return Err("only a .qmf representation can be downloaded as a Q-Core bundle".into());
+        }
+        let info = self.inspect_public_model(repo_id, revision)?;
+        let commit = info.sha.clone();
+        let files = select_bundle_files(&info, qmf_filename)?;
+        let total_total_bytes = files.iter().try_fold(0_u64, |sum, file| {
+            let bytes = file
+                .size
+                .or_else(|| file.lfs.as_ref().map(|lfs| lfs.size))
+                .ok_or_else(|| format!("Hub omitted file size for {}", file.rfilename))?;
+            sum.checked_add(bytes)
+                .ok_or_else(|| "model bundle total-size arithmetic overflow".to_owned())
+        })?;
+        if total_total_bytes > MAX_BUNDLE_BYTES {
+            return Err(format!(
+                "selected bundle is {} bytes; limit is {} bytes",
+                total_total_bytes, MAX_BUNDLE_BYTES
+            ));
+        }
+
+        let config_filename = choose_config(&files)
+            .ok_or_else(|| "repository lacks runtime-config-1024.json or config.json".to_owned())?;
+        if !files.iter().any(|file| file.rfilename == "tokenizer.json") {
+            return Err("repository lacks tokenizer.json required by Q-Core".into());
+        }
+        if !files.iter().any(|file| file.rfilename == qmf_filename) {
+            return Err(format!("repository lacks selected artifact {qmf_filename}"));
+        }
+
+        fs::create_dir_all(destination_root).map_err(|err| {
+            format!(
+                "cannot create model destination {}: {err}",
+                destination_root.display()
+            )
+        })?;
+        let root = destination_root
+            .canonicalize()
+            .map_err(|err| format!("cannot resolve model destination: {err}"))?;
+        let model_slug = repo_id.replace('/', "--");
+        let variant_slug = qmf_filename.trim_end_matches(".qmf");
+        let directory_name = format!("{model_slug}--{variant_slug}--{}", &commit[..12]);
+        let final_dir = root.join(&directory_name);
+        if final_dir.exists() {
+            return Err(format!(
+                "destination already exists and will not be overwritten: {}",
+                final_dir.display()
+            ));
+        }
+        let staging_dir = unique_staging_dir(&root, &directory_name)?;
+        let mut cleanup = StagingGuard::new(staging_dir.clone());
+        let mut total_bytes = 0_u64;
+        let mut downloaded_files = Vec::with_capacity(files.len());
+        for file in &files {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("download cancelled before next file".into());
+            }
+            let expected_size = file
+                .size
+                .or_else(|| file.lfs.as_ref().map(|lfs| lfs.size))
+                .ok_or_else(|| format!("Hub omitted file size for {}", file.rfilename))?;
+            let expected_sha = file.lfs.as_ref().map(|lfs| lfs.sha256.as_str());
+            let url = format!(
+                "{FILE_ROOT}/{repo_id}/resolve/{commit}/{}?download=true",
+                file.rfilename
+            );
+            let response = self
+                .client
+                .get(&url)
+                .send()
+                .map_err(|err| format!("download request failed for {}: {err}", file.rfilename))?
+                .error_for_status()
+                .map_err(|err| format!("download request failed for {}: {err}", file.rfilename))?;
+            if !response.url().scheme().eq_ignore_ascii_case("https") {
+                return Err(format!(
+                    "refusing non-HTTPS redirect for {}",
+                    file.rfilename
+                ));
+            }
+            if let Some(content_length) = response.content_length()
+                && content_length != expected_size
+            {
+                return Err(format!(
+                    "Hub Content-Length for {} is {content_length}, expected {expected_size}",
+                    file.rfilename
+                ));
+            }
+            let mut response = response;
+            let path = staging_dir.join(&file.rfilename);
+            let mut output = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|err| format!("cannot create staged file {}: {err}", path.display()))?;
+            let mut hasher = Sha256::new();
+            let mut file_bytes = 0_u64;
+            let mut buffer = vec![0_u8; IO_BUFFER_BYTES];
+            loop {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(format!(
+                        "download cancelled while receiving {}",
+                        file.rfilename
+                    ));
+                }
+                let count = response
+                    .read(&mut buffer)
+                    .map_err(|err| format!("download read failed for {}: {err}", file.rfilename))?;
+                if count == 0 {
+                    break;
+                }
+                file_bytes = file_bytes
+                    .checked_add(count as u64)
+                    .ok_or_else(|| "downloaded byte count overflow".to_owned())?;
+                if file_bytes > expected_size {
+                    return Err(format!(
+                        "download exceeded declared size for {}",
+                        file.rfilename
+                    ));
+                }
+                hasher.update(&buffer[..count]);
+                output
+                    .write_all(&buffer[..count])
+                    .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
+                total_bytes = total_bytes
+                    .checked_add(count as u64)
+                    .ok_or_else(|| "download total-byte count overflow".to_owned())?;
+                on_progress(DownloadProgress {
+                    file: file.rfilename.clone(),
+                    file_bytes,
+                    file_total_bytes: expected_size,
+                    total_bytes,
+                    total_total_bytes,
+                });
+            }
+            output
+                .flush()
+                .map_err(|err| format!("cannot flush {}: {err}", path.display()))?;
+            output
+                .sync_all()
+                .map_err(|err| format!("cannot sync {}: {err}", path.display()))?;
+            if file_bytes != expected_size {
+                return Err(format!(
+                    "download size mismatch for {}: received {file_bytes}, expected {expected_size}",
+                    file.rfilename
+                ));
+            }
+            let sha256 = hasher.finalize_hex();
+            if let Some(expected_sha) = expected_sha
+                && !sha256.eq_ignore_ascii_case(expected_sha)
+            {
+                return Err(format!(
+                    "SHA-256 mismatch for {}: received {sha256}, expected {expected_sha}",
+                    file.rfilename
+                ));
+            }
+            downloaded_files.push(DownloadedFile {
+                name: file.rfilename.clone(),
+                bytes: file_bytes,
+                sha256,
+            });
+        }
+
+        let config_path = staging_dir.join(config_filename);
+        let tokenizer_path = staging_dir.join("tokenizer.json");
+        let qmf_path = staging_dir.join(qmf_filename);
+        validate_runtime_sidecars(&config_path, &tokenizer_path)?;
+        let qmf_file = File::open(&qmf_path)
+            .map_err(|err| format!("cannot open staged QMF artifact: {err}"))?;
+        QmfFileReader::open(qmf_file, &QmfBudget::default())
+            .map_err(|err| format!("downloaded QMF container is invalid: {err}"))?;
+        let license = info
+            .card_data
+            .as_ref()
+            .and_then(|card| card.get("license"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let manifest = BundleManifest {
+            schema: "qml-model-bundle-v1",
+            repo_id,
+            revision: &commit,
+            variant: qmf_filename,
+            license: license.as_deref(),
+            files: &downloaded_files,
+        };
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+            .map_err(|err| format!("cannot encode bundle manifest: {err}"))?;
+        let manifest_path = staging_dir.join("qml-model-bundle.json");
+        let mut manifest_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&manifest_path)
+            .map_err(|err| format!("cannot create bundle manifest: {err}"))?;
+        manifest_file
+            .write_all(&manifest_bytes)
+            .and_then(|()| manifest_file.sync_all())
+            .map_err(|err| format!("cannot persist bundle manifest: {err}"))?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err("download cancelled before bundle publication".into());
+        }
+        fs::create_dir(&final_dir).map_err(|err| {
+            format!(
+                "cannot reserve bundle destination without overwrite at {}: {err}",
+                final_dir.display()
+            )
+        })?;
+        let mut published = StagingGuard::new(final_dir.clone());
+        for file in &downloaded_files {
+            fs::rename(staging_dir.join(&file.name), final_dir.join(&file.name)).map_err(
+                |err| format!("cannot publish {} into bundle directory: {err}", file.name),
+            )?;
+        }
+        fs::rename(&manifest_path, final_dir.join("qml-model-bundle.json"))
+            .map_err(|err| format!("cannot publish completed bundle manifest: {err}"))?;
+        fs::remove_dir(&staging_dir)
+            .map_err(|err| format!("cannot finalize bundle staging cleanup: {err}"))?;
+        cleanup.disarm();
+        published.disarm();
+        Ok(DownloadedModelBundle {
+            repo_id: repo_id.to_owned(),
+            revision: commit,
+            variant: qmf_filename.to_owned(),
+            license,
+            directory: final_dir.clone(),
+            qmf_path: final_dir.join(qmf_filename),
+            config_path: final_dir.join(config_filename),
+            tokenizer_path: final_dir.join("tokenizer.json"),
+            total_bytes,
+            files: downloaded_files,
+        })
+    }
+}
+
+fn read_bounded(response: Response, max_bytes: u64) -> Result<Vec<u8>, String> {
+    if let Some(size) = response.content_length()
+        && size > max_bytes
+    {
+        return Err(format!(
+            "Hub response exceeds the {max_bytes}-byte metadata limit"
+        ));
+    }
+    let mut bytes = Vec::new();
+    response
+        .take(max_bytes + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("cannot read Hub metadata: {err}"))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!(
+            "Hub response exceeds the {max_bytes}-byte metadata limit"
+        ));
+    }
+    Ok(bytes)
+}
+
+fn select_bundle_files<'a>(
+    info: &'a HubModelInfo,
+    qmf_filename: &str,
+) -> Result<Vec<&'a HubFile>, String> {
+    let mut names = vec![qmf_filename];
+    if info
+        .siblings
+        .iter()
+        .any(|file| file.rfilename == "runtime-config-1024.json")
+    {
+        names.push("runtime-config-1024.json");
+    } else if info
+        .siblings
+        .iter()
+        .any(|file| file.rfilename == "config.json")
+    {
+        names.push("config.json");
+    }
+    names.push("tokenizer.json");
+    for optional in [
+        "LICENSE",
+        "ATTRIBUTION.md",
+        "SHA256SUMS",
+        "README.md",
+        "tokenizer_config.json",
+        "generation_config.json",
+    ] {
+        if info.siblings.iter().any(|file| file.rfilename == optional) {
+            names.push(optional);
+        }
+    }
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        if let Some(file) = info.siblings.iter().find(|file| file.rfilename == name) {
+            validate_remote_filename(&file.rfilename)?;
+            if file.size.unwrap_or(0) > MAX_SMALL_FILE_BYTES && !name.ends_with(".qmf") {
+                return Err(format!("sidecar file {name} exceeds the allowed size"));
+            }
+            if name.ends_with(".qmf") && file.size.unwrap_or(u64::MAX) > MAX_BUNDLE_BYTES {
+                return Err(format!("QMF artifact {name} exceeds the bundle-size limit"));
+            }
+            if name == qmf_filename && file.lfs.is_none() {
+                return Err(format!(
+                    "Hub omitted the LFS SHA-256 required to verify {qmf_filename}"
+                ));
+            }
+            out.push(file);
+        } else if name == qmf_filename {
+            return Err(format!("repository lacks selected artifact {qmf_filename}"));
+        }
+    }
+    Ok(out)
+}
+
+fn choose_config<'a>(files: &[&'a HubFile]) -> Option<&'a str> {
+    files
+        .iter()
+        .find(|file| file.rfilename == "runtime-config-1024.json")
+        .or_else(|| files.iter().find(|file| file.rfilename == "config.json"))
+        .map(|file| file.rfilename.as_str())
+}
+
+fn validate_runtime_sidecars(config_path: &Path, tokenizer_path: &Path) -> Result<(), String> {
+    let config_bytes = fs::read(config_path)
+        .map_err(|err| format!("cannot read downloaded runtime config: {err}"))?;
+    if config_bytes.len() as u64 > MAX_SMALL_FILE_BYTES {
+        return Err("downloaded runtime config exceeds the safe size limit".into());
+    }
+    qml_runtime::TransformerConfig::from_hf_config_bytes(&config_bytes)
+        .map_err(|err| format!("downloaded runtime config is not admitted by Q-Core: {err}"))?;
+    let tokenizer_bytes = fs::metadata(tokenizer_path)
+        .map_err(|err| format!("cannot stat downloaded tokenizer: {err}"))?
+        .len();
+    if tokenizer_bytes > MAX_SMALL_FILE_BYTES {
+        return Err("downloaded tokenizer.json exceeds the safe size limit".into());
+    }
+    qml_tokenizer::BpeTokenizer::from_file(tokenizer_path)
+        .map_err(|err| format!("downloaded tokenizer is invalid: {err}"))?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct BundleManifest<'a> {
+    schema: &'static str,
+    repo_id: &'a str,
+    revision: &'a str,
+    variant: &'a str,
+    license: Option<&'a str>,
+    files: &'a [DownloadedFile],
+}
+
+fn unique_staging_dir(root: &Path, name: &str) -> Result<PathBuf, String> {
+    for attempt in 0..64_u32 {
+        let staging = root.join(format!(".{name}.partial-{}-{attempt}", std::process::id()));
+        match fs::create_dir(&staging) {
+            Ok(()) => return Ok(staging),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(format!("cannot create staging directory: {err}")),
+        }
+    }
+    Err("could not allocate a unique staging directory".into())
+}
+
+struct StagingGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl StagingGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for StagingGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn validate_repo_id(repo_id: &str) -> Result<(), String> {
+    let mut parts = repo_id.split('/');
+    let owner = parts.next().unwrap_or_default();
+    let repo = parts.next().unwrap_or_default();
+    if parts.next().is_some() || !valid_hub_segment(owner) || !valid_hub_segment(repo) {
+        return Err("repository id must be a safe owner/repository pair".into());
+    }
+    Ok(())
+}
+
+fn valid_hub_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment.len() <= 96
+        && segment
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+        && segment != "."
+        && segment != ".."
+}
+
+fn validate_revision(revision: &str) -> Result<(), String> {
+    if revision == "main"
+        || (revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        Ok(())
+    } else {
+        Err("revision must be 'main' or a full 40-hex commit SHA".into())
+    }
+}
+
+fn validate_commit_sha(sha: &str) -> Result<(), String> {
+    if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("Hugging Face returned an invalid commit revision".into())
+    }
+}
+
+fn validate_sha256(sha: &str) -> Result<(), String> {
+    if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("Hugging Face returned an invalid LFS SHA-256".into())
+    }
+}
+
+fn validate_remote_filename(filename: &str) -> Result<(), String> {
+    if filename.is_empty()
+        || filename == "."
+        || filename == ".."
+        || filename.contains(['/', '\\', ':'])
+        || filename.len() > 160
+        || !filename
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+    {
+        return Err(format!("unsafe or unsupported Hub filename: {filename}"));
+    }
+    Ok(())
+}
+
+fn is_hugging_face_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host == "huggingface.co"
+        || host.ends_with(".huggingface.co")
+        || host == "hf.co"
+        || host.ends_with(".hf.co")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        HubModelInfo, HuggingFaceClient, select_bundle_files, validate_remote_filename,
+        validate_repo_id, validate_revision,
+    };
+    use std::fs::File;
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn repository_ids_and_revisions_reject_url_injection() {
+        assert!(validate_repo_id("ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF").is_ok());
+        assert!(validate_repo_id("owner/repo/extra").is_err());
+        assert!(validate_repo_id("owner/../private").is_err());
+        assert!(validate_repo_id("https://example.com/repo").is_err());
+        assert!(validate_revision("5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765").is_ok());
+        assert!(validate_revision("main").is_ok());
+        assert!(validate_revision("../../main").is_err());
+    }
+
+    #[test]
+    fn remote_file_names_cannot_escape_the_staging_directory() {
+        for name in ["../model.qmf", "sub/model.qmf", "C:\\model.qmf", "..", ""] {
+            assert!(validate_remote_filename(name).is_err(), "accepted {name:?}");
+        }
+        assert!(validate_remote_filename("qmr200.qmf").is_ok());
+        assert!(validate_remote_filename(".gitattributes").is_ok());
+    }
+
+    #[test]
+    fn model_file_selection_prefers_bounded_runtime_config_and_only_selected_qmf() {
+        let info: HubModelInfo = serde_json::from_str(
+            r#"{
+                "id":"ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+                "sha":"5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765",
+                "siblings":[
+                    {"rfilename":"int2.qmf","size":4157361402,"lfs":{"sha256":"8b583c51208b88d4951dc805ee603e113ca9cccf0e6e84332d3ae49a50071171","size":4157361402}},
+                    {"rfilename":"int3.qmf","size":6003510569,"lfs":{"sha256":"181e5c6afa8cf1af9399b44212b9d8bc1e4be6e2c6a278d88616fed5e475a5c3","size":6003510569}},
+                    {"rfilename":"qmr200.qmf","size":3692505269,"lfs":{"sha256":"5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1","size":3692505269}},
+                    {"rfilename":"runtime-config-1024.json","size":661},
+                    {"rfilename":"config.json","size":663},
+                    {"rfilename":"tokenizer.json","size":7031645},
+                    {"rfilename":"LICENSE","size":11343}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let selected = select_bundle_files(&info, "qmr200.qmf").unwrap();
+        let names: Vec<_> = selected
+            .iter()
+            .map(|file| file.rfilename.as_str())
+            .collect();
+        assert!(names.contains(&"qmr200.qmf"));
+        assert!(names.contains(&"runtime-config-1024.json"));
+        assert!(names.contains(&"tokenizer.json"));
+        assert!(names.contains(&"LICENSE"));
+        assert!(!names.contains(&"int2.qmf"));
+        assert!(!names.contains(&"int3.qmf"));
+    }
+
+    #[test]
+    #[ignore = "downloads a 3.69 GB public artifact; set QML_HF_TEST_DIR and run this test explicitly"]
+    fn real_pinned_qmr200_download_matches_existing_local_artifact() {
+        let destination = PathBuf::from(
+            std::env::var_os("QML_HF_TEST_DIR")
+                .expect("set QML_HF_TEST_DIR to a new, empty destination root"),
+        );
+        let local_qmf = PathBuf::from(
+            std::env::var_os("QML_HF_EXPECTED_LOCAL_QMF")
+                .expect("set QML_HF_EXPECTED_LOCAL_QMF to the existing local qmr200.qmf"),
+        );
+        let client = HuggingFaceClient::new().unwrap();
+        let info = client
+            .inspect_public_model(
+                "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+                Some("5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765"),
+            )
+            .unwrap();
+        assert_eq!(info.sha, "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765");
+        let downloaded = client
+            .download_qmf_bundle(
+                &info.id,
+                Some(&info.sha),
+                "qmr200.qmf",
+                &destination,
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap();
+        assert_eq!(
+            downloaded
+                .files
+                .iter()
+                .find(|file| file.name == "qmr200.qmf")
+                .unwrap()
+                .bytes,
+            3_692_505_269
+        );
+        let downloaded_sha =
+            qml_core::sha256_reader(File::open(downloaded.qmf_path).unwrap()).unwrap();
+        let local_sha = qml_core::sha256_reader(File::open(local_qmf).unwrap()).unwrap();
+        assert_eq!(
+            downloaded_sha,
+            "5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1"
+        );
+        assert_eq!(downloaded_sha, local_sha);
+        assert!(downloaded.directory.join("qml-model-bundle.json").is_file());
+        assert!(downloaded.config_path.is_file());
+        assert!(downloaded.tokenizer_path.is_file());
+    }
+}

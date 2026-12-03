@@ -1,0 +1,33 @@
+# Q-Synapse Hugging Face lifecycle evidence
+
+## Public source inspected on 2026-12-03
+
+The public model repository is `ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF`, pinned at revision `5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765`. The repo card describes a QMF v1 research bundle for Qwen2.5-Coder-14B-Instruct. It is intended for Q-Core, not Transformers, vLLM, llama.cpp, or a hosted inference provider.
+
+The account's collections API returned an empty list, so the actual source is a public **model repository**, not a Hugging Face Collection object. The model repository is public and ungated. Its current API inventory reports 13,853,377,240 bytes of storage and includes the three QMF files, runtime config, tokenizer, license, attribution, and SHA256SUMS.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `int2.qmf` | 4,157,361,402 | `8b583c51208b88d4951dc805ee603e113ca9cccf0e6e84332d3ae49a50071171` |
+| `int3.qmf` | 6,003,510,569 | `181e5c6afa8cf1af9399b44212b9d8bc1e4be6e2c6a278d88616fed5e475a5c3` |
+| `qmr200.qmf` | 3,692,505,269 | `5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1` |
+| `runtime-config-1024.json` | 661 | checked against model card and local source |
+| `tokenizer.json` | 7,031,645 | checked against local Qwen tokenizer SHA-256 |
+
+The `.qmf` SHA-256 values are the Hugging Face LFS object identities from the pinned-revision model API. The repo also supplies upstream `LICENSE`, `ATTRIBUTION.md`, `README.md`, `config.json`, `tokenizer_config.json`, `generation_config.json`, and `SHA256SUMS`. The original model card says the original source is `Qwen/Qwen2.5-Coder-14B-Instruct`, revision `aedcc2d42b622764e023cf882b6652e646b95671`; it does not include BF16 weights.
+
+## Real download gate — passed 2026-12-03
+
+The corrected end-to-end test `hub::tests::real_pinned_qmr200_download_matches_existing_local_artifact` passed against the public repository pinned at revision `5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765`. It downloaded the 3,692,505,269-byte QMR-200 bundle to the fresh destination `D:\QML-COLOSSUS\hf-import-validation-20261203` (refusing to overwrite any pre-existing destination), validated the Hub-provided LFS identity and bundle sidecars, and compared the resulting QMF artifact with the preserved local `D:\QML-COLOSSUS\compressed-qmf\qmr200.qmf`. The test passed: 1 passed, 0 failed, elapsed 1,363.63 seconds. The expected SHA-256 for both source and destination is `5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1`. This establishes the public download and artifact-identity gate; it does not yet establish a completed desktop import, model load, HTTP serve, or interactive chat.
+
+## Sources
+
+- [1] Public model card: https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF
+- [2] Pinned model metadata and LFS sizes/hashes: https://huggingface.co/api/models/ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF?blobs=true
+- [3] Public account profile: https://huggingface.co/ShamelesAbyss
+- [4] Account collections API: https://huggingface.co/api/collections?owner=ShamelesAbyss
+- [5] Upstream model page: https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct
+
+## Live metadata parser note
+
+The pinned-revision API response includes the standard root file `.gitattributes` in its `siblings` array. This file is not part of the selected Q-Core bundle; metadata inspection must therefore accept repository paths generally and apply strict single-component path validation only to selected files that are written to staging. This avoids rejecting a normal public Hub repository while retaining traversal protection at the write boundary. An initial run rejected this unselected metadata path; after correcting the selection boundary, the full live test passed as recorded above.

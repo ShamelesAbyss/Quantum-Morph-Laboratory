@@ -1,5 +1,13 @@
 # Handoff
 
+## Owner-authorized Q-Synapse / PROJECT NEXUS v0.7.0 — active from 2026-12-03
+
+This new owner request supersedes the historical COLOSSUS/SENTINEL stop instructions below for this milestone only. It authorizes cohesive implementation on `main`, phased validation and commits, and a native public v0.7.0 release only after the requested local download → import → load → loopback serve → interactive chat lifecycle and all repository release gates pass. No release/tag has been made for v0.7.0. Preserve all prior experiments, releases, PRISM, distribution policy, MIT license and exact memorial.
+
+Phase 1 (Hub download/import substrate) is implemented and validated. Pinned source `ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF` revision `5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765`; the live 3,692,505,269-byte QMR-200 test passed in 1,363.63 seconds, verified the LFS SHA-256 `5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1`, sidecars and QMF reader admission, and compared against preserved local `D:\QML-COLOSSUS\compressed-qmf\qmr200.qmf`. Download destination: `D:\QML-COLOSSUS\hf-import-validation-20261203`. Focused qml-serve tests (3 pass; 1 real test intentionally ignored in normal runs) and strict crate-only Clippy pass; formatting check passes. Strict dependency-inclusive Clippy is presently blocked by the pre-existing `clippy::needless_range_loop` in `crates/qml-quant/src/resonance.rs:1427`, not by qml-serve. Details: `docs/QSYNAPSE_HF_E2E.md`.
+
+Current implementation boundary: desktop config probing recognizes `runtime-config-1024.json`; public Hub metadata/download, bounded streamed SHA-256/LFS validation, safe sidecar checks, QMF container parsing, staging and no-overwrite publication are implemented. The reusable inference service, localhost HTTP API, Q-Synapse workspace/conversation UX, modes, comparison/report export and end-to-end desktop chat have not yet been completed or validated. Continue by building these as functional increments; never advertise metrics before measuring them, never assume compressed tool calling/reasoning, and retain explicit safety boundaries on agent execution. Do not publish v0.7.0 until every requested capability and required platform/release gate has actually passed.
+
 ## PROJECT COLOSSUS — authorized experiment in progress
 
 Owner selected only Qwen/Qwen2.5-Coder-14B-Instruct, superseding the earlier

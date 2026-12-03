@@ -132,7 +132,12 @@ pub fn probe_model_file(path: &Path) -> Result<ModelEntry, String> {
     let parent = path.parent();
     let config_path = parent
         .map(|p| p.join("config.json"))
-        .filter(|p| p.is_file());
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            parent
+                .map(|p| p.join("runtime-config-1024.json"))
+                .filter(|p| p.is_file())
+        });
     let tokenizer_path = parent
         .map(|p| p.join("tokenizer.json"))
         .filter(|p| p.is_file());
@@ -344,4 +349,35 @@ pub enum WorkerEvent {
     BehaviorComplete(Box<BehaviorComparisonReport>),
     InterventionComplete(Box<InterventionReport>),
     Error(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ModelFormat, probe_model_file};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn qmf_probe_discovers_runtime_config_when_standard_config_is_absent() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after Unix epoch")
+            .as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("qml-state-probe-{}-{unique}", std::process::id()));
+        fs::create_dir(&directory).expect("create isolated probe fixture");
+        let qmf_path = directory.join("model.qmf");
+        let runtime_config = directory.join("runtime-config-1024.json");
+        let tokenizer = directory.join("tokenizer.json");
+        fs::write(&qmf_path, b"fixture").expect("write QMF probe fixture");
+        fs::write(&runtime_config, b"{}").expect("write runtime config fixture");
+        fs::write(&tokenizer, b"{}").expect("write tokenizer fixture");
+
+        let model = probe_model_file(&qmf_path).expect("probe QMF model file");
+        assert_eq!(model.format, ModelFormat::Qmf);
+        assert_eq!(model.config_path.as_deref(), Some(runtime_config.as_path()));
+        assert_eq!(model.tokenizer_path.as_deref(), Some(tokenizer.as_path()));
+
+        fs::remove_dir_all(&directory).expect("remove isolated probe fixture");
+    }
 }

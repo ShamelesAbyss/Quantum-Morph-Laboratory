@@ -2597,6 +2597,7 @@ dependencies = [
  "qml-quant",
  "qml-runtime",
  "qml-scope",
+ "qml-serve",
  "qml-tokenizer",
  "rfd",
  "serde",

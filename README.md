@@ -43,10 +43,17 @@ The repository preserves unfavorable results and sub-2-bit failure boundaries. A
 | Q-Forge / qml-quant | Conventional baselines, RMQ, MAP, GPTQ, rotations, sparse and low-rank corrections | Quantizers still allocate dense tensor or cluster workspace |
 | QMF v1 / qml-format | Typed operators, shared latents, bounded parsing, CRC-32 and artifact SHA-256 | Experimental format; default reader and resource limits remain explicit |
 | Q-Core / qml-runtime | Llama-style and Qwen2 decoder inference over compressed operators | SENTINEL validates the [supported configuration subset and optional tensors](docs/RUNTIME_ADMISSION.md); scaled/hybrid or other architectures are rejected |
+| Q-Synapse / qml-serve | Local QMF model loading and explicit loopback HTTP/SSE chat | QMR-200 load/serve/chat path measured; advanced modes and detached service remain unfinished |
 | Q-Behavior / Q-Genesis | Numerical comparisons, traces, reversible interventions and representation search | Composite numerical fidelity is not a task benchmark |
-| PROJECT PRISM / qml-desktop | Native WGPU scientific observatory with real engine integration | Historical screenshots below; no interface redesign is implied |
+| PROJECT PRISM / qml-desktop | Native WGPU scientific observatory and Q-Synapse Chat workspace | Existing PRISM views are retained; responsive/minimal/observatory enhancements remain unfinished |
 
-The 13 Rust crates separate mathematical foundations, format handling, transformation, execution and visualization. See [architecture](ARCHITECTURE.md), [capability reassessment](docs/CAPABILITIES.md) and the [research index](research/prior-art-index.md).
+The 14 Rust crates separate mathematical foundations, format handling, transformation, execution and visualization. See [architecture](ARCHITECTURE.md), [capability reassessment](docs/CAPABILITIES.md) and the [research index](research/prior-art-index.md).
+
+## PROJECT NEXUS / Q-Synapse — v0.7.0 development (unreleased)
+
+The validated first Chat increment now supports the pinned Hugging Face bundle-import path and local QMF/config/tokenizer selection, Q-Core background loading, streaming/stoppable native chat, local searchable conversation CRUD/export and optional explicit loopback QML Serve HTTP/SSE. A real QMR-200 CPU integration run loaded the preserved 3,692,505,269-byte artifact in **505.930 s**, received HTTP 200 from `/health`, and streamed `Hello!` for `Reply with a short greeting.` (14 prompt tokens, 3 completion tokens). Prefill was **757.776629 s**, decode-only **108.779747 s** (`0.02758` emitted tokens/s), and end-to-end HTTP chat **866.584 s**. Peak process RAM was not sampled; this short response is a path-validation result, not a quality or useful-throughput claim. The [complete measured run record](docs/QSYNAPSE_HF_E2E.md), [exact raw HTTP/SSE response](experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/raw-http-sse-response.txt), and [implementation status and remaining requirements](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md) are preserved.
+
+This milestone is **not complete or released**. Reasoning, Agent, Comparison, supported text/document attachments, context management, searchable Hugging Face discovery, standalone service operation after the desktop exits, and PRISM responsive/accessibility modes remain unfinished. v0.7.0 must not be tagged or published until these capabilities and all release gates pass. The current verified public release remains v0.6.4.
 
 ## Mathematical representation concepts
 

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod prism;
+mod qsynapse;
 mod state;
 mod theme;
 mod views;
@@ -45,13 +46,14 @@ pub enum NavTab {
     QGenesis,
     QmfExplorer,
     QCore,
+    QSynapse,
     QBehavior,
     Benchmarks,
     SystemObservatory,
 }
 
 impl NavTab {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::CommandCenter,
         Self::ModelLibrary,
         Self::QScope,
@@ -60,6 +62,7 @@ impl NavTab {
         Self::QGenesis,
         Self::QmfExplorer,
         Self::QCore,
+        Self::QSynapse,
         Self::QBehavior,
         Self::Benchmarks,
         Self::SystemObservatory,
@@ -75,6 +78,7 @@ impl NavTab {
             Self::QGenesis => "Q-Genesis Lab",
             Self::QmfExplorer => "QMF Explorer",
             Self::QCore => "Q-Core Inference",
+            Self::QSynapse => "Q-Synapse Workspace",
             Self::QBehavior => "Q-Behavior Observatory",
             Self::Benchmarks => "Benchmarks & RMQ",
             Self::SystemObservatory => "System Observatory",
@@ -91,6 +95,7 @@ impl NavTab {
             Self::QGenesis => "GEN",
             Self::QmfExplorer => "QMF",
             Self::QCore => "COR",
+            Self::QSynapse => "SYN",
             Self::QBehavior => "BHV",
             Self::Benchmarks => "BMK",
             Self::SystemObservatory => "SYS",
@@ -232,6 +237,7 @@ pub struct QmlDesktopApp {
     pub infer_output_text: String,
     pub infer_stats: Option<(usize, f64, f64)>,
     pub infer_fidelity: Option<qml_runtime::InferenceComparison>,
+    pub qsynapse: qsynapse::QSynapseState,
 
     // Q-Behavior Observatory state
     pub behavior_intervention_layer: usize,
@@ -384,6 +390,7 @@ impl QmlDesktopApp {
             infer_output_text: String::new(),
             infer_stats: None,
             infer_fidelity: None,
+            qsynapse: qsynapse::QSynapseState::default(),
 
             behavior_intervention_layer: 0,
             behavior_report: None,
@@ -1790,6 +1797,12 @@ impl eframe::App for QmlDesktopApp {
                         NavTab::QGenesis => views::show_qgenesis(self, ui, ctx),
                         NavTab::QmfExplorer => views::show_qmf_explorer(self, ui),
                         NavTab::QCore => views::show_qcore(self, ui, ctx),
+                        NavTab::QSynapse => {
+                            views::show_qsynapse(self, ui, ctx);
+                            if let Some(path) = self.qsynapse.take_imported_path() {
+                                self.add_model_file(path);
+                            }
+                        }
                         NavTab::QBehavior => views::show_qbehavior(self, ui, ctx),
                         NavTab::Benchmarks => views::show_benchmarks(self, ui, ctx),
                         NavTab::SystemObservatory => views::show_system_observatory(self, ui, ctx),
@@ -1846,6 +1859,7 @@ fn parse_launch_options() -> LaunchOptions {
                         "qgenesis" | "genesis" => NavTab::QGenesis,
                         "qmf" | "explorer" => NavTab::QmfExplorer,
                         "qcore" | "core" => NavTab::QCore,
+                        "qsynapse" | "synapse" => NavTab::QSynapse,
                         "qbehavior" | "behavior" => NavTab::QBehavior,
                         "benchmarks" | "rmq" => NavTab::Benchmarks,
                         "hardware" | "system" => NavTab::SystemObservatory,

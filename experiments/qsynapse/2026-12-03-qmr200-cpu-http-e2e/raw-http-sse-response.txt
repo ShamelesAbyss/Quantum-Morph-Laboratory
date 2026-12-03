@@ -1,0 +1,125 @@
+HTTP/1.1 200 OK
+Content-Type: text/event-stream; charset=utf-8
+Cache-Control: no-cache
+Connection: close
+X-Content-Type-Options: nosniff
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+data: {"choices":[{"delta":{"content":"Hello"},"finish_reason":null,"index":0}],"id":"qmlcmpl-1a23bcc76b5-1","model":"qmr200-local-e2e","object":"chat.completion.chunk"}
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+data: {"choices":[{"delta":{"content":"!"},"finish_reason":null,"index":0}],"id":"qmlcmpl-1a23bcc76b5-1","model":"qmr200-local-e2e","object":"chat.completion.chunk"}
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+: qml-keep-alive
+
+data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"id":"qmlcmpl-1a23bcc76b5-1","model":"qmr200-local-e2e","object":"chat.completion.chunk","qml_metrics":{"completion_tokens":3,"decode_micros":108779747,"decode_tokens_per_second":0.027578663149492342,"end_to_end_micros":866556377,"end_to_end_tokens_per_second":0.003461979023668301,"finish_reason":"eos_token","prefill_micros":757776629,"prompt_tokens":14,"time_to_first_token_micros":757781788}}
+
+data: [DONE]

@@ -2,4 +2,12 @@
 
 //! QML Serve: local model acquisition and Q-Core inference services.
 
+pub mod http;
 pub mod hub;
+pub mod service;
+
+pub use http::{ServeHandle, start_loopback_server};
+pub use hub::{DownloadProgress, DownloadedModelBundle, HuggingFaceClient};
+pub use service::{
+    ChatCompletionRequest, ChatCompletionResponse, ChatMessage, CoreInferenceService,
+};

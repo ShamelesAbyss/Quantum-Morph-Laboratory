@@ -1,0 +1,60 @@
+# PROJECT NEXUS / Q-Synapse implementation status
+
+**Status date:** 2026-12-03. **Milestone:** v0.7.0 development, unreleased. No v0.7.0 tag or public release exists. This is a living status record; do not describe this milestone as complete until every requested feature and cross-platform release gate passes.
+
+## Validated functional slice
+
+- **Hugging Face source and verified bundle import:** the public model repository `ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF` is pinned to revision `5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765`. The importer inspects bounded Hub metadata, selects a QMF and required sidecars, streams downloads with cancellation, validates the Hub LFS SHA-256 identities, stages in a fresh destination, and refuses destination replacement. The 3,692,505,269-byte QMR-200 download previously passed against the preserved local artifact. This is a pinned repository import workflow, not a model search/catalog experience.
+- **Local Q-Core loading and generation:** `qml-serve::CoreInferenceService` loads an existing local QMF, supported runtime config, and explicit ChatML tokenizer into the native Q-Core CPU or GPU backend. It exposes measured prefill, TTFT, decode, token count, end-to-end and finish-reason metadata. The public HTTP interface shares that loaded in-process service.
+- **Loopback HTTP/SSE:** QML Serve binds only an explicit loopback address; the API has bounded HTTP headers/body, admitted local Host headers, `/health`, `/v1/models`, and streamed `/v1/chat/completions`. SSE emits 15-second comment heartbeats so long CPU prefill does not leave clients idle. These endpoints were exercised against local QMR-200 in the measured test below.
+- **Native Chat workspace:** the desktop includes the pinned Hub bundle-download action; local QMF/config/tokenizer selection; background model load; one loaded model service shared with optional loopback serving; streamed and stoppable chat; local searchable conversations; rename, duplicate, delete and JSON export; prompt edit/resend; regeneration; copy; basic Markdown and lexical code highlighting; and configurable system prompt, output-token limit and temperature. Conversation persistence is bounded to 32 MiB. The loaded config context limit is enforced by Q-Core, but user-controlled context selection/trimming is not implemented.
+
+## Real local QMR-200 load → serve → chat evidence
+
+The ignored opt-in test `crates/qml-serve/tests/qmr200_http_e2e.rs` passed on 2026-12-03 against the preserved local QMR-200 file from the pinned public source. The artifact identity was previously verified during the real Hub download gate: 3,692,505,269 bytes; SHA-256 `5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1`. This inference test reused that local file and did not rehash the multi-gigabyte file on every run.
+
+| Measurement | Recorded result |
+|---|---:|
+| Q-Core load | 505.930 s |
+| Backend | Rayon multi-threaded CPU |
+| Runtime context config | 1024 tokens |
+| Chat prompt | `Reply with a short greeting.` |
+| Request settings | temperature 0.0; requested maximum 8 new tokens; streamed HTTP/SSE |
+| Prompt tokens | 14 |
+| Completion tokens | 3 |
+| Unedited assistant text | `Hello!` |
+| Prefill | 757.776629 s |
+| TTFT | 757.781788 s |
+| Decode-only | 108.779747 s; 0.0275787 emitted tokens/s |
+| End-to-end generation | 866.556377 s; 0.0034620 emitted tokens/s including prefill |
+| HTTP chat request | 866.584 s |
+| Whole test | 1,373.18 s; 1 passed, 0 failed |
+| Peak process RAM | Not sampled. A ≥12 GiB free-RAM preflight gate was required; the exact free amount for this successful invocation was not retained. |
+
+`/health` returned HTTP 200 with `{"model":"qmr200-local-e2e","status":"ok"}`. The full captured HTTP/SSE response (headers, heartbeat comments, raw token chunks, metrics, EOS stop reason and `[DONE]`) is preserved at [`experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/raw-http-sse-response.txt`](../experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/raw-http-sse-response.txt); machine-readable settings and measurements are in [`run.json`](../experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/run.json). The durable full test log is `target/qmr200_http_e2e_heartbeat.log` in the local ignored build directory.
+
+A first pre-heartbeat inference attempt also loaded the model in 509.631 s, but the chat leg ended with Windows socket timeout 10060 and no captured response; it is explicitly not counted as a pass. After adding periodic SSE comment heartbeats, a fresh run completed and emitted `Hello!`. No quality, general capability, throughput-superiority, or peak-memory claim follows from this one short prompt.
+
+## Requested features not yet complete
+
+| Area | Current status | Remaining work before v0.7.0 |
+|---|---|---|
+| Reasoning mode | Informational UI only; Q-Core emits the ordinary assistant text. | Parse and display only verified supported emitted markers; keep raw output; measure only what the runtime exposes; never invent hidden reasoning; ordinary chat fallback. |
+| Agent mode | Informational UI only; generated text is never executed. | Native model-validated tool capability detection; structured calls only when proven; explicit per-tool consent; bounded multi-step runs; constrained file operations; OS-backed command sandbox or leave commands disabled; cancellation, activity log, error recovery and model-specific reliability tests. |
+| Comparison mode | Informational UI only. | Identical prompts/settings across source/candidate representations; BF16 where feasible and genuinely available INT4/INT3/INT2/QMR variants; sequential loading when memory requires; hashes, resources, token/context counts, TTFT/prefill/decode/total timing, notes and reproducible reports with raw outputs. |
+| Attachments and context | No attachment ingestion or user context-window controls. The model's configured context ceiling is enforced; generation is rejected if no output slot remains. | Add bounded supported text/document attachments, visible token/context accounting, safe history selection/trimming and tests. Do not imply arbitrary PDF/OCR support until implemented. |
+| Hub discovery | Users can edit a repo ID, pinned revision and QMF filename; default is the pinned public repository above. | Add repository/model discovery, file inventory and revision selection with provenance and untrusted-metadata protections. |
+| Independent service lifecycle | QML Serve works as a loopback listener while owned by the desktop workspace. Its `ServeHandle` is owned by desktop state; this does **not** establish continued operation after the desktop exits. | Add a native standalone service process/CLI lifecycle, start/stop/status, port/config controls, crash/shutdown behavior and integration verification that closing the desktop leaves the service alive until explicitly stopped. |
+| Model switching | Local bundle selection and load are present; safe low-memory replacement across multiple resident variants is not validated. | Implement explicit unload/single-residency switching, concurrency/resource checks, and user-visible load/unload state. |
+| PROJECT PRISM | Existing PRISM identity and views are retained; Q-Synapse currently uses a functional native workspace. | Add the requested visual enhancements and accessible responsive, observatory/minimal presentation modes without regressing existing views. |
+| Release gates | No v0.7.0 tag/release. | Complete full feature QA; Windows and Linux formatting/lint/build/test/security/dependency/license/package checks; verify all required native GitHub Release assets and release-policy compliance. |
+
+## Validation record at this checkpoint
+
+- `cargo fmt --all -- --check`: passed.
+- `cargo test --offline -p qml-runtime -p qml-serve -p qml-desktop`: passed (runtime 24; desktop 5; serve 10 passed, 1 large public download test ignored by default; the QMR-200 real-model test is separately run opt-in).
+- Strict direct Clippy with `--no-deps` on `qml-runtime`, `qml-serve`, and `qml-desktop`: passed.
+- Dependency-inclusive Clippy remains blocked by the pre-existing `clippy::needless_range_loop` warning in `crates/qml-quant/src/resonance.rs:1427`; that unrelated numerical kernel was not modified.
+- No full workspace tests/build, Windows/Linux CI, `cargo deny`, packaging or v0.7.0 release gate has yet been completed for this milestone.
+
+The current implementation boundary and next-phase handoff are also recorded in [`HANDOFF.md`](../HANDOFF.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), and [`ROADMAP.md`](../ROADMAP.md).

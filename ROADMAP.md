@@ -2,6 +2,12 @@
 
 Status key: **Done** means implemented, tested, and verified on `main`; **Experimental** means working research implementation with reproducible benchmarks; **Next** is planned future work. The complete master directive is preserved in [`MASTER_DEVELOPMENT_DIRECTIVE.md`](MASTER_DEVELOPMENT_DIRECTIVE.md).
 
+## Active owner-authorized milestone — PROJECT NEXUS / Q-Synapse v0.7.0 (unreleased)
+
+This active request supersedes the historical stop/authorization language below only for PROJECT NEXUS. Phase 1's pinned Hugging Face QMR-200 download/import was verified against the preserved local artifact. Phase 2 adds the Q-Synapse native Chat workspace, Q-Core loading, and explicit loopback QML Serve HTTP/SSE; the local 14B QMR-200 path has now loaded, passed `/health`, streamed a chat reply, and preserved its measured raw response. See [`docs/QSYNAPSE_HF_E2E.md`](docs/QSYNAPSE_HF_E2E.md) and [`docs/QSYNAPSE_IMPLEMENTATION_STATUS.md`](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md).
+
+This is not a completed milestone. Reasoning, safe Agent execution, Comparison/reporting, attachment/context controls, searchable Hub discovery, service operation independent of desktop lifetime, and PRISM responsive/accessibility visual modes remain unfinished. Preserve prior capabilities, research, releases, distribution rules and the exact memorial. Implement and validate each increment on `main`; do not tag or publish v0.7.0 until the entire requested specification and all repository release gates pass.
+
 ## Completed Foundations & Milestones (`v0.1.0-alpha.1` → `v0.6.0`)
 
 - **Done — Foundation & MIT License:** Public repository on `main`, Rust 2024 workspace (13 safe-Rust crates), `#![forbid(unsafe_code)]`, zero Python dependencies, Windows + Ubuntu CI, `cargo-deny` zero-ignored-advisories policy, MIT License (`LICENSE`), automated public GitHub Releases with SHA-256 checksums, and 17-topic source-backed prior-art review.

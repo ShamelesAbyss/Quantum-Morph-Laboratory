@@ -24,6 +24,7 @@ qml-hardware = { path = "../qml-hardware" }
 qml-model = { path = "../qml-model" }
 qml-quant = { path = "../qml-quant" }
 qml-runtime = { path = "../qml-runtime" }
+qml-serve = { path = "../qml-serve" }
 qml-scope = { path = "../qml-scope" }
 qml-tokenizer = { path = "../qml-tokenizer" }
 rfd = "0.15"

@@ -1840,6 +1840,10 @@ pub fn show_qmf_explorer(app: &mut QmlDesktopApp, ui: &mut egui::Ui) {
     }
 }
 
+pub fn show_qsynapse(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    app.qsynapse.show(ui, ctx);
+}
+
 pub fn show_qcore(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {

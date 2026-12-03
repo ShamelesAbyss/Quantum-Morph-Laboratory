@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.0 development — PROJECT NEXUS / Q-Synapse (unreleased)
+
+This entry records a validated development increment, not a release or a claim that the v0.7.0 specification is complete. Added Q-Core-backed local QMF inference, an explicit loopback HTTP/SSE chat service with periodic keepalives and cancellation, and the native Q-Synapse Chat workspace with local conversation persistence and editing tools. The pinned Hugging Face QMR-200 bundle download/import was verified against the preserved local artifact. A real local QMR-200 CPU run completed model load, health check and streamed chat (`Hello!`); load took 505.930 s and the 14-token/3-token chat took 866.584 s over HTTP. Its exact raw SSE and machine-readable measurements are preserved under `experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/`.
+
+Focused runtime (24), serve (10), and desktop (5) tests, formatting, and strict direct Clippy for changed crates passed. Peak process RAM was not sampled, and CPU latency is very high. Reasoning, Agent, Comparison, attachments/context management, Hub discovery, detached service lifetime, PRISM visual/accessibility work, and full cross-platform release validation remain outstanding. No v0.7.0 tag or public release has been created; see `docs/QSYNAPSE_IMPLEMENTATION_STATUS.md`.
+
 ## v0.6.4 — PROJECT SENTINEL
 
 Strict Llama/Qwen2 HF architecture and active-feature admission replaces silently ignored controls. Validate activation, attention geometry, RoPE, active versus inactive sliding windows, finite constants and checked dimension spans; correct omitted family defaults and avoid unbacked layer-directory reservations. Optional q/k/v biases remain optional only when absent; present malformed, non-finite, CRC-corrupt or unreadable tensors now fail with named errors in memory, file-backed QMF and streaming BF16 loaders. A runtime semantics/effective-settings fingerprint prevents stale reference/calibration cache reuse without modifying old files or formats. Nineteen new synthetic tests preserve AEGIS output-projection regressions and existing backends. No model downloads, new dependencies, compression/graphics changes or new model-quality claims. Stop after the verified SENTINEL release.

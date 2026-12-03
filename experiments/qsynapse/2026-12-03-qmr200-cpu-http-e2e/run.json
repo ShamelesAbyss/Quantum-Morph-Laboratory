@@ -1,0 +1,42 @@
+{
+  "test_name": "local_qmr200_loads_serves_and_streams_a_chat_turn",
+  "status": "passed",
+  "date": "2026-12-03",
+  "source_repository": "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+  "source_revision": "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765",
+  "representation": "QMR-200",
+  "artifact_bytes": 3692505269,
+  "artifact_sha256": "5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1",
+  "artifact_identity_note": "Previously verified in the public Hub download gate against the preserved local artifact; the inference test reused the local artifact and did not rehash it during this invocation.",
+  "runtime_config": "runtime-config-1024.json",
+  "context_limit_tokens": 1024,
+  "backend": "Rayon Multi-Threaded CPU",
+  "prompt": "Reply with a short greeting.",
+  "generation": {
+    "temperature": 0.0,
+    "requested_max_new_tokens": 8,
+    "prompt_tokens": 14,
+    "completion_tokens": 3,
+    "response_text": "Hello!",
+    "finish_reason": "eos_token"
+  },
+  "measurements_seconds": {
+    "qcore_load": 505.930,
+    "prefill": 757.776629,
+    "time_to_first_token": 757.781788,
+    "decode_only": 108.779747,
+    "http_chat": 866.584,
+    "generation_end_to_end": 866.556377,
+    "whole_test": 1373.18
+  },
+  "decode_emitted_tokens_per_second": 0.027578663149492342,
+  "generation_end_to_end_emitted_tokens_per_second": 0.003461979023668301,
+  "health_response": "{\"model\":\"qmr200-local-e2e\",\"status\":\"ok\"}",
+  "raw_http_sse_response_file": "raw-http-sse-response.txt",
+  "peak_process_ram": null,
+  "memory_note": "Peak process RAM was not sampled. A minimum 12 GiB free-RAM preflight gate was enforced, but the exact free amount at this successful invocation was not retained.",
+  "limitations": [
+    "One short prompt demonstrates the local QMF load, loopback health endpoint and streamed chat path only; it is not a model-quality benchmark.",
+    "The raw SSE response includes periodic heartbeat comments and is preserved without removing the emitted model token chunks."
+  ]
+}

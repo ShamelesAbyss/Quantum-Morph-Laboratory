@@ -720,15 +720,39 @@ fn try_build_gpu_full(
         .map(Arc::new)
 }
 
-/// Output of autoregressive generation.
+/// Why autoregressive generation ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GenerationFinishReason {
+    /// The configured model EOS token was sampled.
+    EosToken,
+    /// The requested output-token limit was reached (including a zero-token request).
+    MaxTokens,
+    /// The caller requested cancellation from the token callback.
+    CallbackCancelled,
+    /// Another output token could exceed the admitted model context length.
+    ContextLimit,
+}
+
+/// Output and measured timing of autoregressive generation.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct GenerationResult {
     pub prompt_tokens: Vec<usize>,
     pub generated_tokens: Vec<usize>,
+    /// End-to-end wall time including prompt prefill and generation callbacks.
     pub elapsed_micros: u64,
     /// Emitted tokens per second over the entire generation call, including prefill.
     /// This is not a decode-only rate; prompt tokens are excluded from the numerator.
     pub tokens_per_second: f64,
+    /// Time spent forwarding prompt tokens through the model, excluding tokenization.
+    pub prefill_micros: u64,
+    /// Wall time from generation start until the first token was sampled, when any token was emitted.
+    pub time_to_first_token_micros: Option<u64>,
+    /// Generation-stage wall time, including callbacks but excluding prompt prefill.
+    pub decode_micros: u64,
+    /// Generated tokens divided by generation-stage wall time; not a hardware-only kernel rate.
+    pub decode_tokens_per_second: f64,
+    pub finish_reason: GenerationFinishReason,
 }
 
 fn generation_rate(generated_tokens: usize, elapsed_micros: u64) -> f64 {
@@ -1576,28 +1600,50 @@ impl QCoreModel {
             logits = self.forward_token(tok, pos, &mut cache)?;
         }
 
+        let prefill_micros = start.elapsed().as_micros() as u64;
+        let decode_start = Instant::now();
         let mut generated = Vec::with_capacity(max_new_tokens);
+        let mut time_to_first_token_micros = None;
+        let mut finish_reason = GenerationFinishReason::MaxTokens;
         for step in 0..max_new_tokens {
             let next_tok = sample_token(&logits, temperature, &mut rng);
             generated.push(next_tok);
+            time_to_first_token_micros.get_or_insert_with(|| start.elapsed().as_micros() as u64);
             let keep_going = on_token(next_tok);
-            if !keep_going || eos_token == Some(next_tok) {
+            if !keep_going {
+                finish_reason = GenerationFinishReason::CallbackCancelled;
+                break;
+            }
+            if eos_token == Some(next_tok) {
+                finish_reason = GenerationFinishReason::EosToken;
                 break;
             }
             let pos = prompt_tokens.len() + step;
-            if pos + 1 < self.config.max_seq_len && step + 1 < max_new_tokens {
-                logits = self.forward_token(next_tok, pos, &mut cache)?;
+            if step + 1 < max_new_tokens {
+                if pos + 1 < self.config.max_seq_len {
+                    logits = self.forward_token(next_tok, pos, &mut cache)?;
+                } else {
+                    finish_reason = GenerationFinishReason::ContextLimit;
+                    break;
+                }
             }
         }
 
         let elapsed_micros = start.elapsed().as_micros() as u64;
+        let decode_micros = decode_start.elapsed().as_micros() as u64;
         let tps = generation_rate(generated.len(), elapsed_micros);
+        let decode_tps = generation_rate(generated.len(), decode_micros);
 
         Ok(GenerationResult {
             prompt_tokens: prompt_tokens.to_vec(),
             generated_tokens: generated,
             elapsed_micros,
             tokens_per_second: tps,
+            prefill_micros,
+            time_to_first_token_micros,
+            decode_micros,
+            decode_tokens_per_second: decode_tps,
+            finish_reason,
         })
     }
 
@@ -1992,6 +2038,29 @@ mod tests {
         assert_eq!(
             gen1.tokens_per_second,
             generation_rate(6, gen1.elapsed_micros)
+        );
+        assert_eq!(gen1.finish_reason, GenerationFinishReason::MaxTokens);
+        assert!(gen1.prefill_micros <= gen1.elapsed_micros);
+        assert!(gen1.time_to_first_token_micros.is_some());
+        assert_eq!(
+            gen1.decode_tokens_per_second,
+            generation_rate(gen1.generated_tokens.len(), gen1.decode_micros)
+        );
+
+        let cancelled = rmq_model
+            .generate_with_callback(&[1, 5, 12], 10, 0.0, None, 99, |_| false)
+            .unwrap();
+        assert_eq!(cancelled.generated_tokens.len(), 1);
+        assert_eq!(
+            cancelled.finish_reason,
+            GenerationFinishReason::CallbackCancelled
+        );
+
+        let context_limited = rmq_model.generate(&[1, 5, 12], 64, 0.0, 99).unwrap();
+        assert_eq!(context_limited.generated_tokens.len(), 29);
+        assert_eq!(
+            context_limited.finish_reason,
+            GenerationFinishReason::ContextLimit
         );
 
         // Evaluate logit KL divergence and perplexity fidelity directly on compressed RMQ execution!

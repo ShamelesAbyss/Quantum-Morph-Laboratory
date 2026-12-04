@@ -1,0 +1,9 @@
+Attempt 1 — inconclusive; not counted as a passing integration test
+
+Date: 2026-12-03
+Preflight free RAM reported by the job: 15.54 GiB (required minimum 12 GiB).
+The `cargo test --offline -p qml-desktop --test qmr200_standalone_lifecycle -- --ignored --nocapture` process reported that the test had been running for over 60 seconds. The background execution ended at its two-hour wall with no final Rust test result or assertion summary. This attempt is not counted as pass or failure of the service implementation.
+
+Post-job inspection found child PID 31772 bound to 127.0.0.1:4059. Its log contained `QML Serve ready at 127.0.0.1:4059; waiting for loopback shutdown.` A separate manual loopback GET `/health` returned HTTP 200 and identified `qmr200-standalone-lifecycle`. A loopback shutdown request was then issued; a subsequent process/listener check found no qml-desktop child and no listener on port 4059. These manual observations are diagnostic evidence only, not a substitute for the integration test's final assertions.
+
+The integration harness was revised to write launcher diagnostics to a file and bound the launcher-exit wait. The corrected fresh run is recorded separately in `run.json` and `standalone-test.log`; it passed in 518.22 seconds. No inference is made here about the exact root cause of the first hang.

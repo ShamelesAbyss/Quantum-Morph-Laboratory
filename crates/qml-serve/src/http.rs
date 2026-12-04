@@ -27,9 +27,23 @@ impl ServeHandle {
         self.addr
     }
 
+    pub fn is_running(&self) -> bool {
+        !self.cancel.load(Ordering::SeqCst)
+    }
+
     /// Stop accepting requests and wait for the active request to observe cancellation.
     pub fn shutdown(mut self) {
         self.cancel.store(true, Ordering::SeqCst);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+
+    /// Wait until a loopback `/shutdown` request or listener failure stops the service.
+    pub fn wait(mut self) {
+        while self.is_running() {
+            thread::sleep(Duration::from_millis(50));
+        }
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -80,6 +94,7 @@ pub fn start_loopback_server(
                     Err(_) => break,
                 }
             }
+            worker_cancel.store(true, Ordering::SeqCst);
         })
         .map_err(|err| format!("cannot start QML Serve worker: {err}"))?;
     Ok(ServeHandle {
@@ -153,6 +168,13 @@ fn handle_connection(
             200,
             &json!({"object":"list", "data":[{"id":service.model_id(), "object":"model", "owned_by":"local"}]}),
         ),
+        ("POST", "/shutdown") if request.body.is_empty() => {
+            cancel.store(true, Ordering::SeqCst);
+            write_json(&mut stream, 202, &json!({"status":"shutting_down"}))
+        }
+        ("POST", "/shutdown") => {
+            write_json_error(&mut stream, 400, "shutdown request body must be empty")
+        }
         ("POST", "/v1/chat/completions") => {
             if !request
                 .content_type
@@ -466,6 +488,7 @@ fn write_sse(stream: &mut TcpStream, payload: &Value) -> io::Result<()> {
 fn status_reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        202 => "Accepted",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",

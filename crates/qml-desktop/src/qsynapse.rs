@@ -5,17 +5,18 @@ use eframe::egui::{self, Color32, RichText};
 use qml_runtime::QCoreBackend;
 use qml_serve::{
     ChatCompletionRequest, ChatMessage, CoreInferenceService, DownloadProgress,
-    DownloadedModelBundle, HuggingFaceClient, ServeHandle, start_loopback_server,
+    DownloadedModelBundle, HuggingFaceClient, QmlServeClient, ServeHandle, start_loopback_server,
 };
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_REPOSITORY: &str = "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF";
 const DEFAULT_REVISION: &str = "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765";
@@ -74,6 +75,11 @@ pub struct QSynapseState {
     selected: usize,
     service: Option<Arc<Mutex<CoreInferenceService>>>,
     serve_handle: Option<ServeHandle>,
+    standalone_child: Option<Child>,
+    standalone_addr: Option<SocketAddr>,
+    standalone_model: Option<String>,
+    standalone_port: u16,
+    last_server_poll: Instant,
     server_message: String,
     status: String,
     progress: Option<DownloadProgress>,
@@ -112,6 +118,11 @@ impl Default for QSynapseState {
             selected,
             service: None,
             serve_handle: None,
+            standalone_child: None,
+            standalone_addr: None,
+            standalone_model: None,
+            standalone_port: load_standalone_port(),
+            last_server_poll: Instant::now(),
             server_message: "QML Serve is stopped; no network listener is active.".to_owned(),
             status: "Choose a local QMF bundle or download a pinned public model, then load it into Q-Core.".to_owned(),
             progress: None,
@@ -236,6 +247,63 @@ impl QSynapseState {
                 }
             }
         }
+        self.poll_standalone_service();
+    }
+
+    fn poll_standalone_service(&mut self) {
+        if let Some(child) = self.standalone_child.as_mut() {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    self.standalone_child = None;
+                    self.standalone_addr = None;
+                    self.standalone_model = None;
+                    self.server_message = format!("Standalone QML Serve exited ({status}).");
+                }
+                Err(error) => {
+                    self.server_message =
+                        format!("Could not inspect standalone service process: {error}");
+                }
+                Ok(None) => {}
+            }
+        }
+        if self.worker_active
+            || self.service.is_some()
+            || self.serve_handle.is_some()
+            || self.last_server_poll.elapsed() < Duration::from_secs(2)
+        {
+            return;
+        }
+        self.last_server_poll = Instant::now();
+        let address = self
+            .standalone_addr
+            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], self.standalone_port)));
+        match QmlServeClient::new(address).and_then(|client| client.health()) {
+            Ok(model) => {
+                self.standalone_addr = Some(address);
+                self.standalone_model = Some(model.clone());
+                self.server_message =
+                    format!("Standalone loopback QML Serve active at {address} · model {model}.");
+            }
+            Err(_) if self.standalone_child.is_some() => {
+                let pid = self
+                    .standalone_child
+                    .as_ref()
+                    .map(Child::id)
+                    .unwrap_or_default();
+                self.standalone_addr = Some(address);
+                self.standalone_model = None;
+                self.server_message = format!(
+                    "Standalone Q-Core child PID {pid} is loading; the desktop model has been released."
+                );
+            }
+            Err(_) => {
+                if self.standalone_addr == Some(address) {
+                    self.standalone_addr = None;
+                    self.standalone_model = None;
+                    self.server_message = "Standalone QML Serve is not responding.".into();
+                }
+            }
+        }
     }
 
     fn start_download(&mut self, ctx: &egui::Context) {
@@ -291,6 +359,12 @@ impl QSynapseState {
         if self.worker_active {
             return;
         }
+        if self.standalone_model.is_some() || self.standalone_child.is_some() {
+            self.status =
+                "Stop the standalone service before loading a second model into the desktop."
+                    .into();
+            return;
+        }
         let qmf = PathBuf::from(self.qmf_path.trim());
         let config = resolved_sidecar(
             &self.config_path,
@@ -322,12 +396,134 @@ impl QSynapseState {
         });
     }
 
+    fn start_standalone_service(&mut self) {
+        if self.worker_active || self.standalone_child.is_some() || self.standalone_addr.is_some() {
+            return;
+        }
+        let Some(service) = self.service.as_ref() else {
+            self.server_message =
+                "Load a local QMF bundle before starting standalone QML Serve.".into();
+            return;
+        };
+        let model_id = match service.lock() {
+            Ok(service) => service.model_id().to_owned(),
+            Err(_) => {
+                self.server_message = "The loaded Q-Core service lock is poisoned.".into();
+                return;
+            }
+        };
+        let qmf_path = PathBuf::from(self.qmf_path.trim());
+        let config_path = resolved_sidecar(
+            &self.config_path,
+            &qmf_path,
+            &["runtime-config-1024.json", "config.json"],
+        );
+        let tokenizer_path = resolved_sidecar(&self.tokenizer_path, &qmf_path, &["tokenizer.json"]);
+        if !qmf_path.is_file() || !config_path.is_file() || !tokenizer_path.is_file() {
+            self.server_message = "Standalone service requires the loaded QMF and its config/tokenizer sidecars to remain available.".into();
+            return;
+        }
+        let address = SocketAddr::from(([127, 0, 0, 1], self.standalone_port));
+        if self
+            .serve_handle
+            .as_ref()
+            .is_some_and(|handle| handle.local_addr() == address)
+            && let Some(handle) = self.serve_handle.take()
+        {
+            handle.shutdown();
+        }
+        if QmlServeClient::new(address)
+            .and_then(|client| client.health())
+            .is_ok()
+        {
+            self.standalone_addr = Some(address);
+            self.standalone_model = Some("existing loopback service".into());
+            self.server_message = format!(
+                "A QML Serve endpoint already occupies {address}; no second service was started."
+            );
+            return;
+        }
+        if let Some(handle) = self.serve_handle.take() {
+            handle.shutdown();
+        }
+        // Release the desktop's residency before the child begins loading the same weights.
+        self.service = None;
+        self.server_message =
+            "Starting detached Q-Core child; desktop model residency has been released.".into();
+        match spawn_standalone_service(
+            &qmf_path,
+            &config_path,
+            &tokenizer_path,
+            &model_id,
+            self.standalone_port,
+            if self.use_gpu {
+                QCoreBackend::GpuFull
+            } else {
+                QCoreBackend::Cpu
+            },
+        ) {
+            Ok(child) => {
+                let pid = child.id();
+                self.standalone_child = Some(child);
+                self.standalone_addr = Some(address);
+                self.standalone_model = None;
+                self.server_message = format!(
+                    "Detached Q-Core child PID {pid} is loading on loopback {address}; it is independent of desktop lifetime."
+                );
+                save_standalone_port(self.standalone_port);
+            }
+            Err(error) => {
+                self.server_message = format!("Could not start detached QML Serve: {error}");
+            }
+        }
+    }
+
+    fn stop_standalone_service(&mut self) {
+        let address = self
+            .standalone_addr
+            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], self.standalone_port)));
+        match QmlServeClient::new(address).and_then(|client| client.shutdown()) {
+            Ok(()) => {
+                self.server_message =
+                    format!("Graceful shutdown requested from loopback {address}.");
+                self.standalone_addr = None;
+                self.standalone_model = None;
+            }
+            Err(error) => {
+                if let Some(mut child) = self.standalone_child.take() {
+                    let kill = child.kill();
+                    let wait = child.wait();
+                    self.standalone_addr = None;
+                    self.standalone_model = None;
+                    self.server_message = match (kill, wait) {
+                        (Ok(()), Ok(status)) => format!(
+                            "Service was not ready for graceful shutdown; stopped loading child ({status}): {error}"
+                        ),
+                        (Err(kill_error), _) => format!(
+                            "Graceful shutdown failed ({error}); could not stop loading child: {kill_error}"
+                        ),
+                        (_, Err(wait_error)) => format!(
+                            "Graceful shutdown failed ({error}); waiting for loading child failed: {wait_error}"
+                        ),
+                    };
+                } else {
+                    self.server_message = format!("Could not stop standalone QML Serve: {error}");
+                }
+            }
+        }
+    }
+
     fn begin_chat(&mut self, ctx: &egui::Context, regenerate: bool) {
         if self.worker_active {
             return;
         }
-        let Some(service) = self.service.as_ref().cloned() else {
-            self.status = "Load a model into Q-Core before starting a conversation.".into();
+        let target = if let Some(service) = self.service.as_ref().cloned() {
+            ChatTarget::InProcess(service)
+        } else if let (Some(address), Some(_model)) = (self.standalone_addr, &self.standalone_model)
+        {
+            ChatTarget::Loopback(address)
+        } else {
+            self.status = "Load a model or wait for standalone QML Serve health before starting a conversation.".into();
             return;
         };
         if self.conversations.get(self.selected).is_none() {
@@ -379,7 +575,7 @@ impl QSynapseState {
             max_tokens: Some(self.max_tokens.clamp(1, 4096)),
             temperature: Some(self.temperature.clamp(0.0, 2.0)),
             seed: Some(0),
-            stream: Some(false),
+            stream: Some(true),
         };
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
@@ -389,25 +585,27 @@ impl QSynapseState {
         self.status = "Q-Core is generating; output streams into this conversation.".into();
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let result = service.lock()
-                .map_err(|_| "Q-Core service lock is poisoned".to_owned())
-                .and_then(|service| {
-                    service.generate_chat(&request, |text| {
-                        let _ = sender.send(Event::ChatText { conversation_id, text: text.to_owned() });
-                        ctx.request_repaint();
-                        !cancel.load(Ordering::SeqCst)
-                    }).map(|response| format!(
-                        "Prompt {} tokens · completion {} tokens · prefill {:.3}s · TTFT {} · decode {:.3}s ({:.2} tok/s) · total {:.3}s · stop {:?}",
-                        response.qml_metrics.prompt_tokens,
-                        response.qml_metrics.completion_tokens,
-                        response.qml_metrics.prefill_micros as f64 / 1_000_000.0,
-                        response.qml_metrics.time_to_first_token_micros.map(|v| format!("{:.3}s", v as f64 / 1_000_000.0)).unwrap_or_else(|| "n/a".into()),
-                        response.qml_metrics.decode_micros as f64 / 1_000_000.0,
-                        response.qml_metrics.decode_tokens_per_second,
-                        response.qml_metrics.end_to_end_micros as f64 / 1_000_000.0,
-                        response.qml_metrics.finish_reason,
-                    ))
+            let mut publish = |text: &str| {
+                let _ = sender.send(Event::ChatText {
+                    conversation_id,
+                    text: text.to_owned(),
                 });
+                ctx.request_repaint();
+                !cancel.load(Ordering::SeqCst)
+            };
+            let result = match target {
+                ChatTarget::InProcess(service) => service
+                    .lock()
+                    .map_err(|_| "Q-Core service lock is poisoned".to_owned())
+                    .and_then(|service| {
+                        service
+                            .generate_chat(&request, &mut publish)
+                            .map(|response| format_chat_metrics(&response.qml_metrics))
+                    }),
+                ChatTarget::Loopback(address) => QmlServeClient::new(address)
+                    .and_then(|client| client.stream_chat(&request, &cancel, &mut publish))
+                    .map(|response| format_remote_metrics(&response.metrics)),
+            };
             let _ = sender.send(Event::ChatFinished {
                 conversation_id,
                 result,
@@ -580,6 +778,44 @@ impl QSynapseState {
                 }
             });
         }
+        ui.separator();
+        egui::CollapsingHeader::new("Standalone QML Serve lifecycle")
+            .default_open(self.standalone_child.is_some() || self.standalone_model.is_some())
+            .show(ui, |ui| {
+                ui.label("Detached child binds only to 127.0.0.1. Its process and model remain alive when this desktop closes; use Stop for graceful shutdown.");
+                ui.horizontal(|ui| {
+                    ui.label("Loopback port");
+                    ui.add(egui::DragValue::new(&mut self.standalone_port).range(1024..=u16::MAX));
+                    if ui
+                        .add_enabled(
+                            !self.worker_active
+                                && self.service.is_some()
+                                && self.standalone_child.is_none()
+                                && self.standalone_addr.is_none(),
+                            egui::Button::new("Start detached service"),
+                        )
+                        .clicked()
+                    {
+                        self.start_standalone_service();
+                    }
+                    if ui
+                        .add_enabled(
+                            !self.worker_active
+                                && (self.standalone_child.is_some()
+                                    || self.standalone_addr.is_some()),
+                            egui::Button::new("Stop standalone service"),
+                        )
+                        .clicked()
+                    {
+                        self.stop_standalone_service();
+                    }
+                });
+                if let Some(model) = &self.standalone_model {
+                    ui.label(format!("Healthy loopback endpoint · model {model}"));
+                } else if self.standalone_child.is_some() {
+                    ui.label("Standalone child is starting; Chat becomes available after /health succeeds.");
+                }
+            });
         ui.label(RichText::new(&self.server_message).color(Color32::from_rgb(96, 196, 227)));
     }
 
@@ -747,6 +983,99 @@ impl QSynapseState {
             if let Some(metrics) = &self.latest_metrics { main.label(RichText::new(metrics).color(Color32::from_rgb(100, 216, 187))); }
             main.label(RichText::new(&self.status).color(Color32::from_rgb(144, 156, 188)));
         });
+    }
+}
+
+enum ChatTarget {
+    InProcess(Arc<Mutex<CoreInferenceService>>),
+    Loopback(SocketAddr),
+}
+
+/// Start the same executable in hidden, detached loopback-service mode.
+pub fn spawn_standalone_service(
+    qmf: &Path,
+    config: &Path,
+    tokenizer: &Path,
+    model_id: &str,
+    port: u16,
+    backend: QCoreBackend,
+) -> Result<Child, String> {
+    if port == 0 || model_id.trim().is_empty() {
+        return Err("service port and model ID must be non-empty and non-zero".into());
+    }
+    for (label, path) in [("QMF", qmf), ("config", config), ("tokenizer", tokenizer)] {
+        if !path.is_file() {
+            return Err(format!(
+                "standalone service {label} does not exist: {}",
+                path.display()
+            ));
+        }
+    }
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("could not locate desktop executable: {error}"))?;
+    let log_dir = crate::state::app_data_dir().join("logs");
+    fs::create_dir_all(&log_dir)
+        .map_err(|error| format!("could not create QML Serve log directory: {error}"))?;
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_dir.join("qml-serve-child.log"))
+        .map_err(|error| format!("could not open QML Serve child log: {error}"))?;
+    let stderr = log
+        .try_clone()
+        .map_err(|error| format!("could not duplicate QML Serve log handle: {error}"))?;
+    let mut command = Command::new(executable);
+    command
+        .arg("--qml-serve-child")
+        .arg("--qmf")
+        .arg(qmf)
+        .arg("--config")
+        .arg(config)
+        .arg("--tokenizer")
+        .arg(tokenizer)
+        .arg("--model-id")
+        .arg(model_id.trim())
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--backend")
+        .arg(match backend {
+            QCoreBackend::Cpu => "cpu",
+            _ => "gpu",
+        })
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(stderr));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_BREAKAWAY_FROM_JOB | CREATE_NO_WINDOW);
+        match command.spawn() {
+            Ok(child) => Ok(child),
+            Err(first_error) => {
+                command.creation_flags(CREATE_NO_WINDOW);
+                command.spawn().map_err(|fallback_error| {
+                    format!(
+                        "service child spawn failed with breakaway ({first_error}) and fallback ({fallback_error})"
+                    )
+                })
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+        command
+            .spawn()
+            .map_err(|error| format!("could not spawn standalone QML Serve child: {error}"))
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        command
+            .spawn()
+            .map_err(|error| format!("could not spawn standalone QML Serve child: {error}"))
     }
 }
 
@@ -999,6 +1328,62 @@ fn highlight_code(code: &str, language: &str) -> egui::text::LayoutJob {
         job.append(&code[start..index], 0.0, text_format(color));
     }
     job
+}
+
+fn format_chat_metrics(metrics: &qml_serve::service::ChatMetrics) -> String {
+    format!(
+        "Prompt {} tokens · completion {} tokens · prefill {:.3}s · TTFT {} · decode {:.3}s ({:.2} tok/s) · total {:.3}s · stop {:?}",
+        metrics.prompt_tokens,
+        metrics.completion_tokens,
+        metrics.prefill_micros as f64 / 1_000_000.0,
+        metrics
+            .time_to_first_token_micros
+            .map(|value| format!("{:.3}s", value as f64 / 1_000_000.0))
+            .unwrap_or_else(|| "n/a".into()),
+        metrics.decode_micros as f64 / 1_000_000.0,
+        metrics.decode_tokens_per_second,
+        metrics.end_to_end_micros as f64 / 1_000_000.0,
+        metrics.finish_reason,
+    )
+}
+
+fn format_remote_metrics(metrics: &serde_json::Value) -> String {
+    let number = |key: &str| metrics.get(key).and_then(serde_json::Value::as_u64);
+    let prompt = number("prompt_tokens");
+    let completion = number("completion_tokens");
+    match (prompt, completion) {
+        (Some(prompt), Some(completion)) => format!(
+            "Standalone QML Serve · prompt {prompt} tokens · completion {completion} tokens · measured metrics {}",
+            metrics
+        ),
+        _ => format!("Standalone QML Serve · metrics {}", metrics),
+    }
+}
+
+fn standalone_port_path() -> PathBuf {
+    crate::state::app_data_dir()
+        .join("qsynapse")
+        .join("service-port.txt")
+}
+
+fn load_standalone_port() -> u16 {
+    fs::read_to_string(standalone_port_path())
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok())
+        .filter(|port| (1024..=u16::MAX).contains(port))
+        .unwrap_or(4317)
+}
+
+fn save_standalone_port(port: u16) {
+    if !(1024..=u16::MAX).contains(&port) {
+        return;
+    }
+    let path = standalone_port_path();
+    if let Some(parent) = path.parent()
+        && fs::create_dir_all(parent).is_ok()
+    {
+        let _ = fs::write(path, format!("{port}\n"));
+    }
 }
 
 fn now_unix() -> u64 {

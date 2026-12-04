@@ -30,6 +30,14 @@ An earlier pre-heartbeat attempt loaded the same artifact in 509.631 s but the c
 
 This completes a real local-artifact-to-HTTP-chat path. It does **not** establish searchable Hub discovery, reasoning or agent functionality, comparisons/reports, attachments/context controls, or a standalone service that survives desktop closure. See [`QSYNAPSE_IMPLEMENTATION_STATUS.md`](QSYNAPSE_IMPLEMENTATION_STATUS.md) for the current feature matrix and release boundary.
 
+## Real detached QMR-200 service lifecycle gate — passed 2026-12-03
+
+The opt-in `crates/qml-desktop/tests/qmr200_standalone_lifecycle.rs` test passed against the preserved, pinned QMR-200 source artifact. It measured **16.64 GiB free physical RAM** before launch (12 GiB required), found no existing qml-desktop process, and used the **3,692,505,269-byte** QMF (SHA-256 `5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1`), 661-byte runtime config and 7,031,645-byte tokenizer. Backend was CPU. Launcher exit code was 0; child PID 55092 bound to `127.0.0.1:4575`. The child returned successful `/health` for `qmr200-standalone-lifecycle` after the launcher had exited. A loopback `POST /shutdown` succeeded, and the test confirmed the child process exited within 20 seconds. Whole-test elapsed time was **518.22 seconds**; no separate load duration or peak process RAM was measured.
+
+The preserved raw output is [`standalone-test.log`](../experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/standalone-test.log), with structured settings and limitations in [`run.json`](../experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/run.json). The first test attempt ran to the two-hour background-job boundary without a final Rust result; it is recorded as **inconclusive and not counted** in [`attempt-01-inconclusive.txt`](../experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/attempt-01-inconclusive.txt). The corrected test uses file-backed launcher diagnostics and a bounded launcher-exit wait, then passed on a fresh QMR-200 load.
+
+This establishes that the detached service child remained operational after its hidden launcher exited and stopped on loopback request. It does **not** automate closing the graphical desktop window or generate a Chat completion through the detached child. The separate in-process QMR-200 HTTP/SSE `Hello!` run above remains the real Chat evidence; the detached child's model load and generation throughput are not separately reported here. No peak-memory or quality claim is made.
+
 ## Sources
 
 - [1] Public model card: https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF

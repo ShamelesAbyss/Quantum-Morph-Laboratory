@@ -1,0 +1,55 @@
+{
+  "schema": "qml-qmr200-standalone-lifecycle-v1",
+  "date": "2026-12-03",
+  "platform": "Windows",
+  "test": "standalone_qmr200_survives_launcher_exit_and_stops_gracefully",
+  "result": "passed",
+  "preflight": {
+    "free_physical_ram_gib": 16.64,
+    "minimum_required_gib": 12.0,
+    "existing_qml_desktop_processes": 0
+  },
+  "source": {
+    "repository": "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+    "revision": "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765",
+    "qmf_variant": "qmr200.qmf",
+    "qmf_bytes": 3692505269,
+    "qmf_sha256": "5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1",
+    "config_bytes": 661,
+    "tokenizer_bytes": 7031645,
+    "backend": "cpu"
+  },
+  "lifecycle": {
+    "bind_address": "127.0.0.1",
+    "port": 4575,
+    "model_id": "qmr200-standalone-lifecycle",
+    "launcher_exit_code": 0,
+    "child_pid": 55092,
+    "health_succeeded_after_launcher_exit": true,
+    "shutdown_request": "POST /shutdown from loopback",
+    "shutdown_client_succeeded": true,
+    "child_exited_after_shutdown": true,
+    "shutdown_deadline_seconds": 20
+  },
+  "timing": {
+    "whole_test_seconds": 518.22,
+    "model_load_seconds_measured_separately": null
+  },
+  "resources": {
+    "peak_process_ram_sampled": false
+  },
+  "limitations": [
+    "This test proves the detached child remained healthy after its hidden launcher exited and stopped after a loopback shutdown request.",
+    "The test did not automate closing the graphical desktop window.",
+    "The detached child lifecycle test exercised health and shutdown, not a Chat completion; the separate real QMR-200 in-process HTTP/SSE chat evidence remains in 2026-12-03-qmr200-cpu-http-e2e.",
+    "The 518.22-second duration covers the complete test; model-load time was not separately measured.",
+    "Peak process RAM was not sampled."
+  ],
+  "earlier_attempt": {
+    "result": "inconclusive_not_counted",
+    "preflight_free_physical_ram_gib": 15.54,
+    "observation": "The two-hour background job ended without a final Rust test result. Its child reached the ready log line; a separate manual loopback GET /health returned HTTP 200 and a subsequent shutdown request was followed by child exit.",
+    "record": "attempt-01-inconclusive.txt"
+  },
+  "raw_test_log": "standalone-test.log"
+}

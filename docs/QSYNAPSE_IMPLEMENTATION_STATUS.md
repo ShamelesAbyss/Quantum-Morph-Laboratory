@@ -8,6 +8,7 @@
 - **Local Q-Core loading and generation:** `qml-serve::CoreInferenceService` loads an existing local QMF, supported runtime config, and explicit ChatML tokenizer into the native Q-Core CPU or GPU backend. It exposes measured prefill, TTFT, decode, token count, end-to-end and finish-reason metadata. The public HTTP interface shares that loaded in-process service.
 - **Loopback HTTP/SSE:** QML Serve binds only an explicit loopback address; the API has bounded HTTP headers/body, admitted local Host headers, `/health`, `/v1/models`, and streamed `/v1/chat/completions`. SSE emits 15-second comment heartbeats so long CPU prefill does not leave clients idle. These endpoints were exercised against local QMR-200 in the measured test below.
 - **Native Chat workspace:** the desktop includes the pinned Hub bundle-download action; local QMF/config/tokenizer selection; background model load; one loaded model service shared with optional loopback serving; streamed and stoppable chat; local searchable conversations; rename, duplicate, delete and JSON export; prompt edit/resend; regeneration; copy; basic Markdown and lexical code highlighting; and configurable system prompt, output-token limit and temperature. Conversation persistence is bounded to 32 MiB. The loaded config context limit is enforced by Q-Core, but user-controlled context selection/trimming is not implemented.
+- **Standalone service controls:** Q-Synapse can start a detached Q-Core child bound explicitly to `127.0.0.1`, persist its selected port, poll `/health`, route streamed Chat to a responding child, request graceful `/shutdown`, and show child-process status. The real QMR-200 child lifecycle test below proves health after the hidden launcher exits and graceful child exit; it does not automate closing the graphical window or send a chat turn through that detached child.
 
 ## Real local QMR-200 load → serve → chat evidence
 
@@ -35,6 +36,12 @@ The ignored opt-in test `crates/qml-serve/tests/qmr200_http_e2e.rs` passed on 20
 
 A first pre-heartbeat inference attempt also loaded the model in 509.631 s, but the chat leg ended with Windows socket timeout 10060 and no captured response; it is explicitly not counted as a pass. After adding periodic SSE comment heartbeats, a fresh run completed and emitted `Hello!`. No quality, general capability, throughput-superiority, or peak-memory claim follows from this one short prompt.
 
+## Real detached QMR-200 service lifecycle evidence
+
+The opt-in integration test `crates/qml-desktop/tests/qmr200_standalone_lifecycle.rs` passed on 2026-12-03. It used the previously verified pinned QMR-200 artifact (3,692,505,269 bytes; SHA-256 `5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1`), the 661-byte runtime config, and the 7,031,645-byte tokenizer. Free physical RAM was **16.64 GiB** at preflight (minimum 12 GiB); no existing qml-desktop model process was found. CPU load and the complete launcher/health/shutdown test took **518.22 s**. Model-load time was not separately measured and peak process RAM was not sampled.
+
+The native hidden launcher exited with code 0 after starting child PID 55092 on `127.0.0.1:4575`. The child then returned successful `/health` for model ID `qmr200-standalone-lifecycle` after launcher exit. The loopback `/shutdown` request succeeded and the child PID was absent within the test's 20-second shutdown deadline. This validates service-process independence from its launcher; the test does not simulate a graphical window close, send detached-child Chat, or measure inference throughput. The exact test output and structured record are preserved in [`experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/standalone-test.log`](../experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/standalone-test.log) and [`run.json`](../experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/run.json). The first two-hour attempt is documented separately as inconclusive and is not counted as passing evidence.
+
 ## Requested features not yet complete
 
 | Area | Current status | Remaining work before v0.7.0 |
@@ -44,7 +51,7 @@ A first pre-heartbeat inference attempt also loaded the model in 509.631 s, but 
 | Comparison mode | Informational UI only. | Identical prompts/settings across source/candidate representations; BF16 where feasible and genuinely available INT4/INT3/INT2/QMR variants; sequential loading when memory requires; hashes, resources, token/context counts, TTFT/prefill/decode/total timing, notes and reproducible reports with raw outputs. |
 | Attachments and context | No attachment ingestion or user context-window controls. The model's configured context ceiling is enforced; generation is rejected if no output slot remains. | Add bounded supported text/document attachments, visible token/context accounting, safe history selection/trimming and tests. Do not imply arbitrary PDF/OCR support until implemented. |
 | Hub discovery | Users can edit a repo ID, pinned revision and QMF filename; default is the pinned public repository above. | Add repository/model discovery, file inventory and revision selection with provenance and untrusted-metadata protections. |
-| Independent service lifecycle | QML Serve works as a loopback listener while owned by the desktop workspace. Its `ServeHandle` is owned by desktop state; this does **not** establish continued operation after the desktop exits. | Add a native standalone service process/CLI lifecycle, start/stop/status, port/config controls, crash/shutdown behavior and integration verification that closing the desktop leaves the service alive until explicitly stopped. |
+| Independent service lifecycle | Detached child start/status, health after hidden launcher exit, and graceful loopback shutdown passed a real QMR-200 process test. Desktop controls also route Chat to a healthy detached endpoint. | Add direct automated validation of graphical-window closure, detached-child Chat, child crash/restart handling, and cross-platform service lifecycle. Do not conflate hidden-launcher exit with GUI-close validation. |
 | Model switching | Local bundle selection and load are present; safe low-memory replacement across multiple resident variants is not validated. | Implement explicit unload/single-residency switching, concurrency/resource checks, and user-visible load/unload state. |
 | PROJECT PRISM | Existing PRISM identity and views are retained; Q-Synapse currently uses a functional native workspace. | Add the requested visual enhancements and accessible responsive, observatory/minimal presentation modes without regressing existing views. |
 | Release gates | No v0.7.0 tag/release. | Complete full feature QA; Windows and Linux formatting/lint/build/test/security/dependency/license/package checks; verify all required native GitHub Release assets and release-policy compliance. |
@@ -52,8 +59,9 @@ A first pre-heartbeat inference attempt also loaded the model in 509.631 s, but 
 ## Validation record at this checkpoint
 
 - `cargo fmt --all -- --check`: passed.
-- `cargo test --offline -p qml-runtime -p qml-serve -p qml-desktop`: passed (runtime 24; desktop 5; serve 10 passed, 1 large public download test ignored by default; the QMR-200 real-model test is separately run opt-in).
+- `cargo test --offline -p qml-runtime -p qml-serve -p qml-desktop`: passed (runtime 24; desktop 5; serve 14 passed, 1 large public download test ignored by default; real-model inference and standalone lifecycle tests are opt-in).
 - Strict direct Clippy with `--no-deps` on `qml-runtime`, `qml-serve`, and `qml-desktop`: passed.
+- `cargo test --offline -p qml-desktop --test qmr200_standalone_lifecycle -- --ignored --nocapture`: passed, 1/1, in 518.22 s after the ≥12 GiB RAM preflight; raw output is committed in the experiment evidence directory.
 - Dependency-inclusive Clippy remains blocked by the pre-existing `clippy::needless_range_loop` warning in `crates/qml-quant/src/resonance.rs:1427`; that unrelated numerical kernel was not modified.
 - No full workspace tests/build, Windows/Linux CI, `cargo deny`, packaging or v0.7.0 release gate has yet been completed for this milestone.
 

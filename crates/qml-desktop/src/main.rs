@@ -20,8 +20,9 @@ use qml_quant::{
     FactorPrecision, Int4SymGroupMatrix, Int8SymMatrix, LinearOperator, RmqAblationReport,
     compare_rmq_vs_baselines,
 };
-use qml_runtime::{QCoreModel, TransformerConfig, evaluate_inference_fidelity};
+use qml_runtime::{QCoreBackend, QCoreModel, TransformerConfig, evaluate_inference_fidelity};
 use qml_scope::{ModelScopeReport, ScopeConfig, analyze_safetensors};
+use qml_serve::{CoreInferenceService, start_loopback_server};
 use qml_tokenizer::BpeTokenizer;
 use state::{
     GpuKernelBenchmark, GpuSelfTestResult, ModelFormat, PersistedState, QmfInspection, WorkerEvent,
@@ -29,10 +30,11 @@ use state::{
     save_persisted_state, scan_directory_for_models,
 };
 use std::fs::{self, File};
+use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// Primary navigation sections of the Quantum Morph Laboratory desktop UI.
@@ -1895,6 +1897,39 @@ fn parse_launch_options() -> LaunchOptions {
 }
 
 fn main() -> eframe::Result<()> {
+    match parse_service_dispatch() {
+        Ok(Some(ServiceDispatch::Child(options))) => {
+            if let Err(error) = run_service_child(options) {
+                eprintln!("QML Serve child failed: {error}");
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        Ok(Some(ServiceDispatch::Detach(options))) => {
+            match qsynapse::spawn_standalone_service(
+                &options.qmf,
+                &options.config,
+                &options.tokenizer,
+                &options.model_id,
+                options.port,
+                options.backend,
+            ) {
+                Ok(child) => {
+                    eprintln!("Started standalone QML Serve child PID {}.", child.id());
+                    return Ok(());
+                }
+                Err(error) => {
+                    eprintln!("Could not start standalone QML Serve: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("Invalid hidden QML Serve command: {error}");
+            std::process::exit(2);
+        }
+    }
     install_crash_logger();
     append_log_line(
         "INFO",
@@ -1925,4 +1960,107 @@ fn main() -> eframe::Result<()> {
             )))
         }),
     )
+}
+
+struct ServiceOptions {
+    qmf: PathBuf,
+    config: PathBuf,
+    tokenizer: PathBuf,
+    model_id: String,
+    port: u16,
+    backend: QCoreBackend,
+}
+
+enum ServiceDispatch {
+    Child(ServiceOptions),
+    Detach(ServiceOptions),
+}
+
+fn parse_service_dispatch() -> Result<Option<ServiceDispatch>, String> {
+    let mut args = std::env::args().skip(1);
+    let Some(mode) = args.next() else {
+        return Ok(None);
+    };
+    let child_mode = mode == "--qml-serve-child";
+    if !child_mode && mode != "--qml-detach-serve" {
+        return Ok(None);
+    }
+    let mut qmf = None;
+    let mut config = None;
+    let mut tokenizer = None;
+    let mut model_id = None;
+    let mut port = None;
+    let mut backend = QCoreBackend::Cpu;
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| format!("missing value after {flag}"))?;
+        match flag.as_str() {
+            "--qmf" => qmf = Some(PathBuf::from(value)),
+            "--config" => config = Some(PathBuf::from(value)),
+            "--tokenizer" => tokenizer = Some(PathBuf::from(value)),
+            "--model-id" => model_id = Some(value),
+            "--port" => {
+                let parsed = value
+                    .parse::<u16>()
+                    .map_err(|_| "--port must be a non-zero 16-bit port".to_owned())?;
+                if parsed == 0 {
+                    return Err("--port must be non-zero".into());
+                }
+                port = Some(parsed);
+            }
+            "--backend" => {
+                backend = match value.as_str() {
+                    "cpu" => QCoreBackend::Cpu,
+                    "gpu" => QCoreBackend::GpuFull,
+                    _ => return Err("--backend must be cpu or gpu".into()),
+                };
+            }
+            _ => return Err(format!("unsupported hidden-service argument: {flag}")),
+        }
+    }
+    let options = ServiceOptions {
+        qmf: qmf.ok_or("--qmf is required")?,
+        config: config.ok_or("--config is required")?,
+        tokenizer: tokenizer.ok_or("--tokenizer is required")?,
+        model_id: model_id
+            .filter(|value| !value.trim().is_empty())
+            .ok_or("--model-id is required")?,
+        port: port.ok_or("--port is required")?,
+        backend,
+    };
+    for (label, path) in [
+        ("QMF", &options.qmf),
+        ("runtime config", &options.config),
+        ("tokenizer", &options.tokenizer),
+    ] {
+        if !path.is_file() {
+            return Err(format!("{label} file does not exist: {}", path.display()));
+        }
+    }
+    Ok(Some(if child_mode {
+        ServiceDispatch::Child(options)
+    } else {
+        ServiceDispatch::Detach(options)
+    }))
+}
+
+fn run_service_child(options: ServiceOptions) -> Result<(), String> {
+    let service = CoreInferenceService::load(
+        options.model_id,
+        options.qmf,
+        options.config,
+        options.tokenizer,
+        options.backend,
+    )?;
+    let server = start_loopback_server(
+        Arc::new(Mutex::new(service)),
+        SocketAddr::from(([127, 0, 0, 1], options.port)),
+    )?;
+    eprintln!(
+        "QML Serve ready at {}; waiting for loopback shutdown.",
+        server.local_addr()
+    );
+    server.wait();
+    Ok(())
 }

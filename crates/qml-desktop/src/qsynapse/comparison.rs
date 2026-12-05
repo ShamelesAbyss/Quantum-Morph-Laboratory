@@ -873,17 +873,13 @@ mod tests {
             run_outcome: "synthetic_fixture".into(),
             requested_backend: "Cpu".into(),
             request: ChatCompletionRequest {
-                model: None,
-                messages: vec![qml_serve::ChatMessage {
-                    role: "user".into(),
-                    content: "fixture prompt".into(),
-                }],
-                prompt: None,
+                messages: vec![qml_serve::ChatMessage::new("user", "fixture prompt")],
                 system_prompt: Some("fixture system".into()),
                 max_tokens: Some(4),
                 temperature: Some(0.0),
                 seed: Some(0),
                 stream: Some(true),
+                ..ChatCompletionRequest::default()
             },
             variants: vec![ComparisonVariantResult {
                 label: artifact.label.clone(),

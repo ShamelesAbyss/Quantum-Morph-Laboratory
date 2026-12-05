@@ -8,7 +8,8 @@
 pub mod gpu_full;
 
 pub use gpu_full::{
-    GpuFullConfig, GpuFullLayerSpec, GpuFullModel, GpuFullOperator, GpuKvCache, GpuKvMode,
+    GPU_PREFILL_CHUNK_SIZE, GpuFullConfig, GpuFullLayerSpec, GpuFullModel, GpuFullOperator,
+    GpuKvCache, GpuKvMode,
 };
 
 use qml_core::{DenseMatrix, MatrixError};
@@ -263,9 +264,19 @@ struct MatvecUniforms {
     rows: u32,
     cols: u32,
     group_size: u32,
-    _pad1: u32,
+    group_shift: u32,
 }
 
+#[inline]
+fn group_shift_for(group_size: u32) -> u32 {
+    if group_size > 0 && group_size.is_power_of_two() {
+        group_size.trailing_zeros()
+    } else {
+        0
+    }
+}
+
+/// Warp-cooperative coalesced Dense FP32 matvec (`@workgroup_size(32, 8)` -> 8 rows/WG, 32 lanes/row).
 const MATVEC_WGSL: &str = r#"
 struct Dims {
     rows: u32,
@@ -279,27 +290,48 @@ struct Dims {
 @group(0) @binding(2) var<storage, read> vector: array<f32>;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+var<workgroup> sh: array<f32, 256>;
+
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let row = wid.x * 8u + lid.y;
     var acc: f32 = 0.0;
-    let base = row * dims.cols;
-    for (var c: u32 = 0u; c < dims.cols; c = c + 1u) {
-        acc = acc + matrix[base + c] * vector[c];
+    if (row < dims.rows) {
+        let base = row * dims.cols;
+        var c = lane;
+        while (c < dims.cols) {
+            acc = acc + matrix[base + c] * vector[c];
+            c = c + 32u;
+        }
     }
-    output[row] = acc;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
+/// Warp-cooperative coalesced `INT8_SYM` matvec (`@workgroup_size(32, 8)`).
 const MATVEC_INT8_WGSL: &str = r#"
 struct Dims {
     rows: u32,
     cols: u32,
     group_size: u32,
-    _pad1: u32,
+    group_shift: u32,
 };
 
 @group(0) @binding(0) var<uniform> dims: Dims;
@@ -308,36 +340,80 @@ struct Dims {
 @group(0) @binding(3) var<storage, read> vector: array<f32>;
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
+var<workgroup> sh: array<f32, 256>;
+
 fn decode_f16_scale(g: u32) -> f32 {
     let pair = unpack2x16float(scales_packed[g >> 1u]);
     return select(pair.x, pair.y, (g & 1u) != 0u);
 }
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let row = wid.x * 8u + lid.y;
     var acc: f32 = 0.0;
-    let base = row * dims.cols;
-    for (var c: u32 = 0u; c < dims.cols; c = c + 1u) {
-        let idx = base + c;
-        let word = codes_packed[idx >> 2u];
-        let q = extractBits(i32(word), (idx & 3u) * 8u, 8u);
-        let scale = decode_f16_scale(idx / dims.group_size);
-        acc = acc + (f32(q) * scale) * vector[c];
+    if (row < dims.rows) {
+        let cols = dims.cols;
+        let gsize = dims.group_size;
+        let gshift = dims.group_shift;
+        if (gshift >= 2u && (cols & (gsize - 1u)) == 0u) {
+            let wpr = cols >> 2u;
+            let gpr = cols >> gshift;
+            let row_w = row * wpr;
+            let row_g = row * gpr;
+            let w_shift = gshift - 2u;
+            var w = lane;
+            while (w < wpr) {
+                let word = i32(codes_packed[row_w + w]);
+                let c0 = w << 2u;
+                let scale = decode_f16_scale(row_g + (w >> w_shift));
+                let dot4 = f32(extractBits(word, 0u, 8u)) * vector[c0]
+                    + f32(extractBits(word, 8u, 8u)) * vector[c0 + 1u]
+                    + f32(extractBits(word, 16u, 8u)) * vector[c0 + 2u]
+                    + f32(extractBits(word, 24u, 8u)) * vector[c0 + 3u];
+                acc = acc + dot4 * scale;
+                w = w + 32u;
+            }
+        } else {
+            let base = row * cols;
+            var c = lane;
+            while (c < cols) {
+                let idx = base + c;
+                let word = codes_packed[idx >> 2u];
+                let q = extractBits(i32(word), (idx & 3u) * 8u, 8u);
+                let scale = decode_f16_scale(idx / gsize);
+                acc = acc + (f32(q) * scale) * vector[c];
+                c = c + 32u;
+            }
+        }
     }
-    output[row] = acc;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
+/// Warp-cooperative coalesced `Q4_0 (INT4_SYM)` matvec (`@workgroup_size(32, 8)`).
 const MATVEC_Q4_0_WGSL: &str = r#"
 struct Dims {
     rows: u32,
     cols: u32,
     group_size: u32,
-    _pad1: u32,
+    group_shift: u32,
 };
 
 @group(0) @binding(0) var<uniform> dims: Dims;
@@ -346,37 +422,94 @@ struct Dims {
 @group(0) @binding(3) var<storage, read> vector: array<f32>;
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
+var<workgroup> sh: array<f32, 256>;
+var<workgroup> x_tile: array<f32, 256>;
+
 fn decode_f16_scale(g: u32) -> f32 {
     let pair = unpack2x16float(scales_packed[g >> 1u]);
     return select(pair.x, pair.y, (g & 1u) != 0u);
 }
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let tid = lid.y * 32u + lane;
+    let row = wid.x * 8u + lid.y;
+    let cols = dims.cols;
+    let gsize = dims.group_size;
+    let gshift = dims.group_shift;
     var acc: f32 = 0.0;
-    let base = row * dims.cols;
-    for (var c: u32 = 0u; c < dims.cols; c = c + 1u) {
-        let idx = base + c;
-        let word = nibbles_packed[idx >> 3u];
-        let nibble = (word >> ((idx & 7u) * 4u)) & 0xFu;
-        let q = i32(nibble) - 8;
-        let scale = decode_f16_scale(idx / dims.group_size);
-        acc = acc + (f32(q) * scale) * vector[c];
+    if (gshift >= 3u && (cols & (gsize - 1u)) == 0u) {
+        let wpr = cols >> 3u;
+        let gpr = cols >> gshift;
+        let row_w = row * wpr;
+        let row_g = row * gpr;
+        let w_shift = gshift - 3u;
+        var tile_w: u32 = 0u;
+        while (tile_w < wpr) {
+            let ci = (tile_w << 3u) + tid;
+            if (ci < cols) {
+                x_tile[tid] = vector[ci];
+            } else {
+                x_tile[tid] = 0.0;
+            }
+            workgroupBarrier();
+            let w = tile_w + lane;
+            if (row < dims.rows && w < wpr) {
+                let word = nibbles_packed[row_w + w];
+                let scale = decode_f16_scale(row_g + (w >> w_shift));
+                let xb = lane << 3u;
+                var dot8: f32 = 0.0;
+                var b = word;
+                for (var k: u32 = 0u; k < 8u; k = k + 1u) {
+                    dot8 = dot8 + f32(i32(b & 0xFu) - 8) * x_tile[xb + k];
+                    b = b >> 4u;
+                }
+                acc = acc + dot8 * scale;
+            }
+            workgroupBarrier();
+            tile_w = tile_w + 32u;
+        }
+    } else if (row < dims.rows) {
+        let base = row * cols;
+        var c = lane;
+        while (c < cols) {
+            let idx = base + c;
+            let word = nibbles_packed[idx >> 3u];
+            let nibble = (word >> ((idx & 7u) * 4u)) & 0xFu;
+            let q = i32(nibble) - 8;
+            let scale = decode_f16_scale(idx / gsize);
+            acc = acc + (f32(q) * scale) * vector[c];
+            c = c + 32u;
+        }
     }
-    output[row] = acc;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
+/// Warp-cooperative coalesced `Q4_1 (INT4_ASYM)` matvec (`@workgroup_size(32, 8)`).
 const MATVEC_Q4_1_WGSL: &str = r#"
 struct Dims {
     rows: u32,
     cols: u32,
     group_size: u32,
-    _pad1: u32,
+    group_shift: u32,
 };
 
 @group(0) @binding(0) var<uniform> dims: Dims;
@@ -385,26 +518,82 @@ struct Dims {
 @group(0) @binding(3) var<storage, read> vector: array<f32>;
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+var<workgroup> sh: array<f32, 256>;
+
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let row = wid.x * 8u + lid.y;
     var acc: f32 = 0.0;
-    let base = row * dims.cols;
-    for (var c: u32 = 0u; c < dims.cols; c = c + 1u) {
-        let idx = base + c;
-        let word = nibbles_packed[idx >> 3u];
-        let nibble = (word >> ((idx & 7u) * 4u)) & 0xFu;
-        let g = idx / dims.group_size;
-        let sm = unpack2x16float(scale_min_packed[g]);
-        acc = acc + (f32(nibble) * sm.x + sm.y) * vector[c];
+    if (row < dims.rows) {
+        let cols = dims.cols;
+        let gsize = dims.group_size;
+        let gshift = dims.group_shift;
+        if (gshift >= 3u && (cols & (gsize - 1u)) == 0u) {
+            let wpr = cols >> 3u;
+            let gpr = cols >> gshift;
+            let row_w = row * wpr;
+            let row_g = row * gpr;
+            let w_shift = gshift - 3u;
+            var w = lane;
+            while (w < wpr) {
+                let word = nibbles_packed[row_w + w];
+                let c0 = w << 3u;
+                let sm = unpack2x16float(scale_min_packed[row_g + (w >> w_shift)]);
+                let x0 = vector[c0];
+                let x1 = vector[c0 + 1u];
+                let x2 = vector[c0 + 2u];
+                let x3 = vector[c0 + 3u];
+                let x4 = vector[c0 + 4u];
+                let x5 = vector[c0 + 5u];
+                let x6 = vector[c0 + 6u];
+                let x7 = vector[c0 + 7u];
+                let qx = f32(word & 0xFu) * x0
+                    + f32((word >> 4u) & 0xFu) * x1
+                    + f32((word >> 8u) & 0xFu) * x2
+                    + f32((word >> 12u) & 0xFu) * x3
+                    + f32((word >> 16u) & 0xFu) * x4
+                    + f32((word >> 20u) & 0xFu) * x5
+                    + f32((word >> 24u) & 0xFu) * x6
+                    + f32((word >> 28u) & 0xFu) * x7;
+                let xsum = x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7;
+                acc = acc + sm.x * qx + sm.y * xsum;
+                w = w + 32u;
+            }
+        } else {
+            let base = row * cols;
+            var c = lane;
+            while (c < cols) {
+                let idx = base + c;
+                let word = nibbles_packed[idx >> 3u];
+                let nibble = (word >> ((idx & 7u) * 4u)) & 0xFu;
+                let sm = unpack2x16float(scale_min_packed[idx / gsize]);
+                acc = acc + (f32(nibble) * sm.x + sm.y) * vector[c];
+                c = c + 32u;
+            }
+        }
     }
-    output[row] = acc;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
+/// Warp-cooperative coalesced `FP16` matvec (`@workgroup_size(32, 8)`).
 const MATVEC_FP16_WGSL: &str = r#"
 struct Dims {
     rows: u32,
@@ -418,24 +607,58 @@ struct Dims {
 @group(0) @binding(2) var<storage, read> vector: array<f32>;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+var<workgroup> sh: array<f32, 256>;
+
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let row = wid.x * 8u + lid.y;
     var acc: f32 = 0.0;
-    let base = row * dims.cols;
-    for (var c: u32 = 0u; c < dims.cols; c = c + 1u) {
-        let idx = base + c;
-        let pair = unpack2x16float(weights_packed[idx >> 1u]);
-        let w = select(pair.x, pair.y, (idx & 1u) != 0u);
-        acc = acc + w * vector[c];
+    if (row < dims.rows) {
+        let cols = dims.cols;
+        if ((cols & 1u) == 0u) {
+            let wpr = cols >> 1u;
+            let row_w = row * wpr;
+            var w = lane;
+            while (w < wpr) {
+                let pair = unpack2x16float(weights_packed[row_w + w]);
+                let c0 = w << 1u;
+                acc = acc + pair.x * vector[c0] + pair.y * vector[c0 + 1u];
+                w = w + 32u;
+            }
+        } else {
+            let base = row * cols;
+            var c = lane;
+            while (c < cols) {
+                let idx = base + c;
+                let pair = unpack2x16float(weights_packed[idx >> 1u]);
+                let wv = select(pair.x, pair.y, (idx & 1u) != 0u);
+                acc = acc + wv * vector[c];
+                c = c + 32u;
+            }
+        }
     }
-    output[row] = acc;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
+/// Warp-cooperative coalesced `BF16` matvec (`@workgroup_size(32, 8)`).
 const MATVEC_BF16_WGSL: &str = r#"
 struct Dims {
     rows: u32,
@@ -449,22 +672,56 @@ struct Dims {
 @group(0) @binding(2) var<storage, read> vector: array<f32>;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+var<workgroup> sh: array<f32, 256>;
+
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let row = wid.x * 8u + lid.y;
     var acc: f32 = 0.0;
-    let base = row * dims.cols;
-    for (var c: u32 = 0u; c < dims.cols; c = c + 1u) {
-        let idx = base + c;
-        let word = weights_packed[idx >> 1u];
-        let bits = select((word & 0xFFFFu) << 16u, word & 0xFFFF0000u, (idx & 1u) != 0u);
-        let w = bitcast<f32>(bits);
-        acc = acc + w * vector[c];
+    if (row < dims.rows) {
+        let cols = dims.cols;
+        if ((cols & 1u) == 0u) {
+            let wpr = cols >> 1u;
+            let row_w = row * wpr;
+            var w = lane;
+            while (w < wpr) {
+                let word = weights_packed[row_w + w];
+                let w0 = bitcast<f32>((word & 0xFFFFu) << 16u);
+                let w1 = bitcast<f32>(word & 0xFFFF0000u);
+                let c0 = w << 1u;
+                acc = acc + w0 * vector[c0] + w1 * vector[c0 + 1u];
+                w = w + 32u;
+            }
+        } else {
+            let base = row * cols;
+            var c = lane;
+            while (c < cols) {
+                let idx = base + c;
+                let word = weights_packed[idx >> 1u];
+                let bits = select((word & 0xFFFFu) << 16u, word & 0xFFFF0000u, (idx & 1u) != 0u);
+                acc = acc + bitcast<f32>(bits) * vector[c];
+                c = c + 32u;
+            }
+        }
     }
-    output[row] = acc;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
@@ -503,13 +760,14 @@ fn pack_u16_u32(vals: &[u16]) -> Vec<u32> {
     out
 }
 
-/// Direct compressed 2-bit asymmetric (`INT2_ASYM`) WGSL compute shader (4 codes/byte + interleaved f16 scale/min).
+/// Warp-cooperative coalesced tiled division-free 2-bit asymmetric (`INT2_ASYM`) WGSL shader.
+/// Cooperatively caches 512 input floats in shared memory (`x_tile`) across all 8 rows/workgroup.
 const MATVEC_INT2_ASYM_WGSL: &str = r#"
 struct Dims {
     rows: u32,
     cols: u32,
     group_size: u32,
-    _pad1: u32,
+    group_shift: u32,
 };
 
 @group(0) @binding(0) var<uniform> dims: Dims;
@@ -518,46 +776,101 @@ struct Dims {
 @group(0) @binding(3) var<storage, read> vector: array<f32>;
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+var<workgroup> sh: array<f32, 256>;
+var<workgroup> x_tile: array<f32, 512>;
+
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let tid = lid.y * 32u + lane;
+    let row = wid.x * 8u + lid.y;
     let cols = dims.cols;
     let gsize = dims.group_size;
-    let gpr = (cols + gsize - 1u) / gsize;
-    let prb = (cols + 3u) / 4u;
-    let row_byte_base = row * prb;
-    var sum: f32 = 0.0;
-    for (var g: u32 = 0u; g < gpr; g = g + 1u) {
-        let sm = unpack2x16float(scale_mins[row * gpr + g]);
-        let start = g * gsize;
-        let end = min(start + gsize, cols);
-        var qx: f32 = 0.0;
-        var xsum: f32 = 0.0;
-        for (var c: u32 = start; c < end; c = c + 1u) {
-            let b_idx = row_byte_base + (c >> 2u);
+    let gshift = dims.group_shift;
+    var acc: f32 = 0.0;
+    if (gshift >= 4u && (cols & 15u) == 0u) {
+        let gpr = (cols + gsize - 1u) >> gshift;
+        let row_g = row * gpr;
+        let wpr = cols >> 4u;
+        let row_w = row * wpr;
+        let w_shift = gshift - 4u;
+        var tile_w: u32 = 0u;
+        while (tile_w < wpr) {
+            let tile_c = tile_w << 4u;
+            let c0 = tile_c + tid;
+            let c1 = c0 + 256u;
+            if (c0 < cols) { x_tile[tid] = vector[c0]; } else { x_tile[tid] = 0.0; }
+            if (c1 < cols) { x_tile[tid + 256u] = vector[c1]; } else { x_tile[tid + 256u] = 0.0; }
+            workgroupBarrier();
+            let w = tile_w + lane;
+            if (row < dims.rows && w < wpr) {
+                let word = packed_codes[row_w + w];
+                let sm = unpack2x16float(scale_mins[row_g + (w >> w_shift)]);
+                let xb = lane << 4u;
+                var qx: f32 = 0.0;
+                var xsum: f32 = 0.0;
+                var b = word;
+                for (var k: u32 = 0u; k < 16u; k = k + 1u) {
+                    let xv = x_tile[xb + k];
+                    qx = qx + f32(b & 3u) * xv;
+                    xsum = xsum + xv;
+                    b = b >> 2u;
+                }
+                acc = acc + sm.x * qx + sm.y * xsum;
+            }
+            workgroupBarrier();
+            tile_w = tile_w + 32u;
+        }
+    } else if (row < dims.rows) {
+        let gpr = (cols + gsize - 1u) / gsize;
+        let row_g = row * gpr;
+        let prb = (cols + 3u) / 4u;
+        let row_byte_base = row * prb;
+        var b = lane;
+        while (b < prb) {
+            let b_idx = row_byte_base + b;
             let word = packed_codes[b_idx >> 2u];
             let bval = (word >> ((b_idx & 3u) * 8u)) & 0xFFu;
-            let q = f32((bval >> ((c & 3u) * 2u)) & 3u);
-            let xv = vector[c];
-            qx = qx + q * xv;
-            xsum = xsum + xv;
+            let c0 = b << 2u;
+            for (var k: u32 = 0u; k < 4u; k = k + 1u) {
+                let c = c0 + k;
+                if (c < cols) {
+                    let sm = unpack2x16float(scale_mins[row_g + (c / gsize)]);
+                    let q = f32((bval >> (k * 2u)) & 3u);
+                    acc = acc + (sm.x * q + sm.y) * vector[c];
+                }
+            }
+            b = b + 32u;
         }
-        sum = sum + sm.x * qx + sm.y * xsum;
     }
-    output[row] = sum;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
-/// Direct compressed 3-bit asymmetric (`INT3_ASYM`) WGSL compute shader (8 codes/3 bytes + interleaved f16 scale/min).
+/// Warp-cooperative coalesced tiled division-free 3-bit asymmetric (`INT3_ASYM`) WGSL shader.
+/// Cooperatively caches 256 input floats in shared memory (`x_tile`) across all 8 rows/workgroup.
 const MATVEC_INT3_ASYM_WGSL: &str = r#"
 struct Dims {
     rows: u32,
     cols: u32,
     group_size: u32,
-    _pad1: u32,
+    group_shift: u32,
 };
 
 @group(0) @binding(0) var<uniform> dims: Dims;
@@ -566,52 +879,119 @@ struct Dims {
 @group(0) @binding(3) var<storage, read> vector: array<f32>;
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
-fn read_packed_byte(b_idx: u32) -> u32 {
-    let word = packed_codes[b_idx >> 2u];
-    return (word >> ((b_idx & 3u) * 8u)) & 0xFFu;
-}
+var<workgroup> sh: array<f32, 256>;
+var<workgroup> x_tile: array<f32, 256>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let tid = lid.y * 32u + lane;
+    let row = wid.x * 8u + lid.y;
     let cols = dims.cols;
     let gsize = dims.group_size;
-    let gpr = (cols + gsize - 1u) / gsize;
-    let prb = ((cols + 7u) / 8u) * 3u;
+    let gshift = dims.group_shift;
+    let num_blks = (cols + 7u) / 8u;
+    let prb = num_blks * 3u;
     let row_byte_base = row * prb;
-    var sum: f32 = 0.0;
-    for (var g: u32 = 0u; g < gpr; g = g + 1u) {
-        let sm = unpack2x16float(scale_mins[row * gpr + g]);
-        let start = g * gsize;
-        let end = min(start + gsize, cols);
-        var qx: f32 = 0.0;
-        var xsum: f32 = 0.0;
-        for (var c: u32 = start; c < end; c = c + 1u) {
-            let blk = c >> 3u;
-            let idx = c & 7u;
-            let b0 = row_byte_base + blk * 3u;
-            let bits = read_packed_byte(b0) | (read_packed_byte(b0 + 1u) << 8u) | (read_packed_byte(b0 + 2u) << 16u);
-            let q = f32((bits >> (idx * 3u)) & 7u);
-            let xv = vector[c];
-            qx = qx + q * xv;
-            xsum = xsum + xv;
+    var acc: f32 = 0.0;
+    if (gshift >= 3u && (cols & 7u) == 0u) {
+        let gpr = (cols + gsize - 1u) >> gshift;
+        let row_g = row * gpr;
+        let b_shift = gshift - 3u;
+        var tile_b: u32 = 0u;
+        while (tile_b < num_blks) {
+            let ci = (tile_b << 3u) + tid;
+            if (ci < cols) { x_tile[tid] = vector[ci]; } else { x_tile[tid] = 0.0; }
+            workgroupBarrier();
+            let blk = tile_b + lane;
+            if (row < dims.rows && blk < num_blks) {
+                let b0 = row_byte_base + blk * 3u;
+                let wi = b0 >> 2u;
+                let rem = b0 & 3u;
+                var bits: u32 = 0u;
+                if (rem == 0u) {
+                    bits = packed_codes[wi];
+                } else if (rem == 1u) {
+                    bits = packed_codes[wi] >> 8u;
+                } else if (rem == 2u) {
+                    bits = (packed_codes[wi] >> 16u) | (packed_codes[wi + 1u] << 16u);
+                } else {
+                    bits = (packed_codes[wi] >> 24u) | (packed_codes[wi + 1u] << 8u);
+                }
+                let sm = unpack2x16float(scale_mins[row_g + (blk >> b_shift)]);
+                let xb = lane << 3u;
+                var qx: f32 = 0.0;
+                var xsum: f32 = 0.0;
+                for (var k: u32 = 0u; k < 8u; k = k + 1u) {
+                    let xv = x_tile[xb + k];
+                    qx = qx + f32(bits & 7u) * xv;
+                    xsum = xsum + xv;
+                    bits = bits >> 3u;
+                }
+                acc = acc + sm.x * qx + sm.y * xsum;
+            }
+            workgroupBarrier();
+            tile_b = tile_b + 32u;
         }
-        sum = sum + sm.x * qx + sm.y * xsum;
+    } else if (row < dims.rows) {
+        let gpr = (cols + gsize - 1u) / gsize;
+        let row_g = row * gpr;
+        var blk = lane;
+        while (blk < num_blks) {
+            let b0 = row_byte_base + blk * 3u;
+            let wi = b0 >> 2u;
+            let rem = b0 & 3u;
+            var bits: u32 = 0u;
+            if (rem == 0u) {
+                bits = packed_codes[wi];
+            } else if (rem == 1u) {
+                bits = packed_codes[wi] >> 8u;
+            } else if (rem == 2u) {
+                bits = (packed_codes[wi] >> 16u) | (packed_codes[wi + 1u] << 16u);
+            } else {
+                bits = (packed_codes[wi] >> 24u) | (packed_codes[wi + 1u] << 8u);
+            }
+            let c0 = blk << 3u;
+            for (var k: u32 = 0u; k < 8u; k = k + 1u) {
+                let c = c0 + k;
+                if (c < cols) {
+                    let sm = unpack2x16float(scale_mins[row_g + (c / gsize)]);
+                    acc = acc + (sm.x * f32(bits & 7u) + sm.y) * vector[c];
+                }
+                bits = bits >> 3u;
+            }
+            blk = blk + 32u;
+        }
     }
-    output[row] = sum;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
-/// Direct compressed packed base-3 ternary (`TERNARY_PACKED`, 5 trits/byte) WGSL compute shader.
+/// Warp-cooperative division-free packed base-3 ternary (`TERNARY_PACKED`, 5 trits/byte) WGSL shader.
+/// Uses exact reciprocal multiplication `(v * 171u) >> 9u` for `v / 3` (exact for all `0..=511`)
+/// and shift-based group indexing (`c >> group_shift`) with single-scale fast path.
 const MATVEC_TERNARY_WGSL: &str = r#"
 struct Dims {
     rows: u32,
     cols: u32,
     group_size: u32,
-    _pad1: u32,
+    group_shift: u32,
 };
 
 @group(0) @binding(0) var<uniform> dims: Dims;
@@ -620,37 +1000,87 @@ struct Dims {
 @group(0) @binding(3) var<storage, read> vector: array<f32>;
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
-    let cols = dims.cols;
-    let gsize = dims.group_size;
-    let gpr = (cols + gsize - 1u) / gsize;
-    let prb = (cols + 4u) / 5u;
-    let row_byte_base = row * prb;
-    var pow3 = array<u32, 5>(1u, 3u, 9u, 27u, 81u);
-    var sum: f32 = 0.0;
-    for (var g: u32 = 0u; g < gpr; g = g + 1u) {
-        let s_idx = row * gpr + g;
-        let s_pair = unpack2x16float(scales[s_idx >> 1u]);
-        let scale = select(s_pair.x, s_pair.y, (s_idx & 1u) == 1u);
-        let start = g * gsize;
-        let end = min(start + gsize, cols);
-        var acc: f32 = 0.0;
-        for (var c: u32 = start; c < end; c = c + 1u) {
-            let b_idx = row_byte_base + (c / 5u);
+var<workgroup> sh: array<f32, 256>;
+
+fn load_scale(s_idx: u32) -> f32 {
+    let s_pair = unpack2x16float(scales[s_idx >> 1u]);
+    return select(s_pair.x, s_pair.y, (s_idx & 1u) == 1u);
+}
+
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let row = wid.x * 8u + lid.y;
+    var acc: f32 = 0.0;
+    if (row < dims.rows) {
+        let cols = dims.cols;
+        let gsize = dims.group_size;
+        let gshift = dims.group_shift;
+        let gpr = select((cols + gsize - 1u) / gsize, (cols + gsize - 1u) >> gshift, gshift > 0u);
+        let prb = (cols + 4u) / 5u;
+        let row_byte_base = row * prb;
+        let row_g = row * gpr;
+        var b = lane;
+        while (b < prb) {
+            let b_idx = row_byte_base + b;
             let word = packed_trits[b_idx >> 2u];
-            let bval = (word >> ((b_idx & 3u) * 8u)) & 0xFFu;
-            let d = (bval / pow3[c % 5u]) % 3u;
-            let w = f32(i32(d) - 1);
-            acc = acc + w * vector[c];
+            let v0 = (word >> ((b_idx & 3u) * 8u)) & 0xFFu;
+            let q0 = (v0 * 171u) >> 9u; let d0 = f32(i32(v0 - q0 * 3u) - 1);
+            let q1 = (q0 * 171u) >> 9u; let d1 = f32(i32(q0 - q1 * 3u) - 1);
+            let q2 = (q1 * 171u) >> 9u; let d2 = f32(i32(q1 - q2 * 3u) - 1);
+            let q3 = (q2 * 171u) >> 9u; let d3 = f32(i32(q2 - q3 * 3u) - 1);
+            let q4 = (q3 * 171u) >> 9u; let d4 = f32(i32(q3 - q4 * 3u) - 1);
+            let c0 = b * 5u;
+            if (gshift > 0u && c0 + 4u < cols) {
+                let g0 = c0 >> gshift;
+                let g4 = (c0 + 4u) >> gshift;
+                if (g0 == g4) {
+                    let s = load_scale(row_g + g0);
+                    let dot5 = d0 * vector[c0]
+                        + d1 * vector[c0 + 1u]
+                        + d2 * vector[c0 + 2u]
+                        + d3 * vector[c0 + 3u]
+                        + d4 * vector[c0 + 4u];
+                    acc = acc + s * dot5;
+                } else {
+                    let s0 = load_scale(row_g + g0);
+                    let s1 = load_scale(row_g + g4);
+                    acc = acc + select(s1, s0, (c0 >> gshift) == g0) * d0 * vector[c0];
+                    acc = acc + select(s1, s0, ((c0 + 1u) >> gshift) == g0) * d1 * vector[c0 + 1u];
+                    acc = acc + select(s1, s0, ((c0 + 2u) >> gshift) == g0) * d2 * vector[c0 + 2u];
+                    acc = acc + select(s1, s0, ((c0 + 3u) >> gshift) == g0) * d3 * vector[c0 + 3u];
+                    acc = acc + s1 * d4 * vector[c0 + 4u];
+                }
+            } else {
+                var ds = array<f32, 5>(d0, d1, d2, d3, d4);
+                for (var k: u32 = 0u; k < 5u; k = k + 1u) {
+                    let c = c0 + k;
+                    if (c < cols) {
+                        let g = select(c / gsize, c >> gshift, gshift > 0u);
+                        acc = acc + (load_scale(row_g + g) * ds[k]) * vector[c];
+                    }
+                }
+            }
+            b = b + 32u;
         }
-        sum = sum + scale * acc;
     }
-    output[row] = sum;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
@@ -667,7 +1097,7 @@ struct VqMatvecUniforms {
     gpr: u32,
 }
 
-/// Direct GPU-resident 1/2-stage Residual Vector Quantization (`VECTOR_QUANT` / RVQ / AQLM) WGSL kernel.
+/// Warp-cooperative GPU-resident 1/2-stage Residual Vector Quantization (`VECTOR_QUANT` / RVQ / AQLM) WGSL kernel.
 const MATVEC_VQ_WGSL: &str = r#"
 struct VqDims {
     rows: u32,
@@ -687,36 +1117,56 @@ struct VqDims {
 @group(0) @binding(4) var<storage, read> vector: array<f32>;
 @group(0) @binding(5) var<storage, read_write> output: array<f32>;
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let row = gid.x;
-    if (row >= dims.rows) {
-        return;
-    }
-    let cb_stage_stride = dims.codebook_size * dims.subvec_dim;
-    var sum: f32 = 0.0;
-    for (var sv: u32 = 0u; sv < dims.spr; sv = sv + 1u) {
-        let col_start = sv * dims.subvec_dim;
-        let len = min(dims.subvec_dim, dims.cols - col_start);
-        let code_base = (row * dims.spr + sv) * dims.num_stages;
-        for (var i: u32 = 0u; i < len; i = i + 1u) {
-            let c = col_start + i;
-            var w: f32 = 0.0;
-            for (var st: u32 = 0u; st < dims.num_stages; st = st + 1u) {
-                let b_idx = code_base + st;
-                let k = (codes[b_idx >> 2u] >> ((b_idx & 3u) * 8u)) & 0xFFu;
-                let cb_idx = st * cb_stage_stride + k * dims.subvec_dim + i;
-                let pair = unpack2x16float(codebooks_f16[cb_idx >> 1u]);
-                w = w + select(pair.x, pair.y, (cb_idx & 1u) == 1u);
+var<workgroup> sh: array<f32, 256>;
+
+@compute @workgroup_size(32, 8)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let lane = lid.x;
+    let row = wid.x * 8u + lid.y;
+    var acc: f32 = 0.0;
+    if (row < dims.rows) {
+        let cb_stage_stride = dims.codebook_size * dims.subvec_dim;
+        var sv = lane;
+        while (sv < dims.spr) {
+            let col_start = sv * dims.subvec_dim;
+            let len = min(dims.subvec_dim, dims.cols - col_start);
+            let code_base = (row * dims.spr + sv) * dims.num_stages;
+            for (var i: u32 = 0u; i < len; i = i + 1u) {
+                let c = col_start + i;
+                var w: f32 = 0.0;
+                for (var st: u32 = 0u; st < dims.num_stages; st = st + 1u) {
+                    let b_idx = code_base + st;
+                    let k = (codes[b_idx >> 2u] >> ((b_idx & 3u) * 8u)) & 0xFFu;
+                    let cb_idx = st * cb_stage_stride + k * dims.subvec_dim + i;
+                    let pair = unpack2x16float(codebooks_f16[cb_idx >> 1u]);
+                    w = w + select(pair.x, pair.y, (cb_idx & 1u) == 1u);
+                }
+                let g = c / dims.group_size;
+                let s_idx = row * dims.gpr + g;
+                let s_pair = unpack2x16float(scales_f16[s_idx >> 1u]);
+                let scale = select(s_pair.x, s_pair.y, (s_idx & 1u) == 1u);
+                acc = acc + (w * scale) * vector[c];
             }
-            let g = c / dims.group_size;
-            let s_idx = row * dims.gpr + g;
-            let s_pair = unpack2x16float(scales_f16[s_idx >> 1u]);
-            let scale = select(s_pair.x, s_pair.y, (s_idx & 1u) == 1u);
-            sum = sum + (w * scale) * vector[c];
+            sv = sv + 32u;
         }
     }
-    output[row] = sum;
+    let sb = lid.y * 32u;
+    sh[sb + lane] = acc;
+    workgroupBarrier();
+    if (lane < 16u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 16u]; }
+    workgroupBarrier();
+    if (lane < 8u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 8u]; }
+    workgroupBarrier();
+    if (lane < 4u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 4u]; }
+    workgroupBarrier();
+    if (lane < 2u) { sh[sb + lane] = sh[sb + lane] + sh[sb + lane + 2u]; }
+    workgroupBarrier();
+    if (lane == 0u && row < dims.rows) {
+        output[row] = sh[sb] + sh[sb + 1u];
+    }
 }
 "#;
 
@@ -1271,7 +1721,7 @@ impl WgpuMatvecEngine {
             rows,
             cols,
             group_size: 1,
-            _pad1: 0,
+            group_shift: 0,
         };
         let mat_f32: Vec<f32> = matrix.as_slice().iter().map(|&v| v as f32).collect();
         let vec_f32: Vec<f32> = vector.iter().map(|&v| v as f32).collect();
@@ -1414,7 +1864,7 @@ impl WgpuMatvecEngine {
             rows,
             cols,
             group_size,
-            _pad1: 0,
+            group_shift: group_shift_for(group_size),
         };
         let vec_f32: Vec<f32> = vector.iter().map(|&v| v as f32).collect();
         let out_bytes = (rows as usize * std::mem::size_of::<f32>()) as u64;
@@ -1524,7 +1974,7 @@ impl WgpuMatvecEngine {
             rows: matrix.rows() as u32,
             cols: matrix.cols() as u32,
             group_size: 1,
-            _pad1: 0,
+            group_shift: 0,
         };
         let mat_f32: Vec<f32> = matrix.as_slice().iter().map(|&v| v as f32).collect();
         let bytes = bytemuck::cast_slice::<f32, u8>(&mat_f32);
@@ -1615,7 +2065,7 @@ impl WgpuMatvecEngine {
             rows: rows as u32,
             cols: cols as u32,
             group_size: 1,
-            _pad1: 0,
+            group_shift: 0,
         };
         let packed = pack_u16_u32(raw_bits);
         let bytes = bytemuck::cast_slice::<u32, u8>(&packed);
@@ -1718,7 +2168,7 @@ impl WgpuMatvecEngine {
             rows: rows as u32,
             cols: cols as u32,
             group_size: group_size as u32,
-            _pad1: 0,
+            group_shift: group_shift_for(group_size as u32),
         };
         let w_bytes = bytemuck::cast_slice::<u32, u8>(packed_weights);
         let s_bytes = bytemuck::cast_slice::<u32, u8>(packed_scales);
@@ -2028,7 +2478,7 @@ impl WgpuMatvecEngine {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bind_group, &[]);
-            pass.dispatch_workgroups(rows.div_ceil(64), 1, 1);
+            pass.dispatch_workgroups(rows.div_ceil(8), 1, 1);
         }
         encoder.copy_buffer_to_buffer(out_buf, 0, readback_buf, 0, out_bytes);
         self.queue.submit(Some(encoder.finish()));

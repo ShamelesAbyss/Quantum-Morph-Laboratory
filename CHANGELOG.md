@@ -1,6 +1,25 @@
 # Changelog
 
-## v0.7.0 development — PROJECT NEXUS / Q-Synapse (unreleased)
+## v0.7.0 — PROJECT NEXUS: The Independent Intelligence Ecosystem (2026-12-05)
+
+- **Inference Performance Revolution (`qml-format`, `qml-hardware`, `qml-runtime`):**
+  - Replaced bit-by-bit CRC-32 with safe-Rust slice-by-8 IEEE 802.3 CRC-32 (`~25×` faster container verification).
+  - Reengineered all 10 WGSL compressed matvec kernels (`FP32`, `FP16`, `BF16`, `INT8_SYM`, `Q4_0`, `Q4_1`, `INT3_ASYM`, `INT2_ASYM`, `TERNARY_PACKED`, `VECTOR_QUANT`) to warp-cooperative coalesced `@workgroup_size(32, 8)` with division-free bit shifts, exact reciprocal ternary decode, shared-memory input caching, and `@workgroup_size(64)` Hadamard rotation (`< 1e-4` CPU/GPU parity).
+  - Implemented chunked 16-token zero-`lm_head` GPU prefill, zero-`f64` decode sampling, `QCoreBackend::Auto` with explicit `fallback_reason`, persistent multi-turn `SessionKvCache` prefix reuse with O(1) GPU KV truncation, `top_p`/`top_k`/`repeat_penalty`/`stop` sequences, and cooperative cancellation during both prefill and decode.
+  - Measured on NVIDIA RTX 4070 Laptop GPU (8 GB VRAM) running `Qwen2.5-Coder-14B-Instruct` (`qmr200.qmf`, `3.44 GiB`, `2.00 bpp`, `3,219.8 MiB` VRAM, `INT8` KV): **`16.41 s` load** (`30.8×` faster than `v0.6.5` Q-Synapse) and **`12.65–14.01 tok/s` decode** (`~480–522×` faster than `v0.6.5` Q-Synapse).
+- **Concurrent QML Serve Daemon & OpenAI / Ollama APIs (`qml-serve`):**
+  - Built concurrent loopback-only (`127.0.0.1:11435`) HTTP/1.1 daemon (up to 32 concurrent connections, bounded queue, instant non-blocking `/health` & `/status` measured at `24.13 ms` during live 14B GPU generation).
+  - Implemented OpenAI (`/v1/models`, `/v1/chat/completions`, `/v1/completions`) and Ollama (`/api/version`, `/api/tags`, `/api/ps`, `/api/show`, `/api/chat`, `/api/generate`) endpoints with SSE/NDJSON streaming, management auth tokens (`X-QML-Token` / `Authorization: Bearer`), discovery files, idle auto-unload, `Expect: 100-continue`, Windows accepted-socket blocking reset, and graceful TCP FIN shutdown.
+- **Shared Q-Hub Registry, CLI & Resumable Hugging Face Importer (`qml-serve`, `qml-cli`):**
+  - Added shared persistent `ModelRegistry` (`registry.json`) and 10 ecosystem CLI commands (`serve`, `status`, `ps`, `stop`, `pull`, `import`, `list`, `show`, `rm`, `run`).
+  - Added resumable HTTP `Range` downloads with SHA-256 verification, model card fetching, masked in-memory HF bearer token support, and Safetensors checkpoint compatibility inspection + Q-Forge handoff.
+- **Q-Synapse Workspace, Desktop Q-Forge & PRISM NEXUS 3D Observatory (`qml-desktop`):**
+  - Defaulted Q-Synapse to `Hardware GPU (Auto)` + `INT8 KV Cache`; added Q-Hub selector, live streaming `<think>` view, Experimental Agent Mode (explicit per-tool permissions, safe calculator, strictly path-confined read-only workspace tools, Q-Hub inventory, shell disabled), `Top-P`/`Repeat Penalty`, `Ctrl+Enter`/`Esc`, and Immersive vs Minimal Focus mode.
+  - Upgraded Desktop Q-Forge to disk-backed sharded checkpoint transformation (`forge_path_to_file_atomic_with_options`) with non-destructive sidecar copying and automatic Q-Hub registration.
+  - Added live-reactive NEXUS Computational Singularity, interactive 3D Q-Hub Crystalline Model Vault, Q-Synapse Harmonic Intelligence Chamber, adaptive GPU render throttling during active inference, persisted UI Font Scale (`0.85x–1.40x`), and dismissible First-Run Quick-Start Guide.
+  - Recorded complete RTX 4070 E2E validation in `docs/PROJECT_NEXUS_VALIDATION.md` and `experiments/nexus-v0.7.0/rtx4070-e2e-validation.json`.
+
+## v0.7.0 development history — PROJECT NEXUS / Q-Synapse (superseded by v0.7.0 release)
 
 This entry records validated development increments, not a release or a claim that the v0.7.0 specification is complete. Added Q-Core-backed local QMF inference, an explicit loopback HTTP/SSE chat service with periodic keepalives and cancellation, and the native Q-Synapse Chat workspace with local conversation persistence and editing tools. The pinned Hugging Face QMR-200 bundle download/import was verified against the preserved local artifact. A real local QMR-200 CPU run completed model load, health check and streamed chat (`Hello!`); load took 505.930 s and the 14-token/3-token chat took 866.584 s over HTTP. Its exact raw SSE and machine-readable measurements remain under `experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/`. A separate real QMR-200 detached-service lifecycle test passed after a 16.64 GiB free-RAM preflight: health succeeded after hidden-launcher exit and the child stopped cleanly on loopback shutdown in a 518.22 s whole test. Raw output and the machine-readable lifecycle record are in `experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/`; graphical-window closure and detached-child Chat were not exercised.
 

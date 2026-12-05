@@ -1,3 +1,66 @@
+# v0.7.0 | PROJECT NEXUS — The Independent Intelligence Ecosystem
+
+**PROJECT NEXUS (`v0.7.0`)** elevates Quantum Morph Laboratory into a fast, native, local-first AI ecosystem powered by our own experimental compression technology (`QMF v1` / `QMR-200`) and hardware-accelerated safe-Rust inference engine — with **zero Python**, **`#![forbid(unsafe_code)]`**, and **MIT licensing**.
+
+> **Experimental Research Software Notice:** Quantum Morph Laboratory remains experimental research software, not a commercial production server or universal LLM runtime. "Quantum-inspired" refers strictly to classical mathematics (Walsh–Hadamard incoherence, Cholesky GPTQ, spectral decompositions, Grassmannian subspace geometry), with no claim of physical quantum computation.
+
+Compiled executables, portable packages, source archives, release notes and SHA-256 checksums are available through the repository's [GitHub Releases section](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases).
+
+---
+
+## 1. Inference Performance Revolution (Measured on RTX 4070 Laptop GPU, 8 GB VRAM)
+
+Reengineering the entire GPU execution and container verification stack transformed 14.8B-parameter `Qwen2.5-Coder-14B-Instruct` (`qmr200.qmf`, `3.44 GiB`, `2.00 bpp`) execution on an 8 GB consumer laptop GPU:
+
+| Runtime / Release | Artifact (`14.77B`) | VRAM Weights | KV Cache | Load Time | Decode Throughput | E2E Throughput |
+|---|---|---:|---|---:|---:|---:|
+| `v0.6.5` Q-Synapse (CPU default) | `qmr200.qmf` (`2.00 bpp`) | 0 MiB (CPU) | FP64 | 505.93 s | 0.0268 tok/s | 0.0035 tok/s |
+| `v0.6.5` Q-Core `GpuFull` | `qmr200.qmf` (`2.00 bpp`) | 3,219.8 MiB | INT8 | 54.70 s | ~2.1 tok/s | 1.55 tok/s (24 tok) |
+| **`v0.7.0` NEXUS (`qml run`, Vulkan)** | **`qmr200.qmf` (`2.00 bpp`)** | **3,219.8 MiB** | **INT8** | **16.41 s** | **14.01 tok/s** | **4.56 tok/s (32 tok)** |
+| **`v0.7.0` NEXUS (`qml serve`, 96 tok SSE)** | **`qmr200.qmf` (`2.00 bpp`)** | **3,219.8 MiB** | **INT8** | **19.69 s** | **12.91 tok/s** | **7.92 tok/s (96 tok)** |
+| **`v0.7.0` NEXUS (`qml serve`, `/v1/completions`)** | **`qmr200.qmf` (`2.00 bpp`)** | **3,219.8 MiB** | **INT8** | resident | **13.89 tok/s** | **8.32 tok/s (24 tok)** |
+| **`v0.7.0` NEXUS (`qml generate`, 96 tok)** | **`int2.qmf` (`2.25 bpp`)** | **3,755.9 MiB** | **INT8** | ~19.5 s | ~8.0 tok/s | **5.82 tok/s (96 tok)** |
+| **`v0.7.0` NEXUS (`qml generate`, 96 tok)** | **`int3.qmf` (`3.25 bpp`)** | **5,423.8 MiB** | **INT8** | ~28.0 s | ~4.0 tok/s | **2.88 tok/s (96 tok)** |
+
+- **Slice-by-8 IEEE 802.3 CRC-32 (`qml-format`):** Safe-Rust lookup tables cut 3.44 GiB container verification overhead by ~25×.
+- **Warp-Cooperative Coalesced WGSL Kernels (`qml-hardware`):** All 10 compressed matvec kernels (`FP32`, `FP16`, `BF16`, `INT8_SYM`, `Q4_0`, `Q4_1`, `INT3_ASYM`, `INT2_ASYM`, `TERNARY_PACKED`, `VECTOR_QUANT`) upgraded to `@workgroup_size(32, 8)` with division-free bit shifts, exact reciprocal ternary decoding `(v * 171u) >> 9u`, shared-memory input caching, and `@workgroup_size(64)` Hadamard rotations (`< 1e-4` parity vs CPU `f64`).
+- **Chunked Zero-`lm_head` GPU Prefill & Persistent KV Prefix Reuse (`qml-hardware`, `qml-runtime`):** Batches 16 prompt embeddings per GPU submission without intermediate `lm_head` projections or host readbacks, executes decode sampling directly in `f32`, and reuses matching multi-turn prompt prefixes (`66/181` prompt tokens reused in Turn-2 live validation) with O(1) GPU KV truncation.
+- **Explicit Hardware GPU Auto-Selection:** `QCoreBackend::Auto` prefers hardware GPU (`GpuFull` → `GpuHybrid` → `Cpu`), enables `INT8 KV Cache` by default on GPU, and surfaces an explicit `fallback_reason` whenever GPU acceleration is unavailable — zero silent CPU fallback.
+
+---
+
+## 2. Concurrent QML Serve Daemon & OpenAI / Ollama Ecosystem Compatibility
+
+- **Non-Blocking Loopback Daemon (`127.0.0.1:11435`):** Multi-connection HTTP/1.1 server (up to 32 concurrent connections, bounded inference queue) with an instant lock-free/RwLock control plane — `GET /health` and `GET /status` measured **24.13 ms** *during* active 14.8B GPU token streaming.
+- **OpenAI-Compatible Endpoints:** `GET /v1/models`, `POST /v1/chat/completions` (SSE streaming + non-streaming + `tools` + `session_id` KV reuse), `POST /v1/completions` (SSE + non-streaming).
+- **Ollama-Compatible Endpoints:** `GET /api/version`, `GET /api/tags`, `GET /api/ps`, `POST /api/show`, `POST /api/chat` (NDJSON streaming + non-streaming), `POST /api/generate` (NDJSON + non-streaming).
+- **Loopback Security & Reliability:** Management endpoints (`/shutdown`, `/api/load`, `/api/unload`, `/cancel`) require the local auth token (`X-QML-Token` / `Authorization: Bearer`, rejecting unauthorized requests with HTTP `401`). Includes `Expect: 100-continue` support, per-connection blocking mode reset on Windows (`WSAEWOULDBLOCK` fix), graceful `Shutdown::Write` TCP FIN, discovery file (`daemon.json`), and configurable idle auto-unload.
+
+---
+
+## 3. Shared Q-Hub Model Registry, CLI Suite & Resumable Hugging Face Importer
+
+- **Unified Q-Hub Registry (`<app_data_dir>/qhub/registry.json`):** Shared seamlessly by CLI, daemon, and desktop GUI. External local `.qmf` imports are non-destructive references that never delete user files.
+- **10 New Ecosystem CLI Commands:** `qml serve`, `qml status`, `qml ps`, `qml stop`, `qml pull`, `qml import`, `qml list`, `qml show`, `qml rm`, and `qml run` alongside all 15 scientific laboratory commands (`scope`, `morph`, `compare`, `genesis`, `resonance-ladder`, etc.).
+- **Resumable Hugging Face Importer & Checkpoint Inspector:** Supports HTTP `Range` resume with SHA-256 verification, model card (`README.md`) inspection, optional masked in-memory HF bearer token (never saved to disk, restricted to `huggingface.co`), and Safetensors checkpoint compatibility inspection with one-click handoff into Q-Forge.
+
+---
+
+## 4. Q-Synapse Intelligence Workspace, Desktop Q-Forge & PRISM NEXUS 3D Observatory
+
+- **Q-Synapse Workspace:** Hardware GPU (`Auto`) + `INT8 KV` defaults; shared Q-Hub selector; live streaming `<think>` Reasoning view; **Experimental Agent Mode** (explicit per-tool permissions, safe recursive-descent math evaluator, strictly path-confined read-only workspace list/read/search, Q-Hub inventory, with shell/OS command execution intentionally disabled); `Top-P` & `Repeat Penalty` controls; `Ctrl+Enter` send & `Esc` cancel; Immersive vs Minimal Focus mode.
+- **Desktop Q-Forge Upgrade:** Upgraded to disk-backed atomic construction (`forge_path_to_file_atomic_with_options`) supporting single `.safetensors`, `model.safetensors.index.json`, and sharded checkpoint folders, with non-destructive sidecar copying and automatic Q-Hub registration.
+- **PRISM NEXUS Visuals & Usability:** Live-reactive **NEXUS Computational Singularity**, interactive 3D **Q-Hub Crystalline Model Vault** (click any model crystal to open in Q-Synapse), **Q-Synapse Harmonic Intelligence Chamber**, **adaptive GPU render throttling** during active token generation, persisted **UI Font Scale (`0.85x–1.40x`)**, and a dismissible **First-Run Quick-Start Guide**.
+
+---
+
+## 5. Verification, Policy Compliance & Known Limitations
+
+- **Full Validation:** Formatting, strict all-target workspace Clippy (`-D warnings`), full workspace tests across all 14 safe-Rust crates, Windows and Linux release builds, `cargo-deny` policy, permanent documentation/memorial policy, live RTX 4070 E2E validation (`docs/PROJECT_NEXUS_VALIDATION.md`), and independent unauthenticated GitHub Release verification.
+- **Known Limitations:** Q-Core / SENTINEL admits Llama and Qwen2/Qwen2.5 causal decoders with standard unscaled RoPE and full attention (other architectures fail explicitly). Experimental Agent Mode tool JSON reliability depends on model size and quantization bit width; shell execution remains disabled. Safe cross-platform WGPU does not expose GPU temperature or board power draw, and QML never fabricates those values.
+
+---
+
 # v0.6.5 | PROJECT NEXUS Foundation
 
 This stable application checkpoint packages the current Q-Synapse foundation alongside the existing native laboratory. It is an experimental engineering release, **not** completion of PROJECT NEXUS, a production-readiness claim, or evidence of general model quality. v0.7.0 remains an unreleased development milestone.

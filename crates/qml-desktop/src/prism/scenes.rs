@@ -50,47 +50,78 @@ impl ScopeVisualMode {
     }
 }
 
-/// 1. Singularity Command Center — Artistic Computational Singularity Centerpiece.
-///    Real active jobs & telemetry drive orbital energy and resonance without claiming
-///    physical quantum computation.
+/// 1. NEXUS Computational Singularity — Artistic Centerpiece reacting to live QML Serve,
+///    active GPU inference, Q-Hub registry count, and download progress.
+#[allow(clippy::too_many_arguments)]
 pub fn build_singularity_scene(
     time_sec: f32,
     is_busy: bool,
     active_task_label: Option<&str>,
     model_count: usize,
+    qhub_count: usize,
     gpu_name: Option<&str>,
+    active_model: Option<(&str, &str, u64)>,
+    is_streaming: bool,
+    download_frac: Option<f32>,
 ) -> PrismScene {
-    let energy = if is_busy { 0.95 } else { 0.38 };
-    let subtitle = match active_task_label {
-        Some(lbl) => format!("ACTIVE COMPUTE RESONANCE — {lbl}"),
-        None => format!(
-            "Artistic Identity Centerpiece  •  {} Model(s) Registered  •  {}",
-            model_count,
+    let active_compute = is_busy || is_streaming;
+    let energy = if is_streaming {
+        1.0
+    } else if is_busy {
+        0.92
+    } else if active_model.is_some() {
+        0.62
+    } else {
+        0.38
+    };
+    let subtitle = if let Some(lbl) = active_task_label {
+        format!("ACTIVE COMPUTE RESONANCE — {lbl}")
+    } else if let Some((model, backend, vram)) = active_model {
+        let vram_str = if vram > 0 {
+            format!(" · {:.1} MiB VRAM", vram as f64 / (1024.0 * 1024.0))
+        } else {
+            String::new()
+        };
+        format!(
+            "NEXUS ACTIVE · {model} ({backend}{vram_str})  •  {qhub_count} Q-Hub Model(s)  •  {}",
+            gpu_name.unwrap_or("CPU Fallback")
+        )
+    } else {
+        format!(
+            "PROJECT NEXUS Ecosystem  •  {qhub_count} Q-Hub / {model_count} Library Artifact(s)  •  {}",
             gpu_name.unwrap_or("Rayon CPU Backend")
-        ),
+        )
     };
     let mut scene = PrismScene::new(
         BackgroundMode::SingularityCore,
-        "THE COMPUTATIONAL SINGULARITY",
+        "NEXUS COMPUTATIONAL SINGULARITY",
         subtitle,
-        if is_busy {
-            "ARTISTIC IDENTITY • LIVE COMPUTE RESONANCE"
+        if active_compute {
+            "ARTISTIC IDENTITY • LIVE GPU/COMPUTE RESONANCE"
+        } else if active_model.is_some() {
+            "ARTISTIC IDENTITY • MODEL MOUNTED"
         } else {
             "ARTISTIC LABORATORY IDENTITY"
         },
-        if is_busy { CYAN } else { AMETHYST },
+        if is_streaming {
+            EMERALD
+        } else if is_busy {
+            CYAN
+        } else {
+            AMETHYST
+        },
     );
     scene.energy = energy;
 
     // Central faceted amethyst/cyan singularity core (counter-rotating dual octahedra)
     scene.instances.push(CrystalInstance {
         position: [0.0, 0.0, 0.0],
-        scale: [0.72, 1.05, 0.72],
+        scale: [0.74, 1.08, 0.74],
         rotation: [0.22 * time_sec, 0.45 * time_sec, 0.14 * time_sec],
-        color: color_to_rgba(ULTRAVIOLET, 0.92),
-        emission: 0.95 + 0.45 * energy,
+        color: color_to_rgba(if is_streaming { EMERALD } else { ULTRAVIOLET }, 0.92),
+        emission: 0.95 + 0.50 * energy,
         shape: CrystalShape::Octahedron,
-        selected: if is_busy { 0.6 } else { 0.0 },
+        selected: if active_compute { 0.65 } else { 0.0 },
     });
     scene.instances.push(CrystalInstance {
         position: [0.0, 0.0, 0.0],
@@ -104,7 +135,16 @@ pub fn build_singularity_scene(
 
     // 4 layered precision mathematical orbital rings
     let rings: [(f32, [f32; 3], Color32, f32); 4] = [
-        (1.65, [0.35, time_sec * 0.28, 0.18], CYAN, 1.25),
+        (
+            1.65,
+            [0.35, time_sec * 0.28, 0.18],
+            if active_model.is_some() {
+                EMERALD
+            } else {
+                CYAN
+            },
+            1.28,
+        ),
         (2.25, [-0.52, -time_sec * 0.21, 0.45], ULTRAVIOLET, 1.05),
         (2.90, [0.88, time_sec * 0.14, -0.32], AMETHYST, 0.85),
         (
@@ -126,8 +166,32 @@ pub fn build_singularity_scene(
         });
     }
 
-    // 10 orbiting crystalline laboratory subsystem nodes + luminous neural pathways
-    let subsystems: [(&str, &str, Color32); 10] = [
+    // Optional live download progress constellation arc
+    if let Some(frac) = download_frac {
+        let segs = 16usize;
+        let lit = ((frac.clamp(0.0, 1.0)) * segs as f32).round() as usize;
+        for s in 0..segs {
+            let a = (s as f32 / segs as f32) * TAU - std::f32::consts::FRAC_PI_2;
+            let pos = [1.95 * a.cos(), 1.25, 1.95 * a.sin()];
+            let done = s < lit;
+            scene.instances.push(CrystalInstance {
+                position: pos,
+                scale: [0.09, 0.09, 0.09],
+                rotation: [0.0, a, 0.0],
+                color: color_to_rgba(
+                    if done { EMERALD } else { TEXT_MUTED },
+                    if done { 0.95 } else { 0.35 },
+                ),
+                emission: if done { 1.45 } else { 0.25 },
+                shape: CrystalShape::IcoSphere,
+                selected: 0.0,
+            });
+        }
+    }
+
+    // 11 orbiting crystalline laboratory subsystem nodes + luminous neural pathways
+    let subsystems: [(&str, &str, Color32); 11] = [
+        ("qsynapse", "Q-Synapse", EMERALD),
         ("qscope", "Q-Scope", CYAN),
         ("qentangle", "Q-Entangle", AMETHYST),
         ("qforge", "Q-Forge", ULTRAVIOLET),
@@ -135,7 +199,7 @@ pub fn build_singularity_scene(
         ("qcore", "Q-Core", CYAN),
         ("qbehavior", "Q-Behavior", AMBER),
         ("qmf", "QMF v1", AMETHYST),
-        ("library", "Library", Color32::from_rgb(160, 190, 255)),
+        ("library", "Q-Hub Vault", Color32::from_rgb(160, 190, 255)),
         ("rmq", "RMQ Lab", ULTRAVIOLET),
         ("hardware", "Hardware", EMERALD),
     ];
@@ -1410,6 +1474,220 @@ pub fn build_hardware_anatomy_scene(hw: &HardwareReport, time_sec: f32) -> Prism
     }
 
     scene.add_orbital_halo([0.0, 0.0, 0.0], 320, 2.5, 4.6, 0.25, 4070);
+    scene
+}
+
+/// 8. Q-Hub Model Vault — Interactive 3D crystalline repository of registered local QMF bundles.
+///    Each artifact is scaled by actual file size and colored by compression tier (bpp);
+///    clicking any crystal opens it directly in Q-Synapse.
+pub fn build_qhub_vault_scene(models: &[qml_serve::RegisteredModel], time_sec: f32) -> PrismScene {
+    if models.is_empty() {
+        let mut scene = PrismScene::new(
+            BackgroundMode::DeepObservatory,
+            "Q-HUB MODEL VAULT (EMPTY)",
+            "Register a local QMF artifact, forge one in Q-Forge, or pull from Hugging Face to populate the Vault.",
+            "ILLUSTRATIVE VAULT CORE — NO MODELS REGISTERED YET",
+            AMBER,
+        );
+        scene.instances.push(CrystalInstance {
+            position: [0.0, 0.0, 0.0],
+            scale: [0.55, 0.80, 0.55],
+            rotation: [0.15 * time_sec, 0.32 * time_sec, 0.0],
+            color: color_to_rgba(ULTRAVIOLET, 0.65),
+            emission: 0.85,
+            shape: CrystalShape::Octahedron,
+            selected: 0.0,
+        });
+        scene.instances.push(CrystalInstance {
+            position: [0.0, 0.0, 0.0],
+            scale: [2.2, 2.2, 2.2],
+            rotation: [0.35, -0.18 * time_sec, 0.22],
+            color: color_to_rgba(CYAN, 0.55),
+            emission: 0.70,
+            shape: CrystalShape::TorusRing,
+            selected: 0.0,
+        });
+        scene.add_orbital_halo([0.0, 0.0, 0.0], 260, 1.5, 3.8, 0.35, 707);
+        return scene;
+    }
+
+    let total_gib: f64 = models
+        .iter()
+        .map(|m| m.qmf_bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+        .sum();
+    let mut scene = PrismScene::new(
+        BackgroundMode::DeepObservatory,
+        "Q-HUB CRYSTALLINE MODEL VAULT",
+        format!(
+            "{} registered local artifact(s) · {:.2} GiB total · Click any crystal to launch in Q-Synapse",
+            models.len(),
+            total_gib
+        ),
+        "ACTUAL MEASURED Q-HUB REGISTRY",
+        EMERALD,
+    );
+    scene.legend = vec![
+        LegendItem {
+            label: "Ultra-Compact (<= 2.1 bpp)".into(),
+            color: CYAN,
+        },
+        LegendItem {
+            label: "Sub-3-Bit (2.1 - 3.5 bpp)".into(),
+            color: AMETHYST,
+        },
+        LegendItem {
+            label: "Standard (> 3.5 bpp)".into(),
+            color: ULTRAVIOLET,
+        },
+    ];
+
+    // Central Q-Hub Registry Prism
+    scene.instances.push(CrystalInstance {
+        position: [0.0, 0.0, 0.0],
+        scale: [0.52, 0.72, 0.52],
+        rotation: [0.12 * time_sec, 0.38 * time_sec, 0.0],
+        color: color_to_rgba(EMERALD, 0.88),
+        emission: 1.15,
+        shape: CrystalShape::Octahedron,
+        selected: 0.0,
+    });
+    scene.instances.push(CrystalInstance {
+        position: [0.0, 0.0, 0.0],
+        scale: [2.85, 2.85, 2.85],
+        rotation: [0.18, time_sec * 0.12, -0.15],
+        color: color_to_rgba(CYAN, 0.62),
+        emission: 0.78,
+        shape: CrystalShape::TorusRing,
+        selected: 0.0,
+    });
+
+    let count = models.len().min(24);
+    for (i, entry) in models.iter().take(count).enumerate() {
+        let angle = (i as f32 / count as f32) * TAU + time_sec * 0.06;
+        let ring = if count > 10 && i % 2 == 1 { 3.35 } else { 2.45 };
+        let elev = ((i as f32 * 1.4 + time_sec * 0.30).sin()) * 0.55;
+        let pos = [ring * angle.cos(), elev, ring * angle.sin()];
+
+        let gib = (entry.qmf_bytes as f64 / (1024.0 * 1024.0 * 1024.0)).max(0.05);
+        let size = (0.20 + (gib.ln().max(0.0) as f32) * 0.09).clamp(0.18, 0.44);
+        let col = if entry.bits_per_parameter <= 2.15 {
+            CYAN
+        } else if entry.bits_per_parameter <= 3.55 {
+            AMETHYST
+        } else {
+            ULTRAVIOLET
+        };
+        scene.instances.push(CrystalInstance {
+            position: pos,
+            scale: [size, size * 1.45, size],
+            rotation: [0.25 * time_sec + i as f32, angle, 0.15],
+            color: color_to_rgba(col, 0.94),
+            emission: 1.25,
+            shape: CrystalShape::Octahedron,
+            selected: 0.0,
+        });
+        scene.pickables.push(PickableNode {
+            id: entry.id.clone(),
+            label: entry.id.clone(),
+            detail: format!(
+                "{} · {:.2} GiB · {:.2} bpp — click to open in Q-Synapse",
+                entry.representation, gib, entry.bits_per_parameter
+            ),
+            position: pos,
+            radius: size * 1.45,
+            accent: col,
+        });
+        scene.labels.push(OverlayLabel {
+            world_pos: [pos[0], pos[1] + size * 1.65, pos[2]],
+            text: format!("{} ({:.2} bpp)", entry.id, entry.bits_per_parameter),
+            color: col,
+            prominent: count <= 8,
+        });
+        scene.filaments.push(FilamentEdge {
+            p0: [0.0, 0.0, 0.0],
+            p1: pos,
+            color0: color_to_rgba(EMERALD, 0.65),
+            color1: color_to_rgba(col, 0.72),
+            thickness: 0.020,
+            pulse_speed: 1.8,
+            pulse_phase: i as f32 * 0.7,
+            intensity: 0.95,
+        });
+    }
+    scene.add_orbital_halo([0.0, 0.0, 0.0], 420, 1.4, 4.2, 0.40, 777);
+    scene
+}
+
+/// 9. Q-Synapse Intelligence Chamber — Calm harmonic core responding to Idle / Mounted / Streaming.
+pub fn build_qsynapse_chamber_scene(
+    loaded_model: Option<(&str, &str, u64)>,
+    is_streaming: bool,
+    time_sec: f32,
+) -> PrismScene {
+    let (title, subtitle, badge, accent, energy) = if is_streaming {
+        let name = loaded_model.map_or("Q-Core", |(m, _, _)| m);
+        (
+            "Q-SYNAPSE HARMONIC CHAMBER — LIVE STREAMING",
+            format!(
+                "Token generation active on {name} (GPU render automatically throttled to prioritize inference)"
+            ),
+            "LIVE INFERENCE STREAM",
+            CYAN,
+            0.95_f32,
+        )
+    } else if let Some((model, backend, vram)) = loaded_model {
+        (
+            "Q-SYNAPSE HARMONIC CHAMBER — READY",
+            format!(
+                "Mounted: {model} · {backend} · {:.1} MiB persistent VRAM",
+                vram as f64 / (1024.0 * 1024.0)
+            ),
+            "HARDWARE GPU READY",
+            EMERALD,
+            0.60_f32,
+        )
+    } else {
+        (
+            "Q-SYNAPSE INTELLIGENCE CHAMBER",
+            "Select a Q-Hub model, discover from Hugging Face, or connect to loopback QML Serve (:11435)".to_owned(),
+            "STANDBY • LOCAL-FIRST",
+            AMETHYST,
+            0.30_f32,
+        )
+    };
+    let mut scene = PrismScene::new(
+        BackgroundMode::SingularityCore,
+        title,
+        subtitle,
+        badge,
+        accent,
+    );
+    scene.energy = energy;
+    scene.instances.push(CrystalInstance {
+        position: [0.0, 0.0, 0.0],
+        scale: [0.65, 0.65, 0.65],
+        rotation: [0.2 * time_sec, 0.45 * time_sec, 0.1 * time_sec],
+        color: color_to_rgba(accent, 0.94),
+        emission: 1.15 + 0.5 * energy,
+        shape: CrystalShape::IcoSphere,
+        selected: if is_streaming { 0.6 } else { 0.0 },
+    });
+    for (i, (r, col)) in [(1.55, accent), (2.25, ULTRAVIOLET), (2.95, AMETHYST)]
+        .into_iter()
+        .enumerate()
+    {
+        let dir = if i % 2 == 0 { 1.0 } else { -1.0 };
+        scene.instances.push(CrystalInstance {
+            position: [0.0, 0.0, 0.0],
+            scale: [r, r, r],
+            rotation: [0.42 * dir, time_sec * (0.24 - i as f32 * 0.05) * dir, 0.25],
+            color: color_to_rgba(col, 0.80),
+            emission: 0.90 + 0.35 * energy,
+            shape: CrystalShape::TorusRing,
+            selected: 0.0,
+        });
+    }
+    scene.add_orbital_halo([0.0, 0.0, 0.0], 360, 1.2, 3.9, 0.45, 909);
     scene
 }
 

@@ -17,9 +17,42 @@ const MAX_API_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_MODEL_FILES: usize = 10_000;
 const MAX_SEARCH_QUERY_CHARS: usize = 128;
 const MAX_SEARCH_RESULTS: usize = 50;
-const MAX_BUNDLE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_BUNDLE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+const MAX_CHECKPOINT_BYTES: u64 = 72 * 1024 * 1024 * 1024;
+const MAX_MODEL_CARD_BYTES: u64 = 256 * 1024;
 const MAX_SMALL_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const IO_BUFFER_BYTES: usize = 1024 * 1024;
+
+/// Architecture compatibility & resource estimate for an original HF Safetensors checkpoint.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckpointCompatibilityReport {
+    pub repo_id: String,
+    pub revision: String,
+    pub compatible: bool,
+    pub architecture: String,
+    pub reason: String,
+    pub shard_count: usize,
+    pub total_checkpoint_bytes: u64,
+    pub estimated_qmr200_bytes: u64,
+    pub estimated_int3_bytes: u64,
+    pub has_tokenizer: bool,
+    pub has_qmf_variants: Vec<String>,
+    pub license: Option<String>,
+}
+
+/// Paths and provenance for a downloaded original HF Safetensors checkpoint ready for Q-Forge.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadedCheckpoint {
+    pub repo_id: String,
+    pub revision: String,
+    pub directory: PathBuf,
+    pub entry_path: PathBuf,
+    pub config_path: PathBuf,
+    pub tokenizer_path: PathBuf,
+    pub shard_count: usize,
+    pub total_bytes: u64,
+    pub files: Vec<DownloadedFile>,
+}
 
 /// A bounded, public model repository description returned by the Hub API.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -103,14 +136,22 @@ pub struct DownloadProgress {
     pub total_total_bytes: u64,
 }
 
-/// Blocking client for public, ungated Hugging Face repositories.
+/// Blocking client for public (and optionally explicitly authenticated) Hugging Face repositories.
 #[derive(Clone)]
 pub struct HuggingFaceClient {
     client: Client,
+    auth_token: Option<String>,
 }
 
 impl HuggingFaceClient {
     pub fn new() -> Result<Self, String> {
+        Self::with_token(None)
+    }
+
+    /// Construct a client with an optional explicit Hugging Face bearer token kept strictly in memory.
+    /// The token is never persisted, logged, or transmitted outside `huggingface.co`.
+    pub fn with_token(token: Option<String>) -> Result<Self, String> {
+        let auth_token = token.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
         let client = Client::builder()
             .user_agent(concat!(
                 "QuantumMorphLaboratory/",
@@ -129,7 +170,26 @@ impl HuggingFaceClient {
             }))
             .build()
             .map_err(|err| format!("could not initialize HTTPS client: {err}"))?;
-        Ok(Self { client })
+        Ok(Self { client, auth_token })
+    }
+
+    fn apply_auth(
+        &self,
+        req: reqwest::blocking::RequestBuilder,
+        url: &str,
+    ) -> reqwest::blocking::RequestBuilder {
+        if let Some(tok) = &self.auth_token
+            && reqwest::Url::parse(url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .is_some_and(|h| {
+                    h.eq_ignore_ascii_case("huggingface.co") || h.ends_with(".huggingface.co")
+                })
+        {
+            req.header(reqwest::header::AUTHORIZATION, format!("Bearer {tok}"))
+        } else {
+            req
+        }
     }
 
     /// Search public model repositories by identifier text, returning at most
@@ -181,9 +241,7 @@ impl HuggingFaceClient {
             url.push_str(revision);
         }
         let response = self
-            .client
-            .get(url)
-            .timeout(Duration::from_secs(60))
+            .apply_auth(self.client.get(&url).timeout(Duration::from_secs(60)), &url)
             .send()
             .map_err(|err| format!("Hugging Face metadata request failed: {err}"))?
             .error_for_status()
@@ -212,8 +270,8 @@ impl HuggingFaceClient {
                 info.sha
             ));
         }
-        if info.gated {
-            return Err("this model repository is gated; QML Serve currently downloads public ungated repositories only".into());
+        if info.gated && self.auth_token.is_none() {
+            return Err("this model repository is gated; supply an explicit Hugging Face access token to inspect or download it".into());
         }
         for file in &info.siblings {
             if let (Some(size), Some(lfs)) = (file.size, &file.lfs)
@@ -314,98 +372,21 @@ impl HuggingFaceClient {
                 "{FILE_ROOT}/{repo_id}/resolve/{commit}/{}?download=true",
                 file.rfilename
             );
-            let response = self
-                .client
-                .get(&url)
-                .send()
-                .map_err(|err| format!("download request failed for {}: {err}", file.rfilename))?
-                .error_for_status()
-                .map_err(|err| format!("download request failed for {}: {err}", file.rfilename))?;
-            if !response.url().scheme().eq_ignore_ascii_case("https") {
-                return Err(format!(
-                    "refusing non-HTTPS redirect for {}",
-                    file.rfilename
-                ));
-            }
-            if let Some(content_length) = response.content_length()
-                && content_length != expected_size
-            {
-                return Err(format!(
-                    "Hub Content-Length for {} is {content_length}, expected {expected_size}",
-                    file.rfilename
-                ));
-            }
-            let mut response = response;
             let path = staging_dir.join(&file.rfilename);
-            let mut output = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .map_err(|err| format!("cannot create staged file {}: {err}", path.display()))?;
-            let mut hasher = Sha256::new();
-            let mut file_bytes = 0_u64;
-            let mut buffer = vec![0_u8; IO_BUFFER_BYTES];
-            loop {
-                if cancel.load(Ordering::SeqCst) {
-                    return Err(format!(
-                        "download cancelled while receiving {}",
-                        file.rfilename
-                    ));
-                }
-                let count = response
-                    .read(&mut buffer)
-                    .map_err(|err| format!("download read failed for {}: {err}", file.rfilename))?;
-                if count == 0 {
-                    break;
-                }
-                file_bytes = file_bytes
-                    .checked_add(count as u64)
-                    .ok_or_else(|| "downloaded byte count overflow".to_owned())?;
-                if file_bytes > expected_size {
-                    return Err(format!(
-                        "download exceeded declared size for {}",
-                        file.rfilename
-                    ));
-                }
-                hasher.update(&buffer[..count]);
-                output
-                    .write_all(&buffer[..count])
-                    .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
-                total_bytes = total_bytes
-                    .checked_add(count as u64)
-                    .ok_or_else(|| "download total-byte count overflow".to_owned())?;
-                on_progress(DownloadProgress {
-                    file: file.rfilename.clone(),
-                    file_bytes,
-                    file_total_bytes: expected_size,
-                    total_bytes,
-                    total_total_bytes,
-                });
-            }
-            output
-                .flush()
-                .map_err(|err| format!("cannot flush {}: {err}", path.display()))?;
-            output
-                .sync_all()
-                .map_err(|err| format!("cannot sync {}: {err}", path.display()))?;
-            if file_bytes != expected_size {
-                return Err(format!(
-                    "download size mismatch for {}: received {file_bytes}, expected {expected_size}",
-                    file.rfilename
-                ));
-            }
-            let sha256 = hasher.finalize_hex();
-            if let Some(expected_sha) = expected_sha
-                && !sha256.eq_ignore_ascii_case(expected_sha)
-            {
-                return Err(format!(
-                    "SHA-256 mismatch for {}: received {sha256}, expected {expected_sha}",
-                    file.rfilename
-                ));
-            }
+            let sha256 = self.download_single_file_resumable(
+                &url,
+                &path,
+                &file.rfilename,
+                expected_size,
+                expected_sha,
+                &mut total_bytes,
+                total_total_bytes,
+                cancel,
+                &mut on_progress,
+            )?;
             downloaded_files.push(DownloadedFile {
                 name: file.rfilename.clone(),
-                bytes: file_bytes,
+                bytes: expected_size,
                 sha256,
             });
         }
@@ -474,6 +455,448 @@ impl HuggingFaceClient {
             qmf_path: final_dir.join(qmf_filename),
             config_path: final_dir.join(config_filename),
             tokenizer_path: final_dir.join("tokenizer.json"),
+            total_bytes,
+            files: downloaded_files,
+        })
+    }
+
+    /// Download a single file with HTTP `Range` resumption on `.part` files and strict SHA-256 verification.
+    #[allow(clippy::too_many_arguments)]
+    fn download_single_file_resumable<F>(
+        &self,
+        url: &str,
+        dest_path: &Path,
+        filename: &str,
+        expected_size: u64,
+        expected_sha: Option<&str>,
+        total_bytes: &mut u64,
+        total_total_bytes: u64,
+        cancel: &AtomicBool,
+        on_progress: &mut F,
+    ) -> Result<String, String>
+    where
+        F: FnMut(DownloadProgress),
+    {
+        let existing_len = fs::metadata(dest_path).map(|m| m.len()).unwrap_or(0);
+        if existing_len == expected_size && expected_size > 0 {
+            let sha = crate::registry::sha256_file_streaming(dest_path)?;
+            if expected_sha.is_none_or(|exp| sha.eq_ignore_ascii_case(exp)) {
+                *total_bytes = total_bytes.saturating_add(expected_size);
+                on_progress(DownloadProgress {
+                    file: filename.to_owned(),
+                    file_bytes: expected_size,
+                    file_total_bytes: expected_size,
+                    total_bytes: *total_bytes,
+                    total_total_bytes,
+                });
+                return Ok(sha);
+            }
+            let _ = fs::remove_file(dest_path);
+        }
+
+        let resume_from = if existing_len > 0 && existing_len < expected_size {
+            existing_len
+        } else {
+            if existing_len > 0 {
+                let _ = fs::remove_file(dest_path);
+            }
+            0
+        };
+
+        let mut req = self.apply_auth(self.client.get(url), url);
+        if resume_from > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
+        }
+        let response = req
+            .send()
+            .map_err(|err| format!("download request failed for {filename}: {err}"))?
+            .error_for_status()
+            .map_err(|err| format!("download request failed for {filename}: {err}"))?;
+        if !response.url().scheme().eq_ignore_ascii_case("https") {
+            return Err(format!("refusing non-HTTPS redirect for {filename}"));
+        }
+
+        let resumed = resume_from > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        let expected_remaining = if resumed {
+            expected_size - resume_from
+        } else {
+            expected_size
+        };
+        if let Some(content_length) = response.content_length()
+            && content_length != expected_remaining
+        {
+            return Err(format!(
+                "Hub Content-Length for {filename} is {content_length}, expected {expected_remaining}"
+            ));
+        }
+
+        let mut hasher = Sha256::new();
+        let mut file_bytes = 0_u64;
+        let mut output = if resumed {
+            // Re-hash the preserved prefix so final SHA-256 covers 100% of bytes.
+            let mut prefix_reader = File::open(dest_path).map_err(|err| {
+                format!("cannot open partial file {}: {err}", dest_path.display())
+            })?;
+            let mut buf = vec![0_u8; IO_BUFFER_BYTES];
+            loop {
+                let n = prefix_reader
+                    .read(&mut buf)
+                    .map_err(|err| format!("cannot hash partial file {filename}: {err}"))?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+                file_bytes += n as u64;
+            }
+            *total_bytes = total_bytes.saturating_add(file_bytes);
+            OpenOptions::new()
+                .append(true)
+                .open(dest_path)
+                .map_err(|err| {
+                    format!(
+                        "cannot append to partial file {}: {err}",
+                        dest_path.display()
+                    )
+                })?
+        } else {
+            OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(dest_path)
+                .map_err(|err| {
+                    format!("cannot create staged file {}: {err}", dest_path.display())
+                })?
+        };
+
+        let mut response = response;
+        let mut buffer = vec![0_u8; IO_BUFFER_BYTES];
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(format!("download cancelled while receiving {filename}"));
+            }
+            let count = response
+                .read(&mut buffer)
+                .map_err(|err| format!("download read failed for {filename}: {err}"))?;
+            if count == 0 {
+                break;
+            }
+            file_bytes = file_bytes
+                .checked_add(count as u64)
+                .ok_or_else(|| "downloaded byte count overflow".to_owned())?;
+            if file_bytes > expected_size {
+                return Err(format!("download exceeded declared size for {filename}"));
+            }
+            hasher.update(&buffer[..count]);
+            output
+                .write_all(&buffer[..count])
+                .map_err(|err| format!("cannot write {}: {err}", dest_path.display()))?;
+            *total_bytes = total_bytes
+                .checked_add(count as u64)
+                .ok_or_else(|| "download total-byte count overflow".to_owned())?;
+            on_progress(DownloadProgress {
+                file: filename.to_owned(),
+                file_bytes,
+                file_total_bytes: expected_size,
+                total_bytes: *total_bytes,
+                total_total_bytes,
+            });
+        }
+        output
+            .flush()
+            .and_then(|()| output.sync_all())
+            .map_err(|err| format!("cannot sync {}: {err}", dest_path.display()))?;
+        if file_bytes != expected_size {
+            return Err(format!(
+                "download size mismatch for {filename}: received {file_bytes}, expected {expected_size}"
+            ));
+        }
+        let sha256 = hasher.finalize_hex();
+        if let Some(expected_sha) = expected_sha
+            && !sha256.eq_ignore_ascii_case(expected_sha)
+        {
+            return Err(format!(
+                "SHA-256 mismatch for {filename}: received {sha256}, expected {expected_sha}"
+            ));
+        }
+        Ok(sha256)
+    }
+
+    /// Fetch bounded UTF-8 model card (`README.md`) for safe display in Q-Hub (never executes code).
+    pub fn fetch_model_card(&self, repo_id: &str, revision: &str) -> Result<String, String> {
+        validate_repo_id(repo_id)?;
+        validate_revision(revision)?;
+        let url = format!("{FILE_ROOT}/{repo_id}/resolve/{revision}/README.md");
+        let response = self
+            .apply_auth(self.client.get(&url).timeout(Duration::from_secs(30)), &url)
+            .send()
+            .map_err(|err| format!("could not fetch model card: {err}"))?
+            .error_for_status()
+            .map_err(|err| format!("model card unavailable: {err}"))?;
+        let bytes = read_bounded(response, MAX_MODEL_CARD_BYTES)?;
+        String::from_utf8(bytes).map_err(|_| "model card is not valid UTF-8".into())
+    }
+
+    /// Inspect a Hugging Face repository for Q-Forge Safetensors compatibility, architecture
+    /// admission (Llama / Qwen2 / Qwen2.5), storage requirements, and available QMF variants.
+    pub fn inspect_safetensors_checkpoint(
+        &self,
+        repo_id: &str,
+        revision: Option<&str>,
+    ) -> Result<CheckpointCompatibilityReport, String> {
+        let info = self.inspect_public_model(repo_id, revision)?;
+        let commit = info.sha.clone();
+        let has_qmf_variants: Vec<String> = info
+            .siblings
+            .iter()
+            .filter(|f| {
+                !f.rfilename.contains('/') && f.rfilename.to_ascii_lowercase().ends_with(".qmf")
+            })
+            .map(|f| f.rfilename.clone())
+            .collect();
+        let has_tokenizer = info
+            .siblings
+            .iter()
+            .any(|f| f.rfilename == "tokenizer.json");
+        let shards: Vec<&HubFile> = info
+            .siblings
+            .iter()
+            .filter(|f| {
+                !f.rfilename.contains('/')
+                    && f.rfilename.to_ascii_lowercase().ends_with(".safetensors")
+            })
+            .collect();
+        let total_checkpoint_bytes: u64 = shards
+            .iter()
+            .map(|f| {
+                f.size
+                    .or_else(|| f.lfs.as_ref().map(|l| l.size))
+                    .unwrap_or(0)
+            })
+            .sum();
+        let license = info
+            .card_data
+            .as_ref()
+            .and_then(|c| c.get("license"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+
+        let has_config = info.siblings.iter().any(|f| f.rfilename == "config.json");
+        if !has_config {
+            return Ok(CheckpointCompatibilityReport {
+                repo_id: info.id,
+                revision: commit,
+                compatible: false,
+                architecture: "unknown".into(),
+                reason: "repository does not contain a root config.json".into(),
+                shard_count: shards.len(),
+                total_checkpoint_bytes,
+                estimated_qmr200_bytes: total_checkpoint_bytes / 8,
+                estimated_int3_bytes: (total_checkpoint_bytes * 3) / 16,
+                has_tokenizer,
+                has_qmf_variants,
+                license,
+            });
+        }
+        let cfg_url = format!("{FILE_ROOT}/{repo_id}/resolve/{commit}/config.json");
+        let cfg_resp = self
+            .apply_auth(
+                self.client.get(&cfg_url).timeout(Duration::from_secs(30)),
+                &cfg_url,
+            )
+            .send()
+            .map_err(|err| format!("failed to fetch config.json: {err}"))?
+            .error_for_status()
+            .map_err(|err| format!("config.json fetch failed: {err}"))?;
+        let cfg_bytes = read_bounded(cfg_resp, 4 * 1024 * 1024)?;
+        let raw_arch = serde_json::from_slice::<serde_json::Value>(&cfg_bytes)
+            .ok()
+            .and_then(|v| {
+                v.get("model_type")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "unknown".into());
+        match qml_runtime::TransformerConfig::from_hf_config_bytes(&cfg_bytes) {
+            Ok(cfg) => {
+                let compatible = !shards.is_empty() && has_tokenizer;
+                let reason = if shards.is_empty() {
+                    "architecture admitted, but repository has no root .safetensors shards".into()
+                } else if !has_tokenizer {
+                    "architecture admitted, but repository lacks tokenizer.json".into()
+                } else {
+                    format!(
+                        "Admitted for Q-Forge & Q-Core ({} layers, hidden={}, vocab={}, ctx={})",
+                        cfg.num_layers, cfg.hidden_size, cfg.vocab_size, cfg.max_seq_len
+                    )
+                };
+                Ok(CheckpointCompatibilityReport {
+                    repo_id: info.id,
+                    revision: commit,
+                    compatible,
+                    architecture: raw_arch,
+                    reason,
+                    shard_count: shards.len(),
+                    total_checkpoint_bytes,
+                    estimated_qmr200_bytes: (total_checkpoint_bytes as f64 * 0.128) as u64,
+                    estimated_int3_bytes: (total_checkpoint_bytes as f64 * 0.205) as u64,
+                    has_tokenizer,
+                    has_qmf_variants,
+                    license,
+                })
+            }
+            Err(err) => Ok(CheckpointCompatibilityReport {
+                repo_id: info.id,
+                revision: commit,
+                compatible: false,
+                architecture: raw_arch,
+                reason: format!("Unsupported by Q-Core admission: {err}"),
+                shard_count: shards.len(),
+                total_checkpoint_bytes,
+                estimated_qmr200_bytes: 0,
+                estimated_int3_bytes: 0,
+                has_tokenizer,
+                has_qmf_variants,
+                license,
+            }),
+        }
+    }
+
+    /// Download an original Hugging Face Safetensors checkpoint (single or sharded) with resumable
+    /// transfers and LFS SHA-256 verification so Q-Forge can compress it directly into QMF v1.
+    pub fn download_safetensors_checkpoint<F>(
+        &self,
+        repo_id: &str,
+        revision: Option<&str>,
+        destination_root: &Path,
+        cancel: &AtomicBool,
+        mut on_progress: F,
+    ) -> Result<DownloadedCheckpoint, String>
+    where
+        F: FnMut(DownloadProgress),
+    {
+        validate_repo_id(repo_id)?;
+        let info = self.inspect_public_model(repo_id, revision)?;
+        let commit = info.sha.clone();
+        let mut selected: Vec<&HubFile> = Vec::new();
+        for f in &info.siblings {
+            if f.rfilename.contains('/') {
+                continue;
+            }
+            let lower = f.rfilename.to_ascii_lowercase();
+            let keep = lower.ends_with(".safetensors")
+                || f.rfilename == "model.safetensors.index.json"
+                || f.rfilename == "config.json"
+                || f.rfilename == "tokenizer.json"
+                || f.rfilename == "tokenizer_config.json"
+                || f.rfilename == "LICENSE"
+                || f.rfilename == "LICENSE.txt";
+            if keep {
+                validate_remote_filename(&f.rfilename)?;
+                selected.push(f);
+            }
+        }
+        let shard_count = selected
+            .iter()
+            .filter(|f| f.rfilename.to_ascii_lowercase().ends_with(".safetensors"))
+            .count();
+        if shard_count == 0 {
+            return Err("repository contains no root .safetensors shards".into());
+        }
+        if !selected.iter().any(|f| f.rfilename == "config.json")
+            || !selected.iter().any(|f| f.rfilename == "tokenizer.json")
+        {
+            return Err("checkpoint repository must contain config.json and tokenizer.json".into());
+        }
+        let total_total_bytes = selected.iter().try_fold(0_u64, |sum, f| {
+            let sz = f
+                .size
+                .or_else(|| f.lfs.as_ref().map(|l| l.size))
+                .ok_or_else(|| format!("Hub omitted file size for {}", f.rfilename))?;
+            sum.checked_add(sz)
+                .ok_or_else(|| "checkpoint size overflow".to_owned())
+        })?;
+        if total_total_bytes > MAX_CHECKPOINT_BYTES {
+            return Err(format!(
+                "checkpoint size {total_total_bytes} bytes exceeds safety cap {MAX_CHECKPOINT_BYTES}"
+            ));
+        }
+
+        fs::create_dir_all(destination_root)
+            .map_err(|err| format!("cannot create checkpoint destination: {err}"))?;
+        let root = destination_root
+            .canonicalize()
+            .map_err(|err| format!("cannot resolve checkpoint destination: {err}"))?;
+        let slug = format!(
+            "{}--safetensors--{}",
+            repo_id.replace('/', "--"),
+            &commit[..12]
+        );
+        let final_dir = root.join(&slug);
+        if final_dir.exists() {
+            return Err(format!(
+                "checkpoint destination already exists: {}",
+                final_dir.display()
+            ));
+        }
+        let staging_dir = root.join(format!(".qml-ckpt-stage-{slug}"));
+        fs::create_dir_all(&staging_dir)
+            .map_err(|err| format!("cannot create checkpoint staging dir: {err}"))?;
+
+        let mut total_bytes = 0_u64;
+        let mut downloaded_files = Vec::with_capacity(selected.len());
+        for file in &selected {
+            let expected_size = file
+                .size
+                .or_else(|| file.lfs.as_ref().map(|l| l.size))
+                .unwrap_or(0);
+            let expected_sha = file.lfs.as_ref().map(|l| l.sha256.as_str());
+            let url = format!(
+                "{FILE_ROOT}/{repo_id}/resolve/{commit}/{}?download=true",
+                file.rfilename
+            );
+            let path = staging_dir.join(&file.rfilename);
+            let sha256 = self.download_single_file_resumable(
+                &url,
+                &path,
+                &file.rfilename,
+                expected_size,
+                expected_sha,
+                &mut total_bytes,
+                total_total_bytes,
+                cancel,
+                &mut on_progress,
+            )?;
+            downloaded_files.push(DownloadedFile {
+                name: file.rfilename.clone(),
+                bytes: expected_size,
+                sha256,
+            });
+        }
+
+        validate_runtime_sidecars(
+            &staging_dir.join("config.json"),
+            &staging_dir.join("tokenizer.json"),
+        )?;
+        fs::rename(&staging_dir, &final_dir)
+            .map_err(|err| format!("cannot publish checkpoint {}: {err}", final_dir.display()))?;
+
+        let entry_path = if final_dir.join("model.safetensors.index.json").is_file() {
+            final_dir.join("model.safetensors.index.json")
+        } else if final_dir.join("model.safetensors").is_file() {
+            final_dir.join("model.safetensors")
+        } else {
+            final_dir.clone()
+        };
+
+        Ok(DownloadedCheckpoint {
+            repo_id: repo_id.to_owned(),
+            revision: commit,
+            directory: final_dir.clone(),
+            entry_path,
+            config_path: final_dir.join("config.json"),
+            tokenizer_path: final_dir.join("tokenizer.json"),
+            shard_count,
             total_bytes,
             files: downloaded_files,
         })

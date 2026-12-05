@@ -1,6 +1,7 @@
+use crate::http::{DaemonStatusSnapshot, LoadedModelSnapshot};
 use crate::service::ChatCompletionRequest;
 use reqwest::blocking::{Client, Response};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,13 +9,14 @@ use std::time::Duration;
 
 const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
 const MAX_SSE_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_CLIENT_REQUEST_BYTES: usize = 1024 * 1024;
-const MAX_HEALTH_RESPONSE_BYTES: usize = 64 * 1024;
+const MAX_CLIENT_REQUEST_BYTES: usize = 2 * 1024 * 1024;
+const MAX_HEALTH_RESPONSE_BYTES: usize = 128 * 1024;
 
 /// Local HTTP client for an explicit loopback QML Serve endpoint.
 pub struct QmlServeClient {
     client: Client,
     base_url: String,
+    management_token: Option<String>,
 }
 
 /// Streamed assistant content and the unmodified native metrics object.
@@ -26,6 +28,13 @@ pub struct QmlServeChatResult {
 
 impl QmlServeClient {
     pub fn new(address: SocketAddr) -> Result<Self, String> {
+        Self::with_token(address, None)
+    }
+
+    pub fn with_token(
+        address: SocketAddr,
+        management_token: Option<String>,
+    ) -> Result<Self, String> {
         if !address.ip().is_loopback() || address.port() == 0 {
             return Err("QML Serve client only accepts an explicit loopback address".into());
         }
@@ -33,13 +42,40 @@ impl QmlServeClient {
             .connect_timeout(Duration::from_secs(3))
             .timeout(None)
             .no_proxy()
+            .pool_max_idle_per_host(0)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|err| format!("cannot construct local QML Serve client: {err}"))?;
         Ok(Self {
             client,
             base_url: format!("http://{address}"),
+            management_token,
         })
+    }
+
+    pub fn status(&self) -> Result<DaemonStatusSnapshot, String> {
+        let response = self
+            .client
+            .get(format!("{}/status", self.base_url))
+            .timeout(Duration::from_millis(1200))
+            .send()
+            .map_err(|err| format!("QML Serve status request failed: {err}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "QML Serve status returned HTTP {}",
+                response.status()
+            ));
+        }
+        let mut bytes = Vec::new();
+        response
+            .take((MAX_HEALTH_RESPONSE_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|err| format!("could not read QML Serve status response: {err}"))?;
+        if bytes.len() > MAX_HEALTH_RESPONSE_BYTES {
+            return Err("QML Serve status response exceeds client limit".into());
+        }
+        serde_json::from_slice(&bytes)
+            .map_err(|err| format!("QML Serve returned invalid status JSON: {err}"))
     }
 
     pub fn health(&self) -> Result<String, String> {
@@ -59,7 +95,7 @@ impl QmlServeClient {
             .read_to_end(&mut bytes)
             .map_err(|err| format!("could not read QML Serve health response: {err}"))?;
         if bytes.len() > MAX_HEALTH_RESPONSE_BYTES {
-            return Err("QML Serve health response exceeds the 64 KiB client limit".into());
+            return Err("QML Serve health response exceeds the client limit".into());
         }
         let body: Value = serde_json::from_slice(&bytes)
             .map_err(|err| format!("QML Serve returned invalid health JSON: {err}"))?;
@@ -69,13 +105,17 @@ impl QmlServeClient {
             .ok_or_else(|| "QML Serve health response did not identify a model".into())
     }
 
-    /// Request a graceful stop. The endpoint is admitted only from loopback peers.
+    /// Request a graceful stop. Protected by management token when configured.
     pub fn shutdown(&self) -> Result<(), String> {
-        let response = self
+        let mut req = self
             .client
             .post(format!("{}/shutdown", self.base_url))
             .body(Vec::new())
-            .timeout(Duration::from_secs(2))
+            .timeout(Duration::from_secs(2));
+        if let Some(tok) = &self.management_token {
+            req = req.header("X-QML-Token", tok);
+        }
+        let response = req
             .send()
             .map_err(|err| format!("QML Serve shutdown request failed: {err}"))?;
         if response.status().is_success() {
@@ -86,6 +126,112 @@ impl QmlServeClient {
                 response.status()
             ))
         }
+    }
+
+    /// Cancel an active generation immediately on the loopback daemon.
+    pub fn cancel_active(&self) -> Result<bool, String> {
+        let mut req = self
+            .client
+            .post(format!("{}/cancel", self.base_url))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body("{}")
+            .timeout(Duration::from_secs(2));
+        if let Some(tok) = &self.management_token {
+            req = req.header("X-QML-Token", tok);
+        }
+        let response = req
+            .send()
+            .map_err(|err| format!("QML Serve cancel request failed: {err}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "QML Serve cancel returned HTTP {}",
+                response.status()
+            ));
+        }
+        let val: Value = read_json_bounded(response, MAX_HEALTH_RESPONSE_BYTES)?;
+        Ok(val
+            .get("cancelled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false))
+    }
+
+    /// Ask the daemon to load a registered Q-Hub model.
+    pub fn load_model(
+        &self,
+        model_id: &str,
+        backend: Option<&str>,
+        kv_cache: Option<&str>,
+    ) -> Result<LoadedModelSnapshot, String> {
+        let body = serde_json::to_vec(&json!({
+            "model": model_id,
+            "backend": backend,
+            "kv_cache": kv_cache,
+        }))
+        .map_err(|e| e.to_string())?;
+        let mut req = self
+            .client
+            .post(format!("{}/api/load", self.base_url))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body);
+        if let Some(tok) = &self.management_token {
+            req = req.header("X-QML-Token", tok);
+        }
+        let response = req
+            .send()
+            .map_err(|err| format!("QML Serve load request failed: {err}"))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let text = response.text().unwrap_or_default();
+            return Err(format!("QML Serve load returned HTTP {status}: {text}"));
+        }
+        read_json_bounded(response, MAX_HEALTH_RESPONSE_BYTES)
+    }
+
+    /// Ask the daemon to unload the currently loaded model (or a specific model ID).
+    pub fn unload_model(&self, model: Option<&str>) -> Result<bool, String> {
+        let body = match model {
+            Some(m) => serde_json::to_vec(&json!({"model": m})).map_err(|e| e.to_string())?,
+            None => b"{}".to_vec(),
+        };
+        let mut req = self
+            .client
+            .post(format!("{}/api/unload", self.base_url))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .timeout(Duration::from_secs(5));
+        if let Some(tok) = &self.management_token {
+            req = req.header("X-QML-Token", tok);
+        }
+        let response = req
+            .send()
+            .map_err(|err| format!("QML Serve unload request failed: {err}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "QML Serve unload returned HTTP {}",
+                response.status()
+            ));
+        }
+        let val: Value = read_json_bounded(response, MAX_HEALTH_RESPONSE_BYTES)?;
+        Ok(val
+            .get("unloaded")
+            .and_then(Value::as_bool)
+            .unwrap_or(false))
+    }
+
+    pub fn ollama_ps(&self) -> Result<Value, String> {
+        let response = self
+            .client
+            .get(format!("{}/api/ps", self.base_url))
+            .timeout(Duration::from_secs(2))
+            .send()
+            .map_err(|err| format!("QML Serve /api/ps failed: {err}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "QML Serve /api/ps returned HTTP {}",
+                response.status()
+            ));
+        }
+        read_json_bounded(response, MAX_HEALTH_RESPONSE_BYTES)
     }
 
     /// Stream one chat request and stop reading promptly when the caller cancels.
@@ -114,6 +260,21 @@ impl QmlServeClient {
             .map_err(|err| format!("QML Serve chat request failed: {err}"))?;
         read_sse_response(response, cancel, &mut on_text)
     }
+}
+
+fn read_json_bounded<T: serde::de::DeserializeOwned>(
+    response: Response,
+    limit: usize,
+) -> Result<T, String> {
+    let mut bytes = Vec::new();
+    response
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("could not read QML Serve JSON response: {err}"))?;
+    if bytes.len() > limit {
+        return Err("QML Serve JSON response exceeded client limit".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|err| format!("QML Serve returned invalid JSON: {err}"))
 }
 
 fn read_sse_response<F>(
@@ -303,17 +464,12 @@ mod tests {
         });
         let client = QmlServeClient::new(address).unwrap();
         let request = ChatCompletionRequest {
-            model: None,
-            messages: vec![ChatMessage {
-                role: "user".into(),
-                content: "hi".into(),
-            }],
-            prompt: None,
-            system_prompt: None,
+            messages: vec![ChatMessage::new("user", "hi")],
             max_tokens: Some(2),
             temperature: Some(0.0),
             seed: Some(0),
             stream: Some(true),
+            ..ChatCompletionRequest::default()
         };
         let mut received = String::new();
         let result = client
@@ -345,17 +501,12 @@ mod tests {
         });
         let client = QmlServeClient::new(address).unwrap();
         let request = ChatCompletionRequest {
-            model: None,
-            messages: vec![ChatMessage {
-                role: "user".into(),
-                content: "hi".into(),
-            }],
-            prompt: None,
-            system_prompt: None,
+            messages: vec![ChatMessage::new("user", "hi")],
             max_tokens: Some(2),
             temperature: Some(0.0),
             seed: Some(0),
             stream: Some(true),
+            ..ChatCompletionRequest::default()
         };
         let error = client
             .stream_chat(&request, &AtomicBool::new(false), |_| true)

@@ -1,16 +1,20 @@
-//! Native Q-Synapse workspace orchestration. Chat, conservative emitted-marker
-//! Reasoning, and sequential local Comparison are executable; Agent remains a roadmap surface.
+//! Native Q-Synapse intelligence workspace: Chat, Streaming Reasoning, Experimental Agent,
+//! and Sequential Local Comparison backed by shared Q-Hub models and QML Serve.
 
+pub mod agent;
 mod comparison;
 
+use agent::{AgentPermissions, AgentStepRecord, enabled_tool_definitions, execute_tool_call};
 use comparison::{ComparisonBundleInput, ComparisonRunReport};
 
 use eframe::egui::{self, Color32, RichText};
-use qml_runtime::QCoreBackend;
+use qml_runtime::{KvCacheMode, QCoreBackend};
 use qml_serve::{
-    ChatCompletionRequest, ChatMessage, CoreInferenceService, DownloadProgress,
-    DownloadedModelBundle, HubFile, HubModelInfo, HubModelSummary, HuggingFaceClient,
-    QmlServeClient, ServeHandle, count_chat_prompt_tokens, start_loopback_server,
+    ChatCompletionRequest, ChatMessage, CheckpointCompatibilityReport, CoreInferenceService,
+    DEFAULT_SERVE_PORT, DownloadProgress, DownloadedCheckpoint, DownloadedModelBundle, HubFile,
+    HubModelInfo, HubModelSummary, HuggingFaceClient, ModelRegistry, QmlServeClient,
+    RegisteredModel, ServeHandle, count_chat_prompt_tokens, default_app_data_dir,
+    extract_validated_tool_calls, read_daemon_discovery, read_daemon_token, start_loopback_server,
 };
 use qml_tokenizer::BpeTokenizer;
 use serde::{Deserialize, Serialize};
@@ -61,6 +65,9 @@ struct Conversation {
 enum Event {
     HubSearchFinished(Result<Vec<HubModelSummary>, String>),
     HubInventoryFinished(Result<HubModelInfo, String>),
+    HubCardFinished(Result<String, String>),
+    CheckpointCompatFinished(Result<CheckpointCompatibilityReport, String>),
+    CheckpointDownloaded(Result<DownloadedCheckpoint, String>),
     DownloadProgress(DownloadProgress),
     Downloaded(Result<DownloadedModelBundle, String>),
     Loaded(Result<Arc<Mutex<CoreInferenceService>>, String>),
@@ -68,6 +75,7 @@ enum Event {
         conversation_id: u64,
         text: String,
     },
+    AgentStep(AgentStepRecord),
     ChatFinished {
         conversation_id: u64,
         result: Result<String, String>,
@@ -76,12 +84,17 @@ enum Event {
     ComparisonFinished(Result<ComparisonRunReport, String>),
 }
 
-/// Stateful native Q-Synapse workspace with local-only persistence and model residency.
+/// Stateful native Q-Synapse workspace with shared Q-Hub registry, GPU INT8 KV, and Agent Mode.
 pub struct QSynapseState {
     mode: Mode,
+    minimal_mode: bool,
     hub_query: String,
+    hub_token_in_memory: String,
     hub_results: Vec<HubModelSummary>,
     hub_inventory: Option<HubModelInfo>,
+    hub_model_card: Option<String>,
+    checkpoint_compat: Option<CheckpointCompatibilityReport>,
+    qhub_models: Vec<RegisteredModel>,
     repo_id: String,
     revision: String,
     qmf_filename: String,
@@ -91,8 +104,11 @@ pub struct QSynapseState {
     tokenizer_path: String,
     model_id: String,
     use_gpu: bool,
+    use_int8_kv: bool,
     max_tokens: usize,
     temperature: f64,
+    top_p: f64,
+    repeat_penalty: f64,
     system_prompt: String,
     composer: String,
     pending_attachments: Vec<TextAttachment>,
@@ -121,6 +137,9 @@ pub struct QSynapseState {
     worker_active: bool,
     latest_metrics: Option<(u64, String)>,
     imported_path: Option<PathBuf>,
+    forge_handoff_path: Option<PathBuf>,
+    agent_perms: AgentPermissions,
+    agent_steps: Vec<AgentStepRecord>,
     comparison_prompt: String,
     comparison_variants: Vec<ComparisonBundleInput>,
     comparison_report: Option<ComparisonRunReport>,
@@ -133,22 +152,33 @@ impl Default for QSynapseState {
         let history_path = data_dir.join("qsynapse").join("conversations.json");
         let conversations = load_conversations(&history_path);
         let selected = conversations.len().saturating_sub(1);
+        let reg = ModelRegistry::load_default();
+        let download_root = reg.config.models_dir.display().to_string();
+        let qhub_models = reg.models;
         Self {
             mode: Mode::Chat,
+            minimal_mode: false,
             hub_query: String::new(),
+            hub_token_in_memory: String::new(),
             hub_results: Vec::new(),
             hub_inventory: None,
+            hub_model_card: None,
+            checkpoint_compat: None,
+            qhub_models,
             repo_id: DEFAULT_REPOSITORY.to_owned(),
             revision: DEFAULT_REVISION.to_owned(),
             qmf_filename: DEFAULT_QMF.to_owned(),
-            download_root: data_dir.join("models").display().to_string(),
+            download_root,
             qmf_path: String::new(),
             config_path: String::new(),
             tokenizer_path: String::new(),
             model_id: "qmr200-local".to_owned(),
-            use_gpu: false,
-            max_tokens: 128,
+            use_gpu: true,
+            use_int8_kv: true,
+            max_tokens: 256,
             temperature: 0.0,
+            top_p: 0.95,
+            repeat_penalty: 1.0,
             system_prompt: "You are a helpful assistant. Be accurate and concise.".to_owned(),
             composer: String::new(),
             pending_attachments: Vec::new(),
@@ -168,8 +198,8 @@ impl Default for QSynapseState {
             standalone_model: None,
             standalone_port: load_standalone_port(),
             last_server_poll: Instant::now(),
-            server_message: "QML Serve is stopped; no network listener is active.".to_owned(),
-            status: "Choose a local QMF bundle or download a pinned public model, then load it into Q-Core.".to_owned(),
+            server_message: format!("QML Serve stopped (default loopback port {DEFAULT_SERVE_PORT})."),
+            status: "Select a registered Q-Hub model, discover/download from Hugging Face, or pick a local QMF bundle, then load on hardware GPU.".to_owned(),
             progress: None,
             download_cancel: Arc::new(AtomicBool::new(false)),
             chat_cancel: None,
@@ -177,6 +207,9 @@ impl Default for QSynapseState {
             worker_active: false,
             latest_metrics: None,
             imported_path: None,
+            forge_handoff_path: None,
+            agent_perms: AgentPermissions::default(),
+            agent_steps: Vec::new(),
             comparison_prompt: String::new(),
             comparison_variants: Vec::new(),
             comparison_report: None,
@@ -188,6 +221,71 @@ impl Default for QSynapseState {
 impl QSynapseState {
     pub fn take_imported_path(&mut self) -> Option<PathBuf> {
         self.imported_path.take()
+    }
+
+    pub fn take_forge_handoff(&mut self) -> Option<PathBuf> {
+        self.forge_handoff_path.take()
+    }
+
+    pub fn is_generating(&self) -> bool {
+        self.worker_active && self.chat_cancel.is_some()
+    }
+
+    pub fn is_minimal_mode(&self) -> bool {
+        self.minimal_mode
+    }
+
+    pub fn active_download_fraction(&self) -> Option<f32> {
+        self.progress.as_ref().map(|p| {
+            if p.total_total_bytes == 0 {
+                0.0
+            } else {
+                (p.total_bytes as f32 / p.total_total_bytes as f32).clamp(0.0, 1.0)
+            }
+        })
+    }
+
+    pub fn loaded_model_summary(&self) -> Option<(String, String, u64)> {
+        if let Some(svc) = &self.service
+            && let Ok(s) = svc.lock()
+        {
+            return Some((
+                s.model_id().to_owned(),
+                s.backend().backend.clone(),
+                s.backend().vram_weight_bytes,
+            ));
+        }
+        if let Some(model) = &self.standalone_model {
+            return Some((model.clone(), "Standalone QML Serve".to_owned(), 0));
+        }
+        None
+    }
+
+    pub fn qhub_model_count(&self) -> usize {
+        self.qhub_models.len()
+    }
+
+    pub fn qhub_models(&self) -> &[RegisteredModel] {
+        &self.qhub_models
+    }
+
+    pub fn refresh_qhub(&mut self) {
+        let reg = ModelRegistry::load_default();
+        self.qhub_models = reg.models;
+    }
+
+    pub fn select_qhub_model(&mut self, entry: &RegisteredModel) {
+        self.qmf_path = entry.qmf_path.display().to_string();
+        self.config_path = entry.config_path.display().to_string();
+        self.tokenizer_path = entry.tokenizer_path.display().to_string();
+        self.model_id = entry.id.clone();
+        self.status = format!(
+            "Selected '{}' ({}, {:.2} GiB, {:.2} bpp). Click Load model to mount on GPU.",
+            entry.id,
+            entry.representation,
+            entry.qmf_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+            entry.bits_per_parameter
+        );
     }
 
     fn history_path() -> PathBuf {
@@ -258,6 +356,54 @@ impl QSynapseState {
                     self.receiver = None;
                     self.status = format!("Pinned repository inspection failed: {error}");
                 }
+                Event::HubCardFinished(Ok(card)) => {
+                    self.hub_model_card = Some(card);
+                    self.worker_active = false;
+                    self.receiver = None;
+                }
+                Event::HubCardFinished(Err(err)) => {
+                    self.hub_model_card = Some(format!("Model card unavailable: {err}"));
+                    self.worker_active = false;
+                    self.receiver = None;
+                }
+                Event::CheckpointCompatFinished(Ok(report)) => {
+                    self.status = format!(
+                        "Checkpoint compatibility: {} ({}) — {}",
+                        if report.compatible {
+                            "SUPPORTED"
+                        } else {
+                            "UNSUPPORTED"
+                        },
+                        report.architecture,
+                        report.reason
+                    );
+                    self.checkpoint_compat = Some(report);
+                    self.worker_active = false;
+                    self.receiver = None;
+                }
+                Event::CheckpointCompatFinished(Err(err)) => {
+                    self.checkpoint_compat = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = format!("Checkpoint inspection failed: {err}");
+                }
+                Event::CheckpointDownloaded(Ok(ckpt)) => {
+                    self.progress = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.forge_handoff_path = Some(ckpt.entry_path.clone());
+                    self.status = format!(
+                        "Downloaded {} Safetensors shard(s) ({:.2} GiB) -> opening in Q-Forge.",
+                        ckpt.shard_count,
+                        ckpt.total_bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+                    );
+                }
+                Event::CheckpointDownloaded(Err(err)) => {
+                    self.progress = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = format!("Checkpoint download failed: {err}");
+                }
                 Event::DownloadProgress(progress) => self.progress = Some(progress),
                 Event::Downloaded(Ok(bundle)) => {
                     self.qmf_path = bundle.qmf_path.display().to_string();
@@ -265,13 +411,39 @@ impl QSynapseState {
                     self.tokenizer_path = bundle.tokenizer_path.display().to_string();
                     self.model_id = format!("{}:{}", bundle.repo_id, bundle.variant);
                     self.imported_path = Some(bundle.qmf_path.clone());
+                    let qmf_sha = bundle
+                        .files
+                        .iter()
+                        .find(|f| f.name == bundle.variant)
+                        .map(|f| f.sha256.clone());
+                    let mut reg = ModelRegistry::load_default();
+                    if reg
+                        .register_local_path(
+                            &bundle.qmf_path,
+                            Some(&self.model_id),
+                            Some(&bundle.config_path),
+                            Some(&bundle.tokenizer_path),
+                            Some(bundle.repo_id.clone()),
+                            Some(bundle.revision.clone()),
+                            Some(bundle.variant.trim_end_matches(".qmf").to_owned()),
+                            qmf_sha,
+                            true,
+                        )
+                        .is_ok()
+                    {
+                        let _ = reg.save_default();
+                        self.qhub_models = reg.models;
+                    }
                     self.progress = None;
                     self.worker_active = false;
                     self.receiver = None;
                     self.status = format!(
-                        "Verified {} bytes from {} at {}; QMF is ready for explicit import/load.",
+                        "Verified {} bytes from {} at {} and registered in Q-Hub.",
                         bundle.total_bytes, bundle.repo_id, bundle.revision
                     );
+                }
+                Event::AgentStep(step) => {
+                    self.agent_steps.push(step);
                 }
                 Event::Downloaded(Err(error)) => {
                     self.progress = None;
@@ -386,10 +558,13 @@ impl QSynapseState {
             return;
         }
         self.last_server_poll = Instant::now();
-        let address = self
-            .standalone_addr
-            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], self.standalone_port)));
-        match QmlServeClient::new(address).and_then(|client| client.health()) {
+        let address = self.standalone_addr.unwrap_or_else(|| {
+            read_daemon_discovery(&default_app_data_dir())
+                .and_then(|d| d.addr.parse::<SocketAddr>().ok())
+                .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], self.standalone_port)))
+        });
+        let tok = read_daemon_token(&default_app_data_dir());
+        match QmlServeClient::with_token(address, tok).and_then(|client| client.health()) {
             Ok(model) => {
                 self.standalone_addr = Some(address);
                 self.standalone_model = Some(model.clone());
@@ -433,8 +608,10 @@ impl QSynapseState {
         self.hub_inventory = None;
         self.status = format!("Searching public Hugging Face models for ‘{query}’…");
         let ctx = ctx.clone();
+        let token = (!self.hub_token_in_memory.trim().is_empty())
+            .then(|| self.hub_token_in_memory.trim().to_owned());
         thread::spawn(move || {
-            let result = HuggingFaceClient::new()
+            let result = HuggingFaceClient::with_token(token)
                 .and_then(|client| client.search_public_models(&query, HUB_SEARCH_LIMIT));
             let _ = sender.send(Event::HubSearchFinished(result));
             ctx.request_repaint();
@@ -449,8 +626,8 @@ impl QSynapseState {
             self.status = "That search result is no longer available.".into();
             return;
         };
-        if summary.gated {
-            self.status = "This Hub repository is gated; Q-Synapse currently inspects public ungated models only.".into();
+        if summary.gated && self.hub_token_in_memory.trim().is_empty() {
+            self.status = "This Hub repository is gated; enter an optional in-memory Hugging Face token to inspect it, or choose a public ungated repository.".into();
             return;
         }
         let Some(revision) = summary.sha else {
@@ -460,6 +637,8 @@ impl QSynapseState {
         self.repo_id = summary.id.clone();
         self.revision = revision.clone();
         self.qmf_filename.clear();
+        self.hub_model_card = None;
+        self.checkpoint_compat = None;
         let repo = summary.id;
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
@@ -467,8 +646,10 @@ impl QSynapseState {
         self.hub_inventory = None;
         self.status = format!("Inspecting {repo} at pinned commit {revision}…");
         let ctx = ctx.clone();
+        let token = (!self.hub_token_in_memory.trim().is_empty())
+            .then(|| self.hub_token_in_memory.trim().to_owned());
         thread::spawn(move || {
-            let result = HuggingFaceClient::new()
+            let result = HuggingFaceClient::with_token(token)
                 .and_then(|client| client.inspect_public_model(&repo, Some(&revision)));
             let _ = sender.send(Event::HubInventoryFinished(result));
             ctx.request_repaint();
@@ -501,8 +682,10 @@ impl QSynapseState {
         self.status =
             "Inspecting pinned Hugging Face repository and preparing a verified bundle…".into();
         let ctx = ctx.clone();
+        let token = (!self.hub_token_in_memory.trim().is_empty())
+            .then(|| self.hub_token_in_memory.trim().to_owned());
         thread::spawn(move || {
-            let result = HuggingFaceClient::new().and_then(|client| {
+            let result = HuggingFaceClient::with_token(token).and_then(|client| {
                 client.download_qmf_bundle(
                     &repo,
                     Some(&revision),
@@ -551,21 +734,112 @@ impl QSynapseState {
             return;
         }
         let backend = if self.use_gpu {
-            QCoreBackend::GpuFull
+            QCoreBackend::Auto
         } else {
             QCoreBackend::Cpu
+        };
+        let kv_mode = if self.use_int8_kv {
+            KvCacheMode::Int8
+        } else {
+            KvCacheMode::Fp64
         };
         let model_id = self.model_id.clone();
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
         self.worker_active = true;
-        self.status =
-            format!("Loading QMF into Q-Core ({backend:?}); this may use substantial RAM/VRAM…");
+        self.status = format!(
+            "Loading QMF into Q-Core ({backend:?}, KV={kv_mode:?}); uploading compressed weights to GPU…"
+        );
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let loaded = CoreInferenceService::load(model_id, &qmf, &config, &tokenizer, backend)
-                .map(|service| Arc::new(Mutex::new(service)));
+            let loaded = CoreInferenceService::load_with_kv_mode(
+                model_id, &qmf, &config, &tokenizer, backend, kv_mode,
+            )
+            .map(|service| Arc::new(Mutex::new(service)));
             let _ = sender.send(Event::Loaded(loaded));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_checkpoint_compat_check(&mut self, ctx: &egui::Context) {
+        if self.worker_active {
+            return;
+        }
+        let repo = self.repo_id.trim().to_owned();
+        if repo.is_empty() {
+            self.status = "Enter a Hugging Face repository ID first.".into();
+            return;
+        }
+        let rev = (!self.revision.trim().is_empty()).then(|| self.revision.trim().to_owned());
+        let token = (!self.hub_token_in_memory.trim().is_empty())
+            .then(|| self.hub_token_in_memory.trim().to_owned());
+        let (sender, receiver) = mpsc::channel();
+        self.receiver = Some(receiver);
+        self.worker_active = true;
+        self.checkpoint_compat = None;
+        self.status = format!("Inspecting {repo} config.json for Q-Forge compatibility…");
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let res = HuggingFaceClient::with_token(token)
+                .and_then(|c| c.inspect_safetensors_checkpoint(&repo, rev.as_deref()));
+            let _ = sender.send(Event::CheckpointCompatFinished(res));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_checkpoint_download(&mut self, ctx: &egui::Context) {
+        if self.worker_active {
+            return;
+        }
+        let repo = self.repo_id.trim().to_owned();
+        let rev = (!self.revision.trim().is_empty()).then(|| self.revision.trim().to_owned());
+        let root = PathBuf::from(self.download_root.trim());
+        let token = (!self.hub_token_in_memory.trim().is_empty())
+            .then(|| self.hub_token_in_memory.trim().to_owned());
+        let (sender, receiver) = mpsc::channel();
+        self.receiver = Some(receiver);
+        self.worker_active = true;
+        self.progress = None;
+        self.download_cancel.store(false, Ordering::SeqCst);
+        let cancel = Arc::clone(&self.download_cancel);
+        self.status = format!("Downloading verified Safetensors checkpoint {repo} for Q-Forge…");
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let res = HuggingFaceClient::with_token(token).and_then(|c| {
+                c.download_safetensors_checkpoint(&repo, rev.as_deref(), &root, &cancel, |p| {
+                    if p.file_bytes == p.file_total_bytes
+                        || p.file_bytes % (16 * 1024 * 1024) < 1024 * 1024
+                    {
+                        let _ = sender.send(Event::DownloadProgress(p));
+                        ctx.request_repaint();
+                    }
+                })
+            });
+            let _ = sender.send(Event::CheckpointDownloaded(res));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_fetch_model_card(&mut self, ctx: &egui::Context) {
+        if self.worker_active {
+            return;
+        }
+        let repo = self.repo_id.trim().to_owned();
+        let rev = if self.revision.trim().is_empty() {
+            "main".to_owned()
+        } else {
+            self.revision.trim().to_owned()
+        };
+        let token = (!self.hub_token_in_memory.trim().is_empty())
+            .then(|| self.hub_token_in_memory.trim().to_owned());
+        let (sender, receiver) = mpsc::channel();
+        self.receiver = Some(receiver);
+        self.worker_active = true;
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let res =
+                HuggingFaceClient::with_token(token).and_then(|c| c.fetch_model_card(&repo, &rev));
+            let _ = sender.send(Event::HubCardFinished(res));
             ctx.request_repaint();
         });
     }
@@ -697,7 +971,8 @@ impl QSynapseState {
         let address = self
             .standalone_addr
             .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], self.standalone_port)));
-        match QmlServeClient::new(address).and_then(|client| client.shutdown()) {
+        let tok = read_daemon_token(&default_app_data_dir());
+        match QmlServeClient::with_token(address, tok).and_then(|client| client.shutdown()) {
             Ok(()) => {
                 self.server_message =
                     format!("Graceful shutdown requested from loopback {address}.");
@@ -751,17 +1026,15 @@ impl QSynapseState {
             return;
         }
         let request = ChatCompletionRequest {
-            model: None,
-            messages: vec![ChatMessage {
-                role: "user".into(),
-                content: prompt,
-            }],
-            prompt: None,
+            messages: vec![ChatMessage::new("user", prompt)],
             system_prompt: Some(self.system_prompt.clone()),
             max_tokens: Some(self.max_tokens.clamp(1, 4096)),
             temperature: Some(self.temperature.clamp(0.0, 2.0)),
+            top_p: Some(self.top_p.clamp(0.05, 1.0)),
+            repeat_penalty: Some(self.repeat_penalty.clamp(0.8, 2.0)),
             seed: Some(0),
             stream: Some(true),
+            ..ChatCompletionRequest::default()
         };
         let inputs = self.comparison_variants.clone();
         let backend = if self.use_gpu {
@@ -831,10 +1104,9 @@ impl QSynapseState {
         {
             conversation.messages.pop();
         } else if let Some(content) = user_content {
-            conversation.messages.push(ChatMessage {
-                role: "user".into(),
-                content,
-            });
+            conversation
+                .messages
+                .push(ChatMessage::new("user", content));
             if conversation.title == "New conversation" {
                 conversation.title = if prompt.is_empty() {
                     self.pending_attachments
@@ -853,10 +1125,9 @@ impl QSynapseState {
         {
             return;
         }
-        conversation.messages.push(ChatMessage {
-            role: "assistant".into(),
-            content: String::new(),
-        });
+        conversation
+            .messages
+            .push(ChatMessage::new("assistant", ""));
         conversation.updated_unix = now_unix();
         let conversation_id = conversation.id;
         self.latest_metrics = None;
@@ -867,44 +1138,82 @@ impl QSynapseState {
         self.composer.clear();
         self.pending_attachments.clear();
         self.context_preview_dirty = true;
+        let is_agent = self.mode == Mode::Agent;
+        let tools = if is_agent {
+            let defs = enabled_tool_definitions(&self.agent_perms);
+            (!defs.is_empty()).then_some(defs)
+        } else {
+            None
+        };
+        if is_agent {
+            self.agent_steps.clear();
+        }
+        let agent_perms = self.agent_perms.clone();
         let request = ChatCompletionRequest {
-            model: None,
             messages,
-            prompt: None,
             system_prompt: Some(self.system_prompt.clone()),
             max_tokens: Some(self.max_tokens.clamp(1, 4096)),
             temperature: Some(self.temperature.clamp(0.0, 2.0)),
+            top_p: Some(self.top_p.clamp(0.05, 1.0)),
+            repeat_penalty: Some(self.repeat_penalty.clamp(0.8, 2.0)),
             seed: Some(0),
             stream: Some(true),
+            tools,
+            session_id: Some(format!("qsynapse-{conversation_id}")),
+            ..ChatCompletionRequest::default()
         };
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
         self.worker_active = true;
         let cancel = Arc::new(AtomicBool::new(false));
         self.chat_cancel = Some(Arc::clone(&cancel));
-        self.status = "Q-Core is generating; output streams into this conversation.".into();
+        self.status = if is_agent {
+            "Agent Mode running bounded tool-enabled reasoning loop…".into()
+        } else {
+            "Q-Core is generating; output streams into this conversation.".into()
+        };
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let mut publish = |text: &str| {
-                let _ = sender.send(Event::ChatText {
+            let result = if is_agent {
+                run_agent_loop(
+                    target,
+                    request,
+                    &agent_perms,
                     conversation_id,
-                    text: text.to_owned(),
-                });
-                ctx.request_repaint();
-                !cancel.load(Ordering::SeqCst)
-            };
-            let result = match target {
-                ChatTarget::InProcess(service) => service
-                    .lock()
-                    .map_err(|_| "Q-Core service lock is poisoned".to_owned())
-                    .and_then(|service| {
-                        service
-                            .generate_chat(&request, &mut publish)
-                            .map(|response| format_chat_metrics(&response.qml_metrics))
-                    }),
-                ChatTarget::Loopback(address) => QmlServeClient::new(address)
-                    .and_then(|client| client.stream_chat(&request, &cancel, &mut publish))
-                    .map(|response| format_remote_metrics(&response.metrics)),
+                    &cancel,
+                    &sender,
+                    &ctx,
+                )
+            } else {
+                let mut publish = |text: &str| {
+                    let _ = sender.send(Event::ChatText {
+                        conversation_id,
+                        text: text.to_owned(),
+                    });
+                    ctx.request_repaint();
+                    !cancel.load(Ordering::SeqCst)
+                };
+                match target {
+                    ChatTarget::InProcess(service) => service
+                        .lock()
+                        .map_err(|_| "Q-Core service lock is poisoned".to_owned())
+                        .and_then(|service| {
+                            service
+                                .generate_chat_cancellable(
+                                    &request,
+                                    qml_serve::service::next_completion_id(),
+                                    &cancel,
+                                    &mut publish,
+                                )
+                                .map(|response| format_chat_metrics(&response.qml_metrics))
+                        }),
+                    ChatTarget::Loopback(address) => {
+                        let tok = read_daemon_token(&default_app_data_dir());
+                        QmlServeClient::with_token(address, tok)
+                            .and_then(|client| client.stream_chat(&request, &cancel, &mut publish))
+                            .map(|response| format_remote_metrics(&response.metrics))
+                    }
+                }
             };
             let _ = sender.send(Event::ChatFinished {
                 conversation_id,
@@ -1018,21 +1327,17 @@ impl QSynapseState {
         };
         let messages = prepare_context_messages(
             &conversation.messages,
-            ChatMessage {
-                role: "user".into(),
-                content: user_content,
-            },
+            ChatMessage::new("user", user_content),
             self.context_turns,
         );
         let request = ChatCompletionRequest {
-            model: None,
             messages,
-            prompt: None,
             system_prompt: Some(self.system_prompt.clone()),
             max_tokens: Some(self.max_tokens.clamp(1, 4096)),
             temperature: Some(self.temperature.clamp(0.0, 2.0)),
             seed: Some(0),
             stream: Some(true),
+            ..ChatCompletionRequest::default()
         };
         let estimate = if let Some(service) = &self.service {
             service
@@ -1065,21 +1370,35 @@ impl QSynapseState {
         let mut search_clicked = false;
         let mut inspect_index = None;
         let mut selected_qmf = None;
-        egui::CollapsingHeader::new("Discover public Hugging Face models")
+        let mut check_compat = false;
+        let mut download_ckpt = false;
+        let mut fetch_card = false;
+        egui::CollapsingHeader::new("Discover Hugging Face models (QMF & Q-Forge Safetensors)")
             .default_open(!self.hub_results.is_empty() || self.hub_inventory.is_some())
             .show(ui, |ui| {
-                ui.label("Public search sends only this query. Inspecting fetches bounded metadata at a full commit SHA; weights are not downloaded until you select a QMF and explicitly start import.");
+                ui.label("Search sends only your query. Inspecting fetches bounded metadata at a pinned commit SHA; weights download only when explicitly started.");
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.hub_query)
-                            .hint_text("model or repository name")
-                            .desired_width(240.0),
+                            .hint_text("model or repository name (e.g. Qwen2.5-Coder)")
+                            .desired_width(250.0),
                     );
                     if ui
-                        .add_enabled(!busy, egui::Button::new("Search public models"))
+                        .add_enabled(!busy, egui::Button::new("Search Hub"))
                         .clicked()
                     {
                         search_clicked = true;
+                    }
+                    ui.separator();
+                    ui.label("HF Token (memory-only):");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.hub_token_in_memory)
+                            .password(true)
+                            .hint_text("optional, never saved to disk")
+                            .desired_width(140.0),
+                    );
+                    if !self.hub_token_in_memory.is_empty() && ui.small_button("Clear").clicked() {
+                        self.hub_token_in_memory.clear();
                     }
                 });
                 if busy {
@@ -1115,7 +1434,9 @@ impl QSynapseState {
                                     if model.gated {
                                         ui.label(RichText::new("GATED").color(Color32::YELLOW));
                                     }
-                                    let enabled = !busy && !model.gated && model.sha.is_some();
+                                    let enabled = !busy
+                                        && (!model.gated || !self.hub_token_in_memory.trim().is_empty())
+                                        && model.sha.is_some();
                                     if ui
                                         .add_enabled(enabled, egui::Button::new("Inspect files"))
                                         .clicked()
@@ -1129,7 +1450,21 @@ impl QSynapseState {
 
                 if let Some(info) = &self.hub_inventory {
                     ui.separator();
-                    ui.strong(format!("Pinned file inventory · {}", info.id));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(format!("Pinned file inventory · {}", info.id));
+                        if ui
+                            .add_enabled(!busy, egui::Button::new("Check Q-Forge Compatibility"))
+                            .clicked()
+                        {
+                            check_compat = true;
+                        }
+                        if ui
+                            .add_enabled(!busy, egui::Button::new("Model Card"))
+                            .clicked()
+                        {
+                            fetch_card = true;
+                        }
+                    });
                     ui.monospace(format!("Commit SHA: {}", info.sha));
                     if let Some(license) = info
                         .card_data
@@ -1139,15 +1474,63 @@ impl QSynapseState {
                     {
                         ui.label(format!("Hub card license metadata: {license}"));
                     }
+                    if let Some(compat) = &self.checkpoint_compat {
+                        ui.group(|ui| {
+                            let badge_color = if compat.compatible {
+                                Color32::from_rgb(98, 224, 178)
+                            } else {
+                                Color32::from_rgb(245, 165, 92)
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(if compat.compatible {
+                                        "Q-FORGE SUPPORTED"
+                                    } else {
+                                        "UNSUPPORTED ARCHITECTURE"
+                                    })
+                                    .strong()
+                                    .color(badge_color),
+                                );
+                                ui.label(format!(
+                                    "{} · {} shard(s) · {:.2} GiB (est. QMR-200 {:.2} GiB / INT3 {:.2} GiB) · {}",
+                                    compat.architecture,
+                                    compat.shard_count,
+                                    compat.total_checkpoint_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+                                    compat.estimated_qmr200_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+                                    compat.estimated_int3_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+                                    compat.reason
+                                ));
+                            });
+                            if compat.compatible
+                                && ui
+                                    .add_enabled(
+                                        !busy,
+                                        egui::Button::new("Download Safetensors Checkpoint -> Open in Q-Forge"),
+                                    )
+                                    .clicked()
+                            {
+                                download_ckpt = true;
+                            }
+                        });
+                    }
+                    if let Some(card) = &self.hub_model_card {
+                        egui::CollapsingHeader::new("Hugging Face Model Card (README.md)")
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                                    show_markdown(ui, card);
+                                });
+                            });
+                    }
                     ui.label(format!(
-                        "{} file(s) at this revision. Only safe root-level .qmf files can be selected by the current importer.",
+                        "{} file(s) at this revision. Verified root-level .qmf files can be imported directly; Safetensors checkpoints can be checked & downloaded for Q-Forge.",
                         info.siblings.len()
                     ));
                     if info.siblings.is_empty() {
                         ui.label("The Hub returned no repository files at this commit.");
                     } else {
                         egui::ScrollArea::vertical()
-                            .max_height(220.0)
+                            .max_height(200.0)
                             .show_rows(ui, 24.0, info.siblings.len(), |ui, rows| {
                                 for index in rows {
                                     let file = &info.siblings[index];
@@ -1193,14 +1576,121 @@ impl QSynapseState {
         if let Some(filename) = selected_qmf {
             self.qmf_filename = filename;
         }
+        if check_compat {
+            self.start_checkpoint_compat_check(ctx);
+        }
+        if fetch_card {
+            self.start_fetch_model_card(ctx);
+        }
+        if download_ckpt {
+            self.start_checkpoint_download(ctx);
+        }
     }
 
     fn draw_model_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading(RichText::new("MODEL • Q-CORE").color(Color32::from_rgb(191, 157, 255)));
-        ui.label("Download uses pinned public Hub metadata, LFS hashes and staged no-overwrite publication.");
+        ui.heading(RichText::new("MODEL • Q-CORE & Q-HUB").color(Color32::from_rgb(191, 157, 255)));
+
+        // Shared Q-Hub Local Model Registry
+        let mut selected_entry: Option<RegisteredModel> = None;
+        let mut forget_id: Option<String> = None;
+        let mut import_local = false;
+        let mut refresh_clicked = false;
+        egui::CollapsingHeader::new(format!(
+            "Shared Q-Hub Local Registry ({} model{})",
+            self.qhub_models.len(),
+            if self.qhub_models.len() == 1 { "" } else { "s" }
+        ))
+        .default_open(!self.qhub_models.is_empty() && self.service.is_none())
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.small_button("Refresh Q-Hub").clicked() {
+                    refresh_clicked = true;
+                }
+                if ui
+                    .add_enabled(!self.worker_active, egui::Button::new("Register local QMF…").small())
+                    .clicked()
+                {
+                    import_local = true;
+                }
+                ui.weak("Shared with `qml list`, `qml run`, and `qml serve` CLI commands.");
+            });
+            if self.qhub_models.is_empty() {
+                ui.weak("No registered models yet. Download from Hugging Face, forge in Q-Forge, or click Register local QMF.");
+            } else {
+                egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+                    for entry in &self.qhub_models {
+                        ui.horizontal_wrapped(|ui| {
+                            let is_sel = self.model_id == entry.id;
+                            ui.label(
+                                RichText::new(&entry.id)
+                                    .strong()
+                                    .color(if is_sel {
+                                        Color32::from_rgb(112, 232, 198)
+                                    } else {
+                                        Color32::from_rgb(218, 224, 240)
+                                    }),
+                            );
+                            ui.monospace(format!(
+                                "{} · {:.2} GiB · {:.2} bpp",
+                                entry.representation,
+                                entry.qmf_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+                                entry.bits_per_parameter
+                            ));
+                            if ui
+                                .add_enabled(!self.worker_active, egui::Button::new("Select").small())
+                                .clicked()
+                            {
+                                selected_entry = Some(entry.clone());
+                            }
+                            if ui
+                                .add_enabled(!self.worker_active, egui::Button::new("Forget").small())
+                                .on_hover_text("Remove from Q-Hub registry (never deletes external user files)")
+                                .clicked()
+                            {
+                                forget_id = Some(entry.id.clone());
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        if refresh_clicked {
+            self.refresh_qhub();
+        }
+        if let Some(entry) = selected_entry {
+            self.select_qhub_model(&entry);
+        }
+        if let Some(id) = forget_id {
+            let mut reg = ModelRegistry::load_default();
+            match reg.remove(&id, false) {
+                Ok(_) => {
+                    let _ = reg.save_default();
+                    self.qhub_models = reg.models;
+                    self.status =
+                        format!("Removed '{id}' from Q-Hub registry (files kept on disk).");
+                }
+                Err(err) => self.status = format!("Could not remove '{id}': {err}"),
+            }
+        }
+        if import_local
+            && let Some(qmf) = rfd::FileDialog::new()
+                .add_filter("QMF model", &["qmf"])
+                .pick_file()
+        {
+            let mut reg = ModelRegistry::load_default();
+            match reg.register_local_path(&qmf, None, None, None, None, None, None, None, false) {
+                Ok(entry) => {
+                    let _ = reg.save_default();
+                    self.qhub_models = reg.models;
+                    self.select_qhub_model(&entry);
+                }
+                Err(err) => self.status = format!("Could not register local QMF: {err}"),
+            }
+        }
+
         self.draw_hub_discovery(ui, ctx);
-        egui::CollapsingHeader::new("Public Hugging Face import")
-            .default_open(self.service.is_none())
+        egui::CollapsingHeader::new("Direct Hugging Face QMF download")
+            .default_open(false)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Repo");
@@ -1259,7 +1749,7 @@ impl QSynapseState {
                 }
             });
         egui::CollapsingHeader::new("Use an existing local QMF bundle")
-            .default_open(self.qmf_path.is_empty())
+            .default_open(self.qmf_path.is_empty() && self.qhub_models.is_empty())
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("QMF path");
@@ -1295,10 +1785,13 @@ impl QSynapseState {
                     }
                 });
             });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Model ID");
-            ui.text_edit_singleline(&mut self.model_id);
-            ui.checkbox(&mut self.use_gpu, "Q-Core GpuFull");
+            ui.add(egui::TextEdit::singleline(&mut self.model_id).desired_width(180.0));
+            ui.checkbox(&mut self.use_gpu, "Hardware GPU (Auto)")
+                .on_hover_text("Prefers Vulkan/DX12/Metal full-resident GPU; surfaces explicit fallback reason if unavailable");
+            ui.checkbox(&mut self.use_int8_kv, "INT8 KV Cache")
+                .on_hover_text("4x smaller KV cache for long contexts and 14B models on 8 GB GPUs");
             if ui
                 .add_enabled(
                     model_load_block_reason(
@@ -1319,27 +1812,45 @@ impl QSynapseState {
         });
         let mut unload_requested = false;
         if let Some(service) = &self.service {
-            let model = service
+            let (model_line, fallback_note) = service
                 .lock()
                 .map(|s| {
-                    format!(
-                        "Loaded: {} · context {} · {}",
-                        s.model_id(),
-                        s.context_limit(),
-                        s.backend().backend
+                    let b = s.backend();
+                    (
+                        format!(
+                            "Loaded: {} · context {} · {} · VRAM {:.1} MiB · KV {:?}",
+                            s.model_id(),
+                            s.context_limit(),
+                            b.backend,
+                            b.vram_weight_bytes as f64 / (1024.0 * 1024.0),
+                            s.kv_cache_mode()
+                        ),
+                        b.fallback_reason.clone(),
                     )
                 })
-                .unwrap_or_else(|_| "Loaded service lock poisoned".into());
-            ui.label(RichText::new(model).color(Color32::from_rgb(98, 220, 185)));
+                .unwrap_or_else(|_| ("Loaded service lock poisoned".into(), None));
+            ui.label(RichText::new(model_line).color(Color32::from_rgb(98, 220, 185)));
+            if let Some(reason) = fallback_note {
+                ui.label(
+                    RichText::new(format!("Backend fallback active: {reason}"))
+                        .color(Color32::from_rgb(245, 182, 92)),
+                );
+            }
             ui.horizontal(|ui| {
-                if self.serve_handle.is_none() && ui.button("Start loopback QML Serve").clicked() {
+                if self.serve_handle.is_none()
+                    && ui
+                        .button(format!("Start loopback QML Serve (:{DEFAULT_SERVE_PORT})"))
+                        .clicked()
+                {
                     match start_loopback_server(
                         Arc::clone(service),
-                        SocketAddr::from(([127, 0, 0, 1], 4317)),
+                        SocketAddr::from(([127, 0, 0, 1], DEFAULT_SERVE_PORT)),
                     ) {
                         Ok(handle) => {
-                            self.server_message =
-                                format!("Serving only on {}", handle.local_addr());
+                            self.server_message = format!(
+                                "Serving OpenAI & Ollama APIs on loopback {}",
+                                handle.local_addr()
+                            );
                             self.serve_handle = Some(handle);
                         }
                         Err(error) => {
@@ -1370,7 +1881,7 @@ impl QSynapseState {
         egui::CollapsingHeader::new("Standalone QML Serve lifecycle")
             .default_open(self.standalone_child.is_some() || self.standalone_model.is_some())
             .show(ui, |ui| {
-                ui.label("Detached child binds only to 127.0.0.1. Stop shuts down only a child created here; disconnecting an existing endpoint leaves its process running.");
+                ui.label("Detached daemon binds strictly to 127.0.0.1 and serves OpenAI (/v1/*) + Ollama (/api/*) endpoints.");
                 ui.horizontal(|ui| {
                     ui.label("Loopback port");
                     ui.add(egui::DragValue::new(&mut self.standalone_port).range(1024..=u16::MAX));
@@ -1636,24 +2147,61 @@ impl QSynapseState {
 
     pub fn show(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.poll();
-        ui.heading(
-            RichText::new("Q-SYNAPSE")
-                .size(26.0)
-                .strong()
-                .color(Color32::from_rgb(223, 210, 255)),
-        );
-        ui.label(
-            RichText::new(
-                "Native interactive workspace • PRISM observatory identity • local-first Q-Core",
-            )
-            .color(Color32::from_rgb(145, 157, 188)),
-        );
+        ui.horizontal_wrapped(|ui| {
+            ui.heading(
+                RichText::new("Q-SYNAPSE")
+                    .size(26.0)
+                    .strong()
+                    .color(Color32::from_rgb(223, 210, 255)),
+            );
+            ui.add_space(12.0);
+            if let Some((model, backend, vram)) = self.loaded_model_summary() {
+                let badge = if vram > 0 {
+                    format!(
+                        "● {model} · {backend} · {:.1} MiB VRAM",
+                        vram as f64 / (1024.0 * 1024.0)
+                    )
+                } else {
+                    format!("● {model} · {backend}")
+                };
+                ui.label(
+                    RichText::new(badge)
+                        .strong()
+                        .color(Color32::from_rgb(98, 224, 184)),
+                );
+            } else {
+                ui.label(
+                    RichText::new("○ No model mounted").color(Color32::from_rgb(154, 166, 198)),
+                );
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let focus_label = if self.minimal_mode {
+                    "Minimal Focus: ON"
+                } else {
+                    "Immersive Mode"
+                };
+                if ui
+                    .selectable_label(self.minimal_mode, focus_label)
+                    .clicked()
+                {
+                    self.minimal_mode = !self.minimal_mode;
+                }
+            });
+        });
+        if !self.minimal_mode {
+            ui.label(
+                RichText::new(
+                    "Native independent local intelligence workspace • Q-Hub registry • GPU-accelerated Q-Core & QML Serve",
+                )
+                .color(Color32::from_rgb(145, 157, 188)),
+            );
+        }
         ui.separator();
         ui.horizontal(|ui| {
             for (mode, label) in [
                 (Mode::Chat, "Chat"),
                 (Mode::Reasoning, "Reasoning"),
-                (Mode::Agent, "Agent"),
+                (Mode::Agent, "Agent (Experimental)"),
                 (Mode::Comparison, "Comparison"),
             ] {
                 if ui.selectable_label(self.mode == mode, label).clicked() {
@@ -1662,21 +2210,94 @@ impl QSynapseState {
             }
         });
         ui.add_space(6.0);
-        self.draw_model_panel(ui, ctx);
+        if self.minimal_mode {
+            egui::CollapsingHeader::new("Model, Q-Hub & QML Serve Controls")
+                .default_open(self.service.is_none() && self.standalone_model.is_none())
+                .show(ui, |ui| {
+                    self.draw_model_panel(ui, ctx);
+                });
+        } else {
+            self.draw_model_panel(ui, ctx);
+        }
         ui.separator();
         if self.mode == Mode::Comparison {
             self.draw_comparison(ui, ctx);
             return;
         }
         if self.mode == Mode::Agent {
-            ui.group(|ui| {
-                ui.heading("Agent mode");
-                ui.label("No model-validated structured tool calling or sandboxed execution is enabled yet. No commands or files are executed from generated text.");
-            });
-            ui.label(RichText::new(&self.status).color(Color32::from_rgb(105, 218, 187)));
-            return;
+            self.draw_agent_controls(ui);
+            ui.separator();
         }
         self.draw_chat(ui, ctx);
+    }
+
+    fn draw_agent_controls(&mut self, ui: &mut egui::Ui) {
+        ui.group(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("EXPERIMENTAL AGENT MODE • BOUNDED LOCAL TOOLS")
+                        .strong()
+                        .color(Color32::from_rgb(185, 160, 255)),
+                );
+                ui.label(
+                    RichText::new("Shell / OS command execution is disabled by design.")
+                        .small()
+                        .color(Color32::from_rgb(245, 186, 102)),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut self.agent_perms.allow_calculator, "Calculator");
+                ui.checkbox(&mut self.agent_perms.allow_qhub_inventory, "Q-Hub Inventory");
+                ui.checkbox(&mut self.agent_perms.allow_workspace_list, "Workspace List");
+                ui.checkbox(&mut self.agent_perms.allow_workspace_read, "Workspace Read");
+                ui.checkbox(&mut self.agent_perms.allow_workspace_search, "Workspace Search");
+                ui.add(
+                    egui::DragValue::new(&mut self.agent_perms.max_steps)
+                        .range(1..=6)
+                        .prefix("Max tool rounds: "),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button("Authorize read-only workspace folder…").clicked()
+                    && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                {
+                    self.agent_perms.authorized_workspace = Some(dir);
+                }
+                if let Some(dir) = &self.agent_perms.authorized_workspace {
+                    ui.monospace(format!("Authorized: {}", dir.display()));
+                    if ui.small_button("Revoke").clicked() {
+                        self.agent_perms.authorized_workspace = None;
+                    }
+                } else {
+                    ui.weak("No workspace folder authorized (calculator & Q-Hub inventory remain available).");
+                }
+            });
+            if !self.agent_steps.is_empty() {
+                ui.separator();
+                ui.strong(format!("Tool Activity ({} step{})", self.agent_steps.len(), if self.agent_steps.len() == 1 { "" } else { "s" }));
+                egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                    for step in &self.agent_steps {
+                        ui.group(|ui| {
+                            let badge = if !step.permitted {
+                                RichText::new("DENIED").strong().color(Color32::from_rgb(244, 118, 124))
+                            } else if step.succeeded {
+                                RichText::new("OK").strong().color(Color32::from_rgb(98, 224, 184))
+                            } else {
+                                RichText::new("ERR").strong().color(Color32::from_rgb(245, 182, 92))
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.monospace(format!("#{}", step.step_index + 1));
+                                ui.strong(&step.tool_name);
+                                ui.label(badge);
+                                ui.monospace(&step.arguments_json);
+                            });
+                            let preview: String = step.output.chars().take(480).collect();
+                            ui.label(RichText::new(preview).monospace().size(12.0).color(Color32::from_rgb(186, 198, 224)));
+                        });
+                    }
+                });
+            }
+        });
     }
 
     fn draw_chat(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1686,7 +2307,7 @@ impl QSynapseState {
             side.set_min_width(235.0);
             side.horizontal(|ui| {
                 ui.heading("Conversations");
-                if ui.button("＋").on_hover_text("New conversation").clicked() { self.new_conversation(); }
+                if ui.button("+ New").on_hover_text("New conversation").clicked() { self.new_conversation(); }
             });
             side.text_edit_singleline(&mut self.search).on_hover_text("Search conversation titles and messages");
             let query = self.search.to_lowercase();
@@ -1747,9 +2368,11 @@ impl QSynapseState {
                     .add(egui::TextEdit::multiline(&mut self.system_prompt).desired_rows(3))
                     .changed();
                 context_settings_changed |= ui
-                    .add(egui::Slider::new(&mut self.max_tokens, 1..=1024).text("Maximum new tokens"))
+                    .add(egui::Slider::new(&mut self.max_tokens, 1..=2048).text("Maximum new tokens"))
                     .changed();
                 ui.add(egui::Slider::new(&mut self.temperature, 0.0..=2.0).text("Temperature"));
+                ui.add(egui::Slider::new(&mut self.top_p, 0.05..=1.0).text("Top-P"));
+                ui.add(egui::Slider::new(&mut self.repeat_penalty, 1.0..=1.8).text("Repeat penalty"));
                 context_settings_changed |= ui
                     .add(
                         egui::Slider::new(&mut self.context_turns, 0..=MAX_CONTEXT_HISTORY_TURNS)
@@ -1792,17 +2415,25 @@ impl QSynapseState {
                             } else if reasoning_mode {
                                 let parsed = parse_emitted_reasoning(&message.content);
                                 if parsed.detected {
-                                    egui::CollapsingHeader::new("Emitted reasoning · literal think markers")
+                                    egui::CollapsingHeader::new("Emitted reasoning · literal <think> markers")
                                         .default_open(true)
                                         .show(ui, |ui| show_markdown(ui, &parsed.reasoning));
                                     ui.separator();
                                     ui.strong("Response");
                                     show_markdown(ui, &parsed.answer);
+                                } else if self.worker_active
+                                    && index + 1 == message_count
+                                    && let Some(open_pos) = message.content.find("<think>")
+                                {
+                                    let partial_think = &message.content[open_pos + "<think>".len()..];
+                                    egui::CollapsingHeader::new("Streaming emitted reasoning (<think> open)…")
+                                        .default_open(true)
+                                        .show(ui, |ui| show_markdown(ui, partial_think));
                                 } else {
                                     ui.weak(if self.worker_active {
-                                        "No complete supported reasoning-marker pair is present yet; the current output remains unmodified."
+                                        "No <think> marker detected yet; streaming raw model output."
                                     } else {
-                                        "No complete supported reasoning-marker pair was emitted; showing the ordinary response unchanged."
+                                        "No complete <think>...</think> span was emitted; showing ordinary response unchanged."
                                     });
                                     show_markdown(ui, &message.content);
                                 }
@@ -1846,16 +2477,31 @@ impl QSynapseState {
                     self.context_preview_dirty = true;
                 }
             }
-            if main
-                .add(
-                    egui::TextEdit::multiline(&mut self.composer)
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("Message Q-Core… (Enter is newline; use Send to submit)"),
-                )
-                .changed()
-            {
+            let composer_resp = main.add(
+                egui::TextEdit::multiline(&mut self.composer)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Message Q-Core… (Ctrl+Enter to send • Esc to stop generation)"),
+            );
+            if composer_resp.changed() {
                 self.context_preview_dirty = true;
+            }
+            let ctrl_enter = composer_resp.has_focus()
+                && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
+            if ctrl_enter
+                && !self.worker_active
+                && (!self.composer.trim().is_empty() || !self.pending_attachments.is_empty())
+            {
+                self.begin_chat(ctx, false);
+            }
+            if self.worker_active
+                && self.chat_cancel.is_some()
+                && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            {
+                if let Some(cancel) = &self.chat_cancel {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+                self.status = "Cancellation requested (Esc); partial output retained.".into();
             }
             if self.context_preview_dirty {
                 self.refresh_context_preview();
@@ -1881,6 +2527,114 @@ impl QSynapseState {
 enum ChatTarget {
     InProcess(Arc<Mutex<CoreInferenceService>>),
     Loopback(SocketAddr),
+}
+
+fn run_agent_loop(
+    target: ChatTarget,
+    mut request: ChatCompletionRequest,
+    perms: &AgentPermissions,
+    conversation_id: u64,
+    cancel: &Arc<AtomicBool>,
+    sender: &mpsc::Sender<Event>,
+    ctx: &egui::Context,
+) -> Result<String, String> {
+    let max_rounds = perms.max_steps.clamp(1, 6);
+    let mut step_counter = 0usize;
+    let mut last_metrics = String::new();
+
+    for round in 0..max_rounds {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("agent run cancelled by user".into());
+        }
+        let mut round_text = String::new();
+        let mut publish = |text: &str| {
+            round_text.push_str(text);
+            let _ = sender.send(Event::ChatText {
+                conversation_id,
+                text: text.to_owned(),
+            });
+            ctx.request_repaint();
+            !cancel.load(Ordering::SeqCst)
+        };
+        let (full_text, metrics_summary, validated_calls) = match &target {
+            ChatTarget::InProcess(service) => {
+                let guard = service
+                    .lock()
+                    .map_err(|_| "Q-Core service lock is poisoned".to_owned())?;
+                let resp = guard.generate_chat_cancellable(
+                    &request,
+                    qml_serve::service::next_completion_id(),
+                    cancel,
+                    &mut publish,
+                )?;
+                let content = resp
+                    .choices
+                    .first()
+                    .map(|c| c.message.content.clone())
+                    .unwrap_or_else(|| round_text.clone());
+                let calls = resp
+                    .choices
+                    .first()
+                    .and_then(|c| c.message.tool_calls.clone())
+                    .unwrap_or_default();
+                (content, format_chat_metrics(&resp.qml_metrics), calls)
+            }
+            ChatTarget::Loopback(address) => {
+                let tok = read_daemon_token(&default_app_data_dir());
+                let client = QmlServeClient::with_token(*address, tok)?;
+                let resp = client.stream_chat(&request, cancel, &mut publish)?;
+                let calls = request
+                    .tools
+                    .as_deref()
+                    .and_then(|defs| extract_validated_tool_calls(&resp.content, defs))
+                    .unwrap_or_default();
+                (resp.content, format_remote_metrics(&resp.metrics), calls)
+            }
+        };
+        last_metrics = metrics_summary;
+
+        if validated_calls.is_empty() || round + 1 >= max_rounds {
+            break;
+        }
+
+        request
+            .messages
+            .push(ChatMessage::new("assistant", full_text));
+        let mut tool_summary = String::new();
+        for call in &validated_calls {
+            let record = execute_tool_call(step_counter, call, perms);
+            step_counter += 1;
+            let status_tag = if !record.permitted {
+                "DENIED"
+            } else if record.succeeded {
+                "OK"
+            } else {
+                "ERROR"
+            };
+            tool_summary.push_str(&format!(
+                "\n<tool_response name=\"{}\" status=\"{}\">\n{}\n</tool_response>\n",
+                record.tool_name, status_tag, record.output
+            ));
+            let _ = sender.send(Event::AgentStep(record));
+            ctx.request_repaint();
+        }
+        let _ = sender.send(Event::ChatText {
+            conversation_id,
+            text: "\n\n".to_owned(),
+        });
+        ctx.request_repaint();
+        request.messages.push(ChatMessage {
+            role: "tool".into(),
+            content: tool_summary,
+            tool_calls: None,
+            tool_call_id: validated_calls.first().map(|c| c.id.clone()),
+            name: validated_calls.first().map(|c| c.function.name.clone()),
+        });
+    }
+
+    Ok(format!(
+        "Agent ({step_counter} tool call(s)) · {last_metrics}"
+    ))
 }
 
 /// Start the same executable in hidden, detached loopback-service mode.
@@ -2223,8 +2977,13 @@ fn highlight_code(code: &str, language: &str) -> egui::text::LayoutJob {
 }
 
 fn format_chat_metrics(metrics: &qml_serve::service::ChatMetrics) -> String {
+    let reuse = if metrics.kv_prefix_reused_tokens > 0 {
+        format!(" · KV reuse {} tok", metrics.kv_prefix_reused_tokens)
+    } else {
+        String::new()
+    };
     format!(
-        "Prompt {} tokens · completion {} tokens · prefill {:.3}s · TTFT {} · decode {:.3}s ({:.2} tok/s) · total {:.3}s · stop {:?}",
+        "Prompt {} tok{reuse} · completion {} tok · prefill {:.3}s · TTFT {} · decode {:.3}s ({:.2} tok/s) · total {:.3}s · KV {} · stop {:?}",
         metrics.prompt_tokens,
         metrics.completion_tokens,
         metrics.prefill_micros as f64 / 1_000_000.0,
@@ -2235,6 +2994,7 @@ fn format_chat_metrics(metrics: &qml_serve::service::ChatMetrics) -> String {
         metrics.decode_micros as f64 / 1_000_000.0,
         metrics.decode_tokens_per_second,
         metrics.end_to_end_micros as f64 / 1_000_000.0,
+        metrics.kv_cache_mode,
         metrics.finish_reason,
     )
 }
@@ -2243,11 +3003,16 @@ fn format_remote_metrics(metrics: &serde_json::Value) -> String {
     let number = |key: &str| metrics.get(key).and_then(serde_json::Value::as_u64);
     let prompt = number("prompt_tokens");
     let completion = number("completion_tokens");
-    match (prompt, completion) {
-        (Some(prompt), Some(completion)) => format!(
-            "Standalone QML Serve · prompt {prompt} tokens · completion {completion} tokens · measured metrics {}",
-            metrics
+    let decode_tps = metrics
+        .get("decode_tokens_per_second")
+        .and_then(serde_json::Value::as_f64);
+    match (prompt, completion, decode_tps) {
+        (Some(prompt), Some(completion), Some(tps)) => format!(
+            "Standalone QML Serve · prompt {prompt} tok · completion {completion} tok · decode {tps:.2} tok/s"
         ),
+        (Some(prompt), Some(completion), None) => {
+            format!("Standalone QML Serve · prompt {prompt} tok · completion {completion} tok")
+        }
         _ => format!("Standalone QML Serve · metrics {}", metrics),
     }
 }
@@ -2263,7 +3028,7 @@ fn load_standalone_port() -> u16 {
         .ok()
         .and_then(|text| text.trim().parse::<u16>().ok())
         .filter(|port| (1024..=u16::MAX).contains(port))
-        .unwrap_or(4317)
+        .unwrap_or(DEFAULT_SERVE_PORT)
 }
 
 fn save_standalone_port(port: u16) {
@@ -2774,26 +3539,11 @@ mod tests {
     #[test]
     fn context_selection_sends_only_recent_turns_without_mutating_saved_history() {
         let messages = vec![
-            ChatMessage {
-                role: "user".into(),
-                content: "old question".into(),
-            },
-            ChatMessage {
-                role: "assistant".into(),
-                content: "old answer".into(),
-            },
-            ChatMessage {
-                role: "user".into(),
-                content: "recent question".into(),
-            },
-            ChatMessage {
-                role: "assistant".into(),
-                content: "recent answer".into(),
-            },
-            ChatMessage {
-                role: "user".into(),
-                content: "current question".into(),
-            },
+            ChatMessage::new("user", "old question"),
+            ChatMessage::new("assistant", "old answer"),
+            ChatMessage::new("user", "recent question"),
+            ChatMessage::new("assistant", "recent answer"),
+            ChatMessage::new("user", "current question"),
         ];
         let selected = select_recent_turns(&messages, 1);
         assert_eq!(
@@ -2844,31 +3594,13 @@ mod tests {
     #[test]
     fn preview_context_clones_only_selected_recent_turns_and_keeps_prior_answers() {
         let history = vec![
-            ChatMessage {
-                role: "user".into(),
-                content: "old question".into(),
-            },
-            ChatMessage {
-                role: "assistant".into(),
-                content: "old answer".into(),
-            },
-            ChatMessage {
-                role: "user".into(),
-                content: "recent question".into(),
-            },
-            ChatMessage {
-                role: "assistant".into(),
-                content: "recent answer".into(),
-            },
+            ChatMessage::new("user", "old question"),
+            ChatMessage::new("assistant", "old answer"),
+            ChatMessage::new("user", "recent question"),
+            ChatMessage::new("assistant", "recent answer"),
         ];
-        let with_recent = prepare_context_messages(
-            &history,
-            ChatMessage {
-                role: "user".into(),
-                content: "current".into(),
-            },
-            1,
-        );
+        let with_recent =
+            prepare_context_messages(&history, ChatMessage::new("user", "current"), 1);
         assert_eq!(
             with_recent
                 .iter()
@@ -2876,14 +3608,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["recent question", "recent answer", "current"]
         );
-        let without_history = prepare_context_messages(
-            &history,
-            ChatMessage {
-                role: "user".into(),
-                content: "current".into(),
-            },
-            0,
-        );
+        let without_history =
+            prepare_context_messages(&history, ChatMessage::new("user", "current"), 0);
         assert_eq!(without_history.len(), 1);
         assert_eq!(without_history[0].content, "current");
         assert_eq!(history.len(), 4);
@@ -3001,10 +3727,7 @@ mod tests {
             id: 17,
             title: "Test".into(),
             updated_unix: now_unix(),
-            messages: vec![ChatMessage {
-                role: "user".into(),
-                content: "persist me".into(),
-            }],
+            messages: vec![ChatMessage::new("user", "persist me")],
         };
         fs::write(&path, serde_json::to_vec(&vec![expected.clone()]).unwrap()).unwrap();
         let loaded = load_conversations(&path);

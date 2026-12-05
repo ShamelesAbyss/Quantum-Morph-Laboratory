@@ -46,6 +46,10 @@ pub struct ModelEntry {
     pub tokenizer_path: Option<PathBuf>,
 }
 
+fn default_ui_font_scale() -> f32 {
+    1.0
+}
+
 /// Persistent user preferences and library entries stored under `%LOCALAPPDATA%`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedState {
@@ -54,6 +58,10 @@ pub struct PersistedState {
     pub scan_dirs: Vec<PathBuf>,
     #[serde(default)]
     pub graphics: crate::prism::GraphicsSettings,
+    #[serde(default = "default_ui_font_scale")]
+    pub ui_font_scale: f32,
+    #[serde(default)]
+    pub dismissed_onboarding: bool,
 }
 
 impl Default for PersistedState {
@@ -63,6 +71,8 @@ impl Default for PersistedState {
             resource_preset: ResourcePreset::Balanced,
             scan_dirs: Vec::new(),
             graphics: crate::prism::GraphicsSettings::default(),
+            ui_font_scale: default_ui_font_scale(),
+            dismissed_onboarding: false,
         }
     }
 }

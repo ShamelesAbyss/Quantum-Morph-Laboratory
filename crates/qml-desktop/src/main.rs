@@ -10,9 +10,9 @@ use eframe::egui::{self, RichText, Vec2};
 use prism::scenes::ScopeVisualMode;
 use prism::{OrbitCamera, init_prism_renderer};
 use qml_forge::{
-    ForgeControl, ForgeReport, TransformStrategy, forge_safetensors_to_qmf_with_control,
+    ForgeControl, ForgeReport, TransformStrategy, forge_path_to_file_atomic_with_options,
 };
-use qml_format::{QmfBudget, QmfFileReader};
+use qml_format::{DiskBuildOptions, QmfBudget, QmfFileReader};
 use qml_genesis::{GenesisArchive, GenesisConfig, GenesisProfile, run_genesis};
 use qml_hardware::{HardwareReport, WgpuMatvecEngine, probe_hardware};
 use qml_model::{PayloadBudget, SafetensorsFile};
@@ -20,9 +20,11 @@ use qml_quant::{
     FactorPrecision, Int4SymGroupMatrix, Int8SymMatrix, LinearOperator, RmqAblationReport,
     compare_rmq_vs_baselines,
 };
-use qml_runtime::{QCoreBackend, QCoreModel, TransformerConfig, evaluate_inference_fidelity};
+use qml_runtime::{
+    KvCacheMode, QCoreBackend, QCoreModel, TransformerConfig, evaluate_inference_fidelity,
+};
 use qml_scope::{ModelScopeReport, ScopeConfig, analyze_safetensors};
-use qml_serve::{CoreInferenceService, start_loopback_server};
+use qml_serve::{CoreInferenceService, ModelRegistry, start_loopback_server};
 use qml_tokenizer::BpeTokenizer;
 use state::{
     GpuKernelBenchmark, GpuSelfTestResult, ModelFormat, PersistedState, QmfInspection, WorkerEvent,
@@ -264,6 +266,8 @@ pub struct QmlDesktopApp {
     pub smoothed_fps: f32,
 
     pub cam_singularity: OrbitCamera,
+    pub cam_qhub: OrbitCamera,
+    pub cam_qsynapse: OrbitCamera,
     pub cam_qscope: OrbitCamera,
     pub cam_qentangle: OrbitCamera,
     pub cam_qforge: OrbitCamera,
@@ -344,10 +348,10 @@ impl QmlDesktopApp {
             persisted,
             hardware,
             status_banner:
-                "Laboratory online — PRISM WGPU 3D Observatory ready (models opened strictly read-only)."
+                "NEXUS Observatory online — PRISM WGPU 3D Renderer & Q-Core Hardware GPU ready (source models opened read-only)."
                     .to_owned(),
             activity_log: vec![
-                "Quantum Morph Laboratory v0.5.0 (PROJECT EVENT HORIZON Wave II) initialized."
+                "Quantum Morph Laboratory v0.7.0 (PROJECT NEXUS — The Independent Intelligence Ecosystem) initialized."
                     .to_owned(),
             ],
             busy_label: None,
@@ -386,7 +390,7 @@ impl QmlDesktopApp {
             infer_compare_qmf_path: String::new(),
             infer_prompt: "Explain singular value decomposition in two sentences.".to_owned(),
             infer_use_chatml: true,
-            infer_use_gpu: false,
+            infer_use_gpu: true,
             infer_max_tokens: 48,
             infer_temperature: 0.0,
             infer_output_text: String::new(),
@@ -413,6 +417,8 @@ impl QmlDesktopApp {
             smoothed_fps: 60.0,
 
             cam_singularity: OrbitCamera::new(0.45, 0.28, 7.6, 0.14),
+            cam_qhub: OrbitCamera::new(0.50, 0.25, 7.4, 0.08),
+            cam_qsynapse: OrbitCamera::new(0.35, 0.22, 6.2, 0.10),
             cam_qscope: OrbitCamera::new(0.62, 0.22, 8.8, 0.06),
             cam_qentangle: OrbitCamera::new(0.55, 0.26, 7.8, 0.08),
             cam_qforge: OrbitCamera::new(0.20, 0.20, 8.4, 0.05),
@@ -546,8 +552,17 @@ impl QmlDesktopApp {
         }
         let src = PathBuf::from(self.forge_source_path.trim());
         let dst = PathBuf::from(self.forge_output_path.trim());
-        if !src.is_file() {
-            self.log("Q-Forge: please select a valid source .safetensors file.");
+        if !src.exists() {
+            self.log(
+                "Q-Forge: select a valid .safetensors file, model.safetensors.index.json, or sharded checkpoint folder.",
+            );
+            return;
+        }
+        if dst.exists() {
+            self.log(format!(
+                "Q-Forge refused to overwrite existing file: {}. Choose a new output path.",
+                dst.display()
+            ));
             return;
         }
         let strategy = match self.forge_method {
@@ -639,11 +654,14 @@ impl QmlDesktopApp {
                 precision: FactorPrecision::Int8Sym,
             },
         };
-        let model_id = src
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("model")
-            .to_owned();
+        let model_id = if src.is_dir() {
+            src.file_name()
+        } else {
+            src.file_stem()
+        }
+        .and_then(|s| s.to_str())
+        .unwrap_or("model")
+        .to_owned();
         let budget_plan = self.persisted.resource_preset.plan(&self.hardware);
         let payload_budget = PayloadBudget {
             max_total_bytes: budget_plan.ram_budget_bytes,
@@ -677,27 +695,57 @@ impl QmlDesktopApp {
                     ctx_prog.request_repaint();
                 })),
             };
-            let res = File::open(&src)
-                .map_err(|e| e.to_string())
-                .and_then(|file| {
-                    forge_safetensors_to_qmf_with_control(
-                        file,
-                        &model_id,
-                        "local-readonly-source",
-                        "transformer",
-                        &strategy,
-                        &payload_budget,
-                        42,
-                        &control,
-                    )
-                    .map_err(|e| e.to_string())
-                })
-                .and_then(|(archive, report)| {
-                    archive
-                        .write_to_file_atomic(&dst, Some(&src), &QmfBudget::default())
-                        .map_err(|e| e.to_string())?;
-                    Ok((report, dst))
-                });
+            let scratch_dir = dst
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join(format!(".qml-forge-scratch-{}", std::process::id()));
+            let disk_opts = DiskBuildOptions {
+                scratch_directory: scratch_dir,
+                ..DiskBuildOptions::default()
+            };
+            let res = forge_path_to_file_atomic_with_options(
+                &src,
+                &dst,
+                &model_id,
+                "local-readonly-source",
+                "transformer",
+                &strategy,
+                &payload_budget,
+                42,
+                None,
+                &control,
+                &disk_opts,
+                false,
+            )
+            .map_err(|e| e.to_string())
+            .map(|report| {
+                // Non-destructively copy config/tokenizer/license sidecars next to the forged QMF if missing
+                let src_dir = if src.is_dir() {
+                    Some(src.as_path())
+                } else {
+                    src.parent()
+                };
+                let dst_dir = dst.parent().filter(|p| !p.as_os_str().is_empty());
+                if let (Some(sd), Some(dd)) = (src_dir, dst_dir)
+                    && sd != dd
+                {
+                    for sidecar in [
+                        "config.json",
+                        "runtime-config-1024.json",
+                        "tokenizer.json",
+                        "LICENSE",
+                        "LICENSE.txt",
+                    ] {
+                        let s_file = sd.join(sidecar);
+                        let d_file = dd.join(sidecar);
+                        if s_file.is_file() && !d_file.exists() {
+                            let _ = fs::copy(&s_file, &d_file);
+                        }
+                    }
+                }
+                (report, dst)
+            });
             match res {
                 Ok((report, output_path)) => {
                     let _ = tx.send(WorkerEvent::ForgeComplete {
@@ -882,7 +930,7 @@ impl QmlDesktopApp {
         let prompt = self.infer_prompt.clone();
         let use_chatml = self.infer_use_chatml;
         let backend = if self.infer_use_gpu {
-            qml_runtime::QCoreBackend::GpuFull
+            qml_runtime::QCoreBackend::Auto
         } else {
             qml_runtime::QCoreBackend::Cpu
         };
@@ -1021,7 +1069,7 @@ impl QmlDesktopApp {
         }
         let prompt = self.infer_prompt.clone();
         let backend = if self.infer_use_gpu {
-            qml_runtime::QCoreBackend::GpuFull
+            qml_runtime::QCoreBackend::Auto
         } else {
             qml_runtime::QCoreBackend::Cpu
         };
@@ -1089,7 +1137,7 @@ impl QmlDesktopApp {
         }
         let prompt = self.infer_prompt.clone();
         let backend = if self.infer_use_gpu {
-            qml_runtime::QCoreBackend::GpuFull
+            qml_runtime::QCoreBackend::Auto
         } else {
             qml_runtime::QCoreBackend::Cpu
         };
@@ -1329,6 +1377,10 @@ impl QmlDesktopApp {
     pub fn active_camera_mut(&mut self) -> Option<&mut OrbitCamera> {
         match self.active_tab {
             NavTab::CommandCenter => Some(&mut self.cam_singularity),
+            NavTab::ModelLibrary => Some(&mut self.cam_qhub),
+            NavTab::QSynapse => {
+                (!self.qsynapse.is_minimal_mode()).then_some(&mut self.cam_qsynapse)
+            }
             NavTab::QScope => Some(&mut self.cam_qscope),
             NavTab::QEntangle => Some(&mut self.cam_qentangle),
             NavTab::QForge => Some(&mut self.cam_qforge),
@@ -1373,8 +1425,8 @@ impl QmlDesktopApp {
                 (egui::Key::Num6, NavTab::QGenesis),
                 (egui::Key::Num7, NavTab::QmfExplorer),
                 (egui::Key::Num8, NavTab::QCore),
-                (egui::Key::Num9, NavTab::QBehavior),
-                (egui::Key::Num0, NavTab::Benchmarks),
+                (egui::Key::Num9, NavTab::QSynapse),
+                (egui::Key::Num0, NavTab::QBehavior),
                 (egui::Key::Minus, NavTab::SystemObservatory),
             ];
             for (key, tab) in num_tabs {
@@ -1430,6 +1482,23 @@ impl QmlDesktopApp {
                         output_path.display()
                     );
                     self.add_model_file(output_path.clone());
+                    // Auto-register the forged artifact in the shared Q-Hub registry if sidecars exist
+                    let mut reg = ModelRegistry::load_default();
+                    if let Ok(entry) = reg.register_local_path(
+                        &output_path,
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        Some(report.descriptor.name.to_owned()),
+                        Some(report.qmf_sha256.clone()),
+                        false,
+                    ) {
+                        let _ = reg.save_default();
+                        self.qsynapse.refresh_qhub();
+                        self.qsynapse.select_qhub_model(&entry);
+                    }
                     self.qmf_inspect_path = output_path.display().to_string();
                     self.qmf_inspection = QmfInspection::inspect_file(&output_path).ok();
                     self.infer_qmf_path = output_path.display().to_string();
@@ -1580,12 +1649,22 @@ impl eframe::App for QmlDesktopApp {
         let inst_fps = (1.0 / dt).clamp(1.0, 240.0);
         self.smoothed_fps = self.smoothed_fps * 0.90 + inst_fps * 0.10;
 
-        // Avoid wasting GPU cycles when window is minimized
+        // Apply persisted global UI scale cleanly (0.85..=1.40)
+        let target_zoom = self.persisted.ui_font_scale.clamp(0.85, 1.40);
+        if (ctx.zoom_factor() - target_zoom).abs() > 0.01 {
+            ctx.set_zoom_factor(target_zoom);
+        }
+
+        // Avoid wasting GPU cycles when window is minimized or when GPU inference is streaming!
         let is_minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         let has_3d_tab = self.active_camera_mut().is_some();
+        let inference_streaming = self.qsynapse.is_generating();
         if !is_minimized {
-            if self.is_busy() {
-                ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            if inference_streaming {
+                // Yield GPU compute/memory bandwidth to Q-Core token generation (~8 Hz UI refresh)
+                ctx.request_repaint_after(std::time::Duration::from_millis(125));
+            } else if self.is_busy() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(40));
             } else if has_3d_tab && self.persisted.graphics.effective_anim_scale() > 0.0 {
                 let fps = self.persisted.graphics.fps_limit.clamp(24, 144);
                 let ms = (1000 / fps).max(7) as u64;
@@ -1629,7 +1708,7 @@ impl eframe::App for QmlDesktopApp {
                                 .size(13.5)
                                 .strong(),
                         );
-                        theme::pill_badge(ui, "v0.5.0 EVENT HORIZON II", theme::ULTRAVIOLET);
+                        theme::pill_badge(ui, "v0.7.0 PROJECT NEXUS", theme::ULTRAVIOLET);
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let gpu_label = self
@@ -1792,7 +1871,7 @@ impl eframe::App for QmlDesktopApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.active_tab {
                         NavTab::CommandCenter => views::show_command_center(self, ui, ctx),
-                        NavTab::ModelLibrary => views::show_model_library(self, ui),
+                        NavTab::ModelLibrary => views::show_model_library(self, ui, ctx),
                         NavTab::QScope => views::show_qscope(self, ui, ctx),
                         NavTab::QEntangle => views::show_qentangle(self, ui),
                         NavTab::QForge => views::show_qforge(self, ui, ctx),
@@ -1803,6 +1882,26 @@ impl eframe::App for QmlDesktopApp {
                             views::show_qsynapse(self, ui, ctx);
                             if let Some(path) = self.qsynapse.take_imported_path() {
                                 self.add_model_file(path);
+                            }
+                            if let Some(ckpt_path) = self.qsynapse.take_forge_handoff() {
+                                self.forge_source_path = ckpt_path.display().to_string();
+                                let out_dir = ckpt_path
+                                    .parent()
+                                    .unwrap_or_else(|| std::path::Path::new("."));
+                                let stem = ckpt_path
+                                    .file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("checkpoint");
+                                self.forge_output_path = out_dir
+                                    .join(format!("{stem}-qmr200.qmf"))
+                                    .display()
+                                    .to_string();
+                                self.forge_method = ForgeMethodChoice::Qmr200;
+                                self.active_tab = NavTab::QForge;
+                                self.log(format!(
+                                    "Loaded downloaded Safetensors checkpoint into Q-Forge: {}",
+                                    ckpt_path.display()
+                                ));
                             }
                         }
                         NavTab::QBehavior => views::show_qbehavior(self, ui, ctx),
@@ -1933,14 +2032,14 @@ fn main() -> eframe::Result<()> {
     install_crash_logger();
     append_log_line(
         "INFO",
-        "Launching qml-desktop v0.5.0 (PROJECT EVENT HORIZON Wave II — WGPU 3D Renderer).",
+        "Launching qml-desktop v0.7.0 (PROJECT NEXUS — The Independent Intelligence Ecosystem).",
     );
     let launch = parse_launch_options();
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_title("Quantum Morph Laboratory — PROJECT PRISM")
+            .with_title("Quantum Morph Laboratory — PROJECT NEXUS")
             .with_inner_size(launch.window_size)
             .with_min_inner_size(Vec2::new(1024.0, 680.0))
             .with_icon(Arc::new(theme::generate_app_icon_data())),
@@ -1969,6 +2068,7 @@ struct ServiceOptions {
     model_id: String,
     port: u16,
     backend: QCoreBackend,
+    kv_mode: Option<KvCacheMode>,
 }
 
 enum ServiceDispatch {
@@ -1990,7 +2090,8 @@ fn parse_service_dispatch() -> Result<Option<ServiceDispatch>, String> {
     let mut tokenizer = None;
     let mut model_id = None;
     let mut port = None;
-    let mut backend = QCoreBackend::Cpu;
+    let mut backend = QCoreBackend::Auto;
+    let mut kv_mode = None;
     while let Some(flag) = args.next() {
         let value = args
             .next()
@@ -2013,8 +2114,16 @@ fn parse_service_dispatch() -> Result<Option<ServiceDispatch>, String> {
                 backend = match value.as_str() {
                     "cpu" => QCoreBackend::Cpu,
                     "gpu" => QCoreBackend::GpuFull,
-                    _ => return Err("--backend must be cpu or gpu".into()),
+                    "auto" => QCoreBackend::Auto,
+                    _ => return Err("--backend must be auto, cpu, or gpu".into()),
                 };
+            }
+            "--kv-cache" => {
+                kv_mode = Some(match value.as_str() {
+                    "int8" => KvCacheMode::Int8,
+                    "fp64" => KvCacheMode::Fp64,
+                    _ => return Err("--kv-cache must be int8 or fp64".into()),
+                });
             }
             _ => return Err(format!("unsupported hidden-service argument: {flag}")),
         }
@@ -2028,6 +2137,7 @@ fn parse_service_dispatch() -> Result<Option<ServiceDispatch>, String> {
             .ok_or("--model-id is required")?,
         port: port.ok_or("--port is required")?,
         backend,
+        kv_mode,
     };
     for (label, path) in [
         ("QMF", &options.qmf),
@@ -2046,12 +2156,17 @@ fn parse_service_dispatch() -> Result<Option<ServiceDispatch>, String> {
 }
 
 fn run_service_child(options: ServiceOptions) -> Result<(), String> {
-    let service = CoreInferenceService::load(
+    let kv = options.kv_mode.unwrap_or(match options.backend {
+        QCoreBackend::Cpu => KvCacheMode::Fp64,
+        _ => KvCacheMode::Int8,
+    });
+    let service = CoreInferenceService::load_with_kv_mode(
         options.model_id,
         options.qmf,
         options.config,
         options.tokenizer,
         options.backend,
+        kv,
     )?;
     let server = start_loopback_server(
         Arc::new(Mutex::new(service)),

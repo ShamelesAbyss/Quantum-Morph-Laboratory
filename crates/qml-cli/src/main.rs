@@ -1,3 +1,5 @@
+mod serve_cli;
+
 use qml_core::{DenseMatrix, DeterministicRng};
 use qml_forge::{
     ForgeControl, TransformStrategy, compare_safetensors_and_qmf, forge_path_to_file_atomic,
@@ -32,7 +34,19 @@ Don't just compress intelligence. Transform its representation.
 USAGE:
     qml <COMMAND> [OPTIONS]
 
-COMMANDS:
+COMMANDS (SERVE & Q-HUB ECOSYSTEM):
+    serve [OPTIONS]                      Start standalone loopback QML Serve daemon (OpenAI + Ollama APIs, port 11435)
+    status [--port P] [--json]           Show live QML Serve daemon status, GPU residency, and queue telemetry
+    ps [--port P] [--json]               List resident loaded models in QML Serve
+    stop [MODEL] [--daemon] [--port P]   Unload a model (or stop the QML Serve daemon with --daemon)
+    pull REPO [--variant FILE.qmf]       Download, SHA-256 verify, and register a QMF bundle (or --checkpoint)
+    import PATH [--name ID]              Validate and register a local QMF artifact/bundle into Q-Hub
+    list [--scan] [--json]               List all models registered in the shared Q-Hub library
+    show MODEL [--json]                  Show metadata, paths, architecture, and license for a registered model
+    rm MODEL [--delete-files]            Remove a model from Q-Hub (optionally deleting managed files)
+    run MODEL [--prompt TEXT] [OPTS]     Interactive chat or single-shot prompt (uses daemon if active, else GPU Q-Core)
+
+COMMANDS (SCIENTIFIC LABORATORY):
     doctor                               Show host platform & CPU SIMD diagnostics
     inspect-safetensors [--json] PATH    Read Safetensors metadata only (16 MiB header cap)
     inspect-gguf [--json] PATH           Read GGUF v2/v3 metadata & tensor directory only
@@ -62,6 +76,16 @@ RMQ, MAP, Q-Core, and Q-Genesis are active experimental research prototypes."#;
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
+        Some("serve") => serve_cli::run_serve(args.collect()),
+        Some("status") => serve_cli::run_status(args.collect()),
+        Some("ps") => serve_cli::run_ps(args.collect()),
+        Some("stop") => serve_cli::run_stop(args.collect()),
+        Some("pull") => serve_cli::run_pull(args.collect()),
+        Some("import") => serve_cli::run_import(args.collect()),
+        Some("list") => serve_cli::run_list(args.collect()),
+        Some("show") => serve_cli::run_show(args.collect()),
+        Some("rm") => serve_cli::run_rm(args.collect()),
+        Some("run") => serve_cli::run_chat_session(args.collect()),
         Some("doctor") if args.next().is_none() => doctor(),
         Some("demo-rank1") => demo_rank_one(args.collect()),
         Some("inspect-qmf") => inspect_qmf(args.collect()),
@@ -1637,8 +1661,8 @@ fn run_generate(args: Vec<String>) -> ExitCode {
     let mut max_tokens: usize = 32;
     let mut temperature: f64 = 0.0;
     let mut use_chat = false;
-    let mut backend = qml_runtime::QCoreBackend::Cpu;
-    let mut kv_mode = qml_runtime::KvCacheMode::Fp64;
+    let mut backend = qml_runtime::QCoreBackend::Auto;
+    let mut kv_mode = qml_runtime::KvCacheMode::Int8;
 
     let mut i = 0;
     while i < args.len() {
@@ -1782,12 +1806,15 @@ fn run_generate(args: Vec<String>) -> ExitCode {
             model_id, cfg.num_layers, cfg.hidden_size, cfg.vocab_size
         );
         println!(
-            "  Backend: {} (GPU ops={}, CPU ops={}, Compressed VRAM={:.2} MiB)",
+            "  Backend: {} (GPU ops={}, CPU ops={}, Compressed VRAM={:.2} MiB, KV={kv_mode:?})",
             stats.backend,
             stats.gpu_resident_operators,
             stats.cpu_fallback_operators,
             stats.vram_weight_bytes as f64 / (1024.0 * 1024.0)
         );
+        if let Some(reason) = &stats.fallback_reason {
+            println!("  Fallback diagnostic: {reason}");
+        }
         println!(
             "  Prompt tokens: {} | Max new tokens: {} | Temp: {:.2}",
             prompt_ids.len(),
@@ -1889,8 +1916,12 @@ fn run_generate(args: Vec<String>) -> ExitCode {
         println!("{}", serde_json::to_string_pretty(&output).unwrap());
     } else {
         println!(
-            "  Speed: {:.2} tok/s ({} generated in {:.1} ms)",
-            output.tokens_per_second, output.generated_tokens, output.elapsed_ms
+            "  Speed: {:.2} tok/s E2E | {:.2} tok/s decode | prefill {:.1} ms ({} generated in {:.1} ms)",
+            output.tokens_per_second,
+            generation.decode_tokens_per_second,
+            generation.prefill_micros as f64 / 1000.0,
+            output.generated_tokens,
+            output.elapsed_ms
         );
         if let Some(f) = &output.fidelity {
             println!(

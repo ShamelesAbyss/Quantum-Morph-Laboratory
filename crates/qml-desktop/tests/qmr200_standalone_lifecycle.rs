@@ -123,16 +123,11 @@ fn standalone_qmr200_survives_launcher_exit_and_stops_gracefully() {
 
     let request = ChatCompletionRequest {
         model: Some("qmr200-standalone-lifecycle".into()),
-        messages: vec![ChatMessage {
-            role: "user".into(),
-            content: "Reply with a short greeting.".into(),
-        }],
-        prompt: None,
-        system_prompt: None,
+        messages: vec![ChatMessage::new("user", "Reply with a short greeting.")],
         max_tokens: Some(8),
         temperature: Some(0.0),
-        seed: None,
         stream: Some(true),
+        ..ChatCompletionRequest::default()
     };
     let chat_started = Instant::now();
     let mut streamed_text = String::new();

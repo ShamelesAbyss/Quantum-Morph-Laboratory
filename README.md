@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/badges/version.svg" alt="Milestone version v0.6.5"/>
+  <img src="assets/badges/version.svg" alt="Milestone version v0.7.0"/>
   <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml"><img src="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows and Linux Rust CI"/></a>
   <img src="assets/badges/research.svg" alt="Experimental research • native Rust • MIT"/>
 </p>
@@ -20,7 +20,7 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 
 Native Windows and Linux packages contain the real graphical laboratory and CLI. Operating the application does not require Rust, Python, a cloud account or a subscription. Source builds require a Rust toolchain. Software distribution occurs exclusively through native GitHub Releases.
 
-**v0.6.5 — PROJECT NEXUS foundation:** this source checkpoint includes the implemented Q-Synapse local QMF workflow: verified pinned Hugging Face bundle import and metadata-only discovery, Q-Core loading, loopback HTTP/SSE, native streamed chat and conversation tools, bounded text attachments/context, a conservative literal-marker Reasoning view, a local sequential QMF Comparison runner, and optional detached-service controls. This is an experimental engineering increment, not completion of PROJECT NEXUS or a model-quality claim. See the [implementation status and limitations](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md) and [release notes](RELEASE_NOTES.md).
+**v0.7.0 — PROJECT NEXUS: The Independent Intelligence Ecosystem:** native GPU-accelerated local AI ecosystem in 100% safe Rust (`#![forbid(unsafe_code)]`, zero Python, MIT). Features warp-cooperative coalesced WGSL compressed inference (`12.65–14.01 tok/s` decode and `16.41 s` load on 14.8B `Qwen2.5-Coder-14B-Instruct` `QMR-200` in `3,219.8 MiB` VRAM on an 8 GB RTX 4070), persistent multi-turn GPU KV prefix reuse, concurrent loopback QML Serve (`127.0.0.1:11435`) with OpenAI (`/v1/*`) and Ollama (`/api/*`) APIs, a shared Q-Hub model registry across CLI/daemon/GUI (`qml serve`, `qml pull`, `qml import`, `qml list`, `qml run`), Experimental Agent Mode with strictly path-confined local tools (shell execution disabled), disk-backed sharded Desktop Q-Forge, and PRISM NEXUS 3D views (Singularity, Q-Hub Vault, Q-Synapse Chamber). See [PROJECT NEXUS validation](docs/PROJECT_NEXUS_VALIDATION.md), [implementation status](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md), and [release notes](RELEASE_NOTES.md).
 
 ## A scientific instrument, not a compression claim
 
@@ -43,17 +43,23 @@ The repository preserves unfavorable results and sub-2-bit failure boundaries. A
 | Q-Forge / qml-quant | Conventional baselines, RMQ, MAP, GPTQ, rotations, sparse and low-rank corrections | Quantizers still allocate dense tensor or cluster workspace |
 | QMF v1 / qml-format | Typed operators, shared latents, bounded parsing, CRC-32 and artifact SHA-256 | Experimental format; default reader and resource limits remain explicit |
 | Q-Core / qml-runtime | Llama-style and Qwen2 decoder inference over compressed operators | SENTINEL validates the [supported configuration subset and optional tensors](docs/RUNTIME_ADMISSION.md); scaled/hybrid or other architectures are rejected |
-| Q-Synapse / qml-serve | Local QMF/config/tokenizer loading, streamed Chat, bounded text/context controls, metadata-only Hub discovery, and optional loopback/detached service | QMR-200 chat and detached-child chat after hidden-launcher exit measured; GUI-window close, real model switching and broad quality/performance remain unverified |
+| Q-Synapse / qml-serve | Shared Q-Hub registry, concurrent loopback OpenAI/Ollama daemon (`:11435`), resumable HF importer, native Chat/Reasoning/Experimental Agent/Comparison | Verified live on RTX 4070 (`24.13 ms` concurrent `/health`, `66/181` KV prefix reuse, HTTP `401` auth guard); Agent tool reliability remains experimental |
 | Q-Behavior / Q-Genesis | Numerical comparisons, traces, reversible interventions and representation search | Composite numerical fidelity is not a task benchmark |
-| PROJECT PRISM / qml-desktop | Native WGPU scientific observatory and Q-Synapse Chat workspace | Existing PRISM views are retained; responsive/minimal/observatory enhancements remain unfinished |
+| PROJECT PRISM / qml-desktop | Native WGPU 3D scientific observatory, Q-Hub Vault, Q-Synapse Chamber, adaptive inference GPU throttling, UI font scale & onboarding | Live RTX 4070 WGPU captures at 180–181 FPS; cross-platform graphics depend on host drivers |
 
 The 14 Rust crates separate mathematical foundations, format handling, transformation, execution and visualization. See [architecture](ARCHITECTURE.md), [capability reassessment](docs/CAPABILITIES.md) and the [research index](research/prior-art-index.md).
 
-## PROJECT NEXUS / Q-Synapse — v0.7.0 development (unreleased)
+## PROJECT NEXUS (`v0.7.0`) — Measured RTX 4070 Ecosystem Validation
 
-The current Q-Synapse workspace includes pinned Hugging Face QMF bundle import with streamed LFS-hash verification and no-overwrite staging; bounded public model search and immutable-revision file inventory (metadata only); local QMF/config/tokenizer selection and Q-Core background loading; streamed/stoppable Chat; local searchable conversation CRUD, prompt edit/resend, regeneration, copy and export; bounded UTF-8 text attachments and user-selected prior-turn context; literal complete `<think>...</think>` display with raw-message preservation; a sequential 2–8-QMF Comparison runner/report; and optional detached QML Serve start/status/chat/shutdown controls. The real in-process QMR-200 HTTP/SSE chat loaded the preserved 3,692,505,269-byte artifact in **505.930 s** and streamed `Hello!`. A separate detached-child QMR-200 test streamed `Hello!` after the hidden launcher exited, then shut down through loopback (14.03 GiB free-RAM preflight; whole test **1,474.42 s**). See the [implementation-status matrix](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md), [raw HTTP/SSE transcript](experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/raw-http-sse-response.txt), and [detached-chat record](experiments/qsynapse/2026-12-05-qmr200-standalone-chat/run.json).
+| Runtime / Release | 14.77B Artifact | VRAM Weights | KV Cache | Load Time | Decode Speed | E2E Speed |
+|---|---|---:|---|---:|---:|---:|
+| `v0.6.5` Q-Synapse (CPU) | `qmr200.qmf` (`2.00 bpp`) | 0 MiB | FP64 | 505.93 s | 0.0268 tok/s | 0.0035 tok/s |
+| `v0.6.5` Q-Core `GpuFull` | `qmr200.qmf` (`2.00 bpp`) | 3,219.8 MiB | INT8 | 54.70 s | ~2.1 tok/s | 1.55 tok/s (24 tok) |
+| **`v0.7.0` NEXUS (`qml run`)** | **`qmr200.qmf` (`2.00 bpp`)** | **3,219.8 MiB** | **INT8** | **16.41 s** | **14.01 tok/s** | **4.56 tok/s (32 tok)** |
+| **`v0.7.0` NEXUS (`qml serve`, SSE)** | **`qmr200.qmf` (`2.00 bpp`)** | **3,219.8 MiB** | **INT8** | **19.69 s** | **12.91 tok/s** | **7.92 tok/s (96 tok)** |
+| **`v0.7.0` NEXUS (`qml serve`, `/v1/completions`)** | **`qmr200.qmf` (`2.00 bpp`)** | **3,219.8 MiB** | **INT8** | resident | **13.89 tok/s** | **8.32 tok/s (24 tok)** |
 
-PROJECT NEXUS **v0.7.0 remains incomplete and unreleased**. Remaining work includes real-checkpoint reasoning-marker and native-UI validation; a safe, model-validated Agent (currently informational only); genuine multi-artifact Comparison runs; real-artifact model-switch/resource validation; child crash/restart and cross-platform lifecycle tests; automated graphical-window-close validation; and PRISM responsive/accessibility presentation modes. Detached-child evidence proves independence after hidden-launcher exit only, not after closing the graphical window. Comparison fixtures establish report behavior, not genuine BF16/quantized quality results. Do not tag or publish v0.7.0 until the full specification and all release gates pass.
+Live concurrent `GET /health` + `GET /status` probes completed in **24.13 ms** *while* 14.8B GPU streaming was active; Turn-2 multi-turn chat reused **66/181 prompt tokens** directly from the GPU KV cache; unauthenticated `POST /shutdown` was rejected with **HTTP 401**. Full unedited measurements and limitations are recorded in [PROJECT NEXUS validation](docs/PROJECT_NEXUS_VALIDATION.md) and [`rtx4070-e2e-validation.json`](experiments/nexus-v0.7.0/rtx4070-e2e-validation.json). Historical `v0.6.5` CPU baseline evidence remains preserved in [`raw-http-sse-response.txt`](experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/raw-http-sse-response.txt) and [`run.json`](experiments/qsynapse/2026-12-05-qmr200-standalone-chat/run.json).
 
 ## Mathematical representation concepts
 
@@ -73,22 +79,22 @@ Synthetic eight-tensor fixtures grew payload from **1,048,576 to 33,554,432 byte
 
 No 14B, 27B or 32B support was scientifically validated by ATLAS.
 
-## PROJECT PRISM — the native laboratory
+## PROJECT PRISM NEXUS — the native laboratory
 
-<img src="assets/screenshots/prism-command-center.png" alt="Historical native PROJECT PRISM command center" width="100%"/>
+<img src="assets/screenshots/nexus-command-center.png" alt="PROJECT NEXUS v0.7.0 native WGPU Command Center — Computational Singularity on RTX 4070" width="100%"/>
 
 <table>
 <tr>
-<td width="50%"><img src="assets/screenshots/prism-qscope-anatomy.png" alt="Q-Scope native tensor inspection"/><p><strong>Q-Scope:</strong> tensor anatomy and numerical inspection.</p></td>
-<td width="50%"><img src="assets/screenshots/prism-qforge-morphogenesis.png" alt="Q-Forge native representation workspace"/><p><strong>Q-Forge:</strong> representation experiments and compression work.</p></td>
+<td width="50%"><img src="assets/screenshots/nexus-qhub-vault.png" alt="PROJECT NEXUS 3D Q-Hub Crystalline Model Vault"/><p><strong>Q-Hub Crystalline Model Vault:</strong> registered local QMF bundles colored by compression tier; click any crystal to open in Q-Synapse.</p></td>
+<td width="50%"><img src="assets/screenshots/nexus-qsynapse-workspace.png" alt="PROJECT NEXUS Q-Synapse Workspace with Harmonic Chamber and Q-Hub Registry"/><p><strong>Q-Synapse Intelligence Workspace:</strong> hardware GPU + INT8 KV defaults, shared Q-Hub registry, Chat/Reasoning/Experimental Agent/Comparison, and Minimal Focus mode.</p></td>
 </tr>
 <tr>
-<td width="50%"><img src="assets/screenshots/prism-qentangle-constellation.png" alt="Native shared latent constellation"/><p><strong>Shared structure:</strong> latent relationships and numerical views.</p></td>
-<td width="50%"><img src="assets/screenshots/prism-qgenesis-crucible.png" alt="Native Q-Genesis experiment workspace"/><p><strong>Q-Genesis:</strong> evolutionary representation experiments.</p></td>
+<td width="50%"><img src="assets/screenshots/prism-qscope-anatomy.png" alt="Q-Scope native tensor inspection"/><p><strong>Q-Scope:</strong> tensor anatomy and numerical inspection.</p></td>
+<td width="50%"><img src="assets/screenshots/prism-qforge-morphogenesis.png" alt="Q-Forge native representation workspace"/><p><strong>Q-Forge:</strong> disk-backed sharded Safetensors transformation and compression work.</p></td>
 </tr>
 </table>
 
-These are committed historical captures of the implemented native application, not mockups or new performance measurements. Render-frame rates are not language-model generation throughput.
+These are genuine committed native GPU captures of the compiled application on an RTX 4070 Laptop GPU (`180–181 FPS`), not mockups. Render-frame rates are distinct from language-model generation throughput; active token streaming automatically throttles UI repaints to yield GPU bandwidth to inference.
 
 ## Recorded pretrained-model results
 
@@ -172,9 +178,12 @@ Use a supported Rust toolchain; see [build instructions](BUILD.md) for dependenc
 
     cargo run --release -p qml-desktop
     cargo run --release -p qml-cli -- --help
+    cargo run --release -p qml-cli -- import ./qmr200.qmf --name my-model
+    cargo run --release -p qml-cli -- list
+    cargo run --release -p qml-cli -- run my-model --prompt "Explain binary search."
+    cargo run --release -p qml-cli -- serve --port 11435 --model my-model
     cargo run --release -p qml-cli -- scope ./model.safetensors
-    cargo run --release -p qml-cli -- morph ./model.safetensors --method int4 --output ./model.qmf
-    cargo run --release -p qml-cli -- generate ./model.qmf --config ./config.json --tokenizer ./tokenizer.json --backend cpu --prompt "Explain binary search."
+    cargo run --release -p qml-cli -- morph ./model.safetensors --method qmr-200 --output ./model.qmf
 
 Keep original model files immutable. Use only appropriately licensed checkpoints. Match the model's actual architecture, configuration and tokenizer; unsupported features must not be silently substituted. Record model/config/tokenizer hashes, prompts, seeds, precision, hardware and complete byte accounting when evaluating results.
 

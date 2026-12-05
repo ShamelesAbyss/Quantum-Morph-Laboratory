@@ -6,7 +6,8 @@
 use crate::prism::scenes::{
     ScopeVisualMode, build_hardware_anatomy_scene, build_qbehavior_dual_scene,
     build_qentangle_constellation_scene, build_qforge_morphogenesis_scene,
-    build_qgenesis_crucible_scene, build_qscope_anatomy_scene, build_singularity_scene,
+    build_qgenesis_crucible_scene, build_qhub_vault_scene, build_qscope_anatomy_scene,
+    build_qsynapse_chamber_scene, build_singularity_scene,
 };
 use crate::prism::{GraphicsPreset, GraphicsSettings, render_prism_viewport};
 use crate::state::{ModelFormat, QmfInspection, save_persisted_state};
@@ -156,18 +157,26 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
     let time_sec = app.start_time.elapsed().as_secs_f32();
     let dt = (1.0 / app.smoothed_fps.max(15.0)).clamp(0.004, 0.05);
     let gpu_name = app.hardware.gpus.first().map(|g| g.name.as_str());
+    let loaded_summary = app.qsynapse.loaded_model_summary();
+    let loaded_ref = loaded_summary
+        .as_ref()
+        .map(|(m, b, v)| (m.as_str(), b.as_str(), *v));
     let scene = build_singularity_scene(
         time_sec,
         app.is_busy(),
         app.busy_label.as_deref(),
         app.persisted.library.len(),
+        app.qsynapse.qhub_model_count(),
         gpu_name,
+        loaded_ref,
+        app.qsynapse.is_generating(),
+        app.qsynapse.active_download_fraction(),
     );
 
     let viewport_h = if app.fullscreen_3d {
         (ui.available_height() - 12.0).max(520.0)
     } else {
-        420.0
+        410.0
     };
     let w = ui.available_width();
     let res = render_prism_viewport(
@@ -189,6 +198,7 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
     }
     if let Some(clicked) = res.clicked_id {
         match clicked.as_str() {
+            "qsynapse" => app.active_tab = NavTab::QSynapse,
             "qscope" => app.active_tab = NavTab::QScope,
             "qentangle" => app.active_tab = NavTab::QEntangle,
             "qforge" => app.active_tab = NavTab::QForge,
@@ -206,15 +216,61 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
         return;
     }
 
-    ui.add_space(12.0);
+    ui.add_space(10.0);
+
+    // Optional First-Run Guided Quick-Start card for ordinary users
+    if !app.persisted.dismissed_onboarding {
+        accent_card().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("WELCOME TO PROJECT NEXUS — LOCAL AI QUICK START")
+                        .color(EMERALD)
+                        .size(12.5)
+                        .strong(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Dismiss guide").clicked() {
+                        app.persisted.dismissed_onboarding = true;
+                        save_persisted_state(&app.persisted);
+                    }
+                });
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Run powerful compressed models locally on consumer GPUs with zero Python — or serve OpenAI & Ollama APIs on loopback :11435.")
+                    .color(TEXT_MUTED)
+                    .size(12.0),
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("1. Discover / Chat in Q-Synapse").clicked() {
+                    app.active_tab = NavTab::QSynapse;
+                }
+                if ui.button("2. Open 3D Q-Hub Model Vault").clicked() {
+                    app.active_tab = NavTab::ModelLibrary;
+                }
+                if ui.button("3. Compress Safetensors in Q-Forge").clicked() {
+                    app.active_tab = NavTab::QForge;
+                }
+                if ui.button("4. Tune Graphics & Font Scale").clicked() {
+                    app.active_tab = NavTab::SystemObservatory;
+                }
+            });
+        });
+        ui.add_space(10.0);
+    }
 
     // Top real-telemetry metric strip (symmetric 4-column grid)
     ui.columns(4, |cols| {
         metric_tile(
             &mut cols[0],
-            "LOCAL LIBRARY",
-            &format!("{} Artifacts", app.persisted.library.len()),
-            "Safetensors, GGUF & QMF (read-only)",
+            "Q-HUB & LIBRARY",
+            &format!(
+                "{} Q-Hub · {} Lib",
+                app.qsynapse.qhub_model_count(),
+                app.persisted.library.len()
+            ),
+            "Shared with `qml list` / `qml serve`",
             CYAN,
         );
         metric_tile(
@@ -274,6 +330,9 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
             {
                 app.scan_directory(dir);
             }
+            if ui.button("Q-Synapse Chat & Agent").clicked() {
+                app.active_tab = NavTab::QSynapse;
+            }
             if ui.button("Q-Scope 3D Anatomy").clicked() {
                 app.active_tab = NavTab::QScope;
             }
@@ -305,7 +364,7 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
     ui.columns(2, |cols| {
         glass_card().show(&mut cols[0], |ui| {
             ui.label(
-                RichText::new("LABORATORY SUBSYSTEM STATUS (13 SAFE-RUST CRATES)")
+                RichText::new("NEXUS ECOSYSTEM SUBSYSTEMS (14 SAFE-RUST CRATES)")
                     .color(AMETHYST)
                     .size(11.5)
                     .strong(),
@@ -313,38 +372,38 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
             ui.add_space(6.0);
             let rows = [
                 (
+                    "Q-Synapse & QML Serve",
+                    "Local Chat, Streaming Reasoning, Agent Tools + OpenAI/Ollama loopback (:11435)",
+                    "ACTIVE",
+                    EMERALD,
+                ),
+                (
+                    "Q-Core GPU Full (NEXUS)",
+                    "Warp-cooperative WGSL kernels, chunked prefill, INT8 KV & persistent prefix reuse",
+                    "ACTIVE",
+                    EMERALD,
+                ),
+                (
+                    "Q-Forge & Q-Hub Vault",
+                    "Disk-backed sharded Safetensors -> QMF v1 compression + shared CLI/GUI registry",
+                    "ACTIVE",
+                    EMERALD,
+                ),
+                (
                     "Q-Scope & Q-Entangle",
                     "3D Neural Anatomy, streaming stats, SVD & Grassmannian constellation",
-                    "ACTIVE",
-                    EMERALD,
-                ),
-                (
-                    "Q-Forge Pipeline",
-                    "Atomic out-of-core Safetensors -> QMF v1 + two-pass streaming MAP",
-                    "ACTIVE",
-                    EMERALD,
-                ),
-                (
-                    "Q-Core GPU Hybrid",
-                    "Persistent VRAM compressed inference (FP16/BF16/INT8/Q4_0/Q4_1/RMQ)",
-                    "ACTIVE",
-                    EMERALD,
-                ),
-                (
-                    "Q-Behavior Observatory",
-                    "Layer activation trajectories, RSA & reversible causal interventions",
                     "ACTIVE",
                     CYAN,
                 ),
                 (
-                    "Q-Genesis Crucible",
-                    "Role-stratified 3D NSGA-II evolution + Genome-to-QMF v1 export",
+                    "Q-Behavior & Q-Genesis",
+                    "Layer activation RSA, causal interventions & 3D Pareto genome evolution",
                     "EXPERIMENTAL",
                     AMBER,
                 ),
                 (
                     "PRISM 3D Renderer",
-                    "Multi-pass WGPU HDR instanced geometry + separable Gaussian bloom",
+                    "Multi-pass WGPU HDR instanced geometry + adaptive inference GPU throttling",
                     "ACTIVE",
                     ULTRAVIOLET,
                 ),
@@ -379,13 +438,56 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
     });
 }
 
-pub fn show_model_library(app: &mut QmlDesktopApp, ui: &mut egui::Ui) {
+pub fn show_model_library(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     section_header(
         ui,
-        "Local Model Library",
-        "Manage local Safetensors, GGUF, and QMF artifacts. Source model files are always opened strictly read-only.",
-        Some(("READ-ONLY SAFE", EMERALD)),
+        "Q-Hub Model Vault & Local Library",
+        "Manage registered Q-Hub compressed bundles plus local Safetensors, GGUF, and QMF files. Source models are always opened strictly read-only.",
+        Some(("Q-HUB VAULT • READ-ONLY SAFE", EMERALD)),
     );
+
+    let time_sec = app.start_time.elapsed().as_secs_f32();
+    let dt = (1.0 / app.smoothed_fps.max(15.0)).clamp(0.004, 0.05);
+    let vault_scene = build_qhub_vault_scene(app.qsynapse.qhub_models(), time_sec);
+    let vault_h = if app.fullscreen_3d {
+        (ui.available_height() - 12.0).max(520.0)
+    } else {
+        290.0
+    };
+    let v_res = render_prism_viewport(
+        ui,
+        ctx,
+        "qhub_model_vault",
+        Vec2::new(ui.available_width(), vault_h),
+        &mut app.cam_qhub,
+        vault_scene,
+        &app.persisted.graphics,
+        app.wgpu_ready,
+        time_sec,
+        dt,
+        None,
+        app.fullscreen_3d,
+    );
+    if v_res.fullscreen_toggled {
+        app.fullscreen_3d = !app.fullscreen_3d;
+    }
+    if let Some(clicked_id) = v_res.clicked_id
+        && let Some(entry) = app
+            .qsynapse
+            .qhub_models()
+            .iter()
+            .find(|m| m.id == clicked_id)
+            .cloned()
+    {
+        app.qsynapse.select_qhub_model(&entry);
+        app.active_tab = NavTab::QSynapse;
+        app.fullscreen_3d = false;
+        return;
+    }
+    if app.fullscreen_3d {
+        return;
+    }
+    ui.add_space(10.0);
 
     glass_card().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -1137,15 +1239,25 @@ pub fn show_qforge(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Conte
             .num_columns(3)
             .spacing([10.0, 8.0])
             .show(ui, |ui| {
-                ui.label("Source Safetensors:");
-                ui.add(egui::TextEdit::singleline(&mut app.forge_source_path).desired_width(460.0));
-                if ui.button("Browse...").clicked()
-                    && let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Safetensors", &["safetensors"])
-                        .pick_file()
-                {
-                    app.forge_source_path = p.display().to_string();
-                }
+                ui.label("Source Safetensors / Checkpoint Dir:");
+                ui.add(egui::TextEdit::singleline(&mut app.forge_source_path).desired_width(400.0));
+                ui.horizontal(|ui| {
+                    if ui.button("File...").clicked()
+                        && let Some(p) = rfd::FileDialog::new()
+                            .add_filter("Safetensors / Index", &["safetensors", "json"])
+                            .pick_file()
+                    {
+                        app.forge_source_path = p.display().to_string();
+                    }
+                    if ui
+                        .button("Sharded Folder...")
+                        .on_hover_text("Select a Hugging Face checkpoint folder containing model.safetensors.index.json")
+                        .clicked()
+                        && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                    {
+                        app.forge_source_path = dir.display().to_string();
+                    }
+                });
                 ui.end_row();
 
                 ui.label("Output QMF v1 Path:");
@@ -1238,6 +1350,10 @@ pub fn show_qforge(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Conte
                         .strong(),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Open in Q-Synapse ->").clicked() {
+                        app.qsynapse.refresh_qhub();
+                        app.active_tab = NavTab::QSynapse;
+                    }
                     export_msg =
                         export_json_report(ui, "Export JSON...", "qforge-report.json", rep);
                 });
@@ -1841,6 +1957,31 @@ pub fn show_qmf_explorer(app: &mut QmlDesktopApp, ui: &mut egui::Ui) {
 }
 
 pub fn show_qsynapse(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    if !app.qsynapse.is_minimal_mode() {
+        let time_sec = app.start_time.elapsed().as_secs_f32();
+        let dt = (1.0 / app.smoothed_fps.max(15.0)).clamp(0.004, 0.05);
+        let summary = app.qsynapse.loaded_model_summary();
+        let loaded_ref = summary
+            .as_ref()
+            .map(|(m, b, v)| (m.as_str(), b.as_str(), *v));
+        let chamber =
+            build_qsynapse_chamber_scene(loaded_ref, app.qsynapse.is_generating(), time_sec);
+        let _ = render_prism_viewport(
+            ui,
+            ctx,
+            "qsynapse_chamber",
+            Vec2::new(ui.available_width(), 155.0),
+            &mut app.cam_qsynapse,
+            chamber,
+            &app.persisted.graphics,
+            app.wgpu_ready,
+            time_sec,
+            dt,
+            None,
+            false,
+        );
+        ui.add_space(8.0);
+    }
     app.qsynapse.show(ui, ctx);
 }
 
@@ -2411,6 +2552,19 @@ pub fn show_system_observatory(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: 
                 changed |= ui
                     .selectable_value(&mut app.persisted.graphics.fps_limit, cap, format!("{cap}"))
                     .changed();
+            }
+            ui.separator();
+            ui.label("UI Font Scale:");
+            changed |= ui
+                .add(
+                    egui::Slider::new(&mut app.persisted.ui_font_scale, 0.85..=1.40)
+                        .fixed_decimals(2)
+                        .suffix("x"),
+                )
+                .changed();
+            if app.persisted.dismissed_onboarding && ui.small_button("Show Quick-Start Guide").clicked() {
+                app.persisted.dismissed_onboarding = false;
+                changed = true;
             }
         });
         if changed {

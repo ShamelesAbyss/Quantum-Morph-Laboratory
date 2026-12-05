@@ -1,8 +1,59 @@
 # Handoff
 
-## Owner-authorized Q-Synapse / PROJECT NEXUS v0.7.0 — active from 2026-12-03
+## PROJECT NEXUS (`v0.7.0`) — Completed Engineering & Validation Record (2026-12-05)
+
+**PROJECT NEXUS (`v0.7.0 — The Independent Intelligence Ecosystem`)** is fully implemented, hardware-validated on NVIDIA RTX 4070 Laptop GPU (8 GB VRAM), and passing all local release gates (`cargo fmt`, strict `cargo clippy --workspace --all-targets -- -D warnings`, full `cargo test --workspace`, `cargo build --workspace --release`, `cargo deny check`, and `scripts/repository_policy.rs`).
+
+### Summary of Delivered Upgrades (`v0.6.5` → `v0.7.0`)
+1. **Phase 1 — Inference Performance Revolution:**
+   - Safe-Rust slice-by-8 IEEE 802.3 CRC-32 (`qml-format`).
+   - Warp-cooperative coalesced `@workgroup_size(32, 8)` WGSL matvec kernels across all 10 quantized matrix formats + `@workgroup_size(64)` Hadamard rotation (`qml-hardware`, `< 1e-4` CPU parity).
+   - Chunked 16-token zero-`lm_head` GPU prefill, zero-`f64` decode sampling, `QCoreBackend::Auto` with explicit `fallback_reason`, persistent multi-turn `SessionKvCache` prefix reuse (`GpuKvCache::truncate`), `top_p`/`top_k`/`repeat_penalty`/`stop`, and cooperative cancellation during both prefill and decode (`qml-runtime`).
+   - **Measured on RTX 4070 (`Qwen2.5-Coder-14B-Instruct`, `qmr200.qmf`, `3.44 GiB`, `3,219.8 MiB` VRAM, `INT8` KV):** `16.41 s` CLI load (`30.8×` faster than `v0.6.5` Q-Synapse), `12.65–14.01 tok/s` decode (`~480–522×` faster than `v0.6.5` Q-Synapse).
+2. **Phase 2 & 3 — Concurrent QML Serve Daemon, OpenAI/Ollama APIs & Public CLI:**
+   - Multi-connection loopback-only HTTP/1.1 daemon (`127.0.0.1:11435`, up to 32 concurrent connections, bounded queue, non-blocking `/health` & `/status` measured at `24.13 ms` *during* live 14.8B GPU generation).
+   - OpenAI (`/v1/models`, `/v1/chat/completions`, `/v1/completions`) + Ollama (`/api/version`, `/api/tags`, `/api/ps`, `/api/show`, `/api/chat`, `/api/generate`) endpoints; loopback management auth token (`X-QML-Token` / `Authorization: Bearer`, HTTP `401` on unauthorized `/shutdown`); Windows inherited non-blocking socket fix (`stream.set_nonblocking(false)`), `Expect: 100-continue`, and graceful `Shutdown::Write` TCP FIN.
+   - 10 new ecosystem CLI commands (`serve`, `status`, `ps`, `stop`, `pull`, `import`, `list`, `show`, `rm`, `run`) preserving all 15 scientific commands.
+3. **Phase 4 & 5 — Shared Q-Hub Registry, Resumable HF Importer & Desktop Q-Forge:**
+   - Persistent shared `ModelRegistry` (`registry.json`) used across CLI, daemon, and desktop GUI; resumable HTTP `Range` downloads with SHA-256 verification, model card viewer, optional masked in-memory HF bearer token, and Safetensors checkpoint compatibility inspector with direct Q-Forge handoff.
+   - Desktop Q-Forge upgraded to disk-backed atomic construction (`forge_path_to_file_atomic_with_options`) supporting single `.safetensors`, `model.safetensors.index.json`, and sharded checkpoint directories, with non-destructive sidecar copying and automatic Q-Hub registration.
+4. **Phase 6, 7 & 8 — Reengineered Q-Synapse, PRISM NEXUS 3D Observatory & Usability:**
+   - Q-Synapse defaults to `Hardware GPU (Auto)` + `INT8 KV Cache`; adds Q-Hub selector, live streaming `<think>` Reasoning view, Experimental Agent Mode (explicit per-tool permissions, safe calculator, strictly path-confined read-only workspace tools, Q-Hub inventory, shell execution disabled), `Top-P`/`Repeat Penalty`, `Ctrl+Enter`/`Esc`, and Immersive vs Minimal Focus mode.
+   - Added live-reactive NEXUS Computational Singularity, interactive 3D Q-Hub Crystalline Model Vault, Q-Synapse Harmonic Intelligence Chamber, adaptive GPU render throttling during active token generation, persisted UI Font Scale (`0.85x–1.40x`), and dismissible First-Run Quick-Start Guide.
+5. **Phase 9 & 10 — Live RTX 4070 Validation & Screenshots:**
+   - Recorded in [`docs/PROJECT_NEXUS_VALIDATION.md`](docs/PROJECT_NEXUS_VALIDATION.md) and [`experiments/nexus-v0.7.0/rtx4070-e2e-validation.json`](experiments/nexus-v0.7.0/rtx4070-e2e-validation.json).
+   - Committed genuine RTX 4070 WGPU captures: `assets/screenshots/nexus-command-center.png`, `assets/screenshots/nexus-qhub-vault.png`, `assets/screenshots/nexus-qsynapse-workspace.png`.
+
+### Next Research & Engineering Priorities (`v0.8.0+`)
+- **Sub-2-Bit Representation Breakthroughs (`1.50–1.75 bpp`):** Investigate Hessian-compensated lattice/trellis quantization (QuIP#/QTIP-style E8 + block-128 GPTQ) to break the sub-2-bit cliff on 7B–32B models.
+- **Batched Multi-Token GPU GEMM Prefill:** Upgrade 16-token chunked matvec prefill to tiled shared-memory GEMM kernels for 4×–8× faster long-prompt prefill (TTFT).
+- **Broader Architecture Support & Automated Benchmarks:** Expand SENTINEL admission beyond Llama/Qwen2/Qwen2.5 (e.g. Mistral/Gemma/Phi explicit rotary & sliding-window paths) and run controlled multi-artifact BF16-vs-QMR task-accuracy comparisons across 14B–32B checkpoints.
+
+---
+
+## Historical — Owner-authorized Q-Synapse / PROJECT NEXUS v0.7.0 — active from 2026-12-03
 
 This new owner request supersedes the historical COLOSSUS/SENTINEL stop instructions below for this milestone only. It authorizes cohesive implementation on `main`, phased validation and commits, and a native public v0.7.0 release only after the requested local download → import → load → loopback serve → interactive chat lifecycle and all repository release gates pass. No release/tag has been made for v0.7.0. Preserve all prior experiments, releases, PRISM, distribution policy, MIT license and exact memorial.
+
+## PROJECT NEXUS v0.7.0 Takeover & Verified v0.6.5 Release Audit (2026-12-05)
+
+Antigravity Orchestrator has taken over development from Manus on `main` starting from the verified `v0.6.5` release checkpoint (`0994e76cb290f6019c0ea40e5a7c824d11b88477`).
+
+- **Verified `v0.6.5 | PROJECT NEXUS Foundation` Public Release:**
+  - Hosted CI run [#47513821505](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/47513821505) on `0994e76cb290f6019c0ea40e5a7c824d11b88477` completed `success` (Ubuntu, Windows, `cargo-deny`).
+  - Hosted Release run [#47514990623](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/47514990623) on tag `v0.6.5` (`0994e76cb290f6019c0ea40e5a7c824d11b88477`) completed `success`.
+  - Independent unauthenticated GitHub API inspection confirmed `draft: false`, `prerelease: false`, `latest`, and all six mandatory release assets (`Windows-x64.exe`, `Windows-x64-Portable.zip`, `Linux-x64.tar.gz`, `Source.tar.gz`, `RELEASE_MANIFEST.json`, `SHA256SUMS.txt`).
+- **Resolved Manus Unfinished Checks:**
+  1. **Release-note byte-for-byte discrepancy — RESOLVED:** Downloaded `Source.tar.gz` and compared `RELEASE_NOTES.md` against both git HEAD (`0994e76c`) and Manus's uncommitted local `HANDOFF.md` working directory (`C:\Users\Shame\OneDrive\Documents\Manus\2026-11-30\vCMgBQ\Quantum-Morph-Laboratory`). The source archive contains pure LF (`40,131` bytes), the Windows checkout contains CRLF (`40,475` bytes), and Manus's working copy contained mixed CRLF/LF (`40,444` bytes). After normalizing `\r\n` → `\n`, all three are **byte-for-byte identical** (`NormEqual == true`).
+  2. **Linux package inspection — COMPLETED:** Downloaded and inspected `Quantum-Morph-Laboratory-v0.6.5-Linux-x64.tar.gz`; verified both compiled binaries (`qml`, `qml-desktop`), `LICENSE`, `README.md`, `RELEASE_NOTES.md`, `HANDOFF.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `AGENTS.md`, `BUILD.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `MASTER_DEVELOPMENT_DIRECTIVE.md`, `SECURITY.md`, and complete `assets/`, `docs/`, `experiments/`, and `research/` trees.
+  3. **Manus Local `HANDOFF.md` Reconciled:** Manus's uncommitted diff only recorded the pre-push local tag creation after CI run `47513821505`; this section supersedes that pre-push note with the verified published release evidence above.
+- **Active `v0.7.0 | PROJECT NEXUS — The Independent Intelligence Ecosystem` Execution Plan (Phases 1–11):**
+  1. **Phase 1 (Inference Performance Revolution):** Hardware GPU default (`GpuFull`) with explicit fallback diagnostics (zero silent CPU fallback), workgroup-cooperative coalesced WGSL matvec kernels across all compressed formats (`INT2_ASYM`, `INT3_ASYM`, `Q4_0`, `Q4_1`, `TERNARY`, `INT8_SYM`, `FP16`, `BF16`, `FP32`, `VQ`), zero-`lm_head` batched GPU prefill, deduplicated Hadamard pre-rotation, session KV-cache prefix reuse, and exposed GPU INT8 KV-cache across QML Serve, CLI, and Desktop.
+  2. **Phase 2 & 3 (Concurrent QML Serve Daemon + OpenAI/Ollama APIs + Public CLI):** Concurrent loopback HTTP daemon (`127.0.0.1:11435` default) with non-blocking control plane (`/health`, `/status`, `/api/ps`, `/api/version`, `/api/tags`, `/cancel`) decoupled from bounded inference queue, management auth token for `/shutdown` and lifecycle ops, full OpenAI + Ollama compatible subsets, and documented `qml serve/status/ps/stop/pull/import/list/show/rm/run` commands while preserving all 15 existing scientific commands.
+  3. **Phase 4 & 5 (Q-Hub Model Ecosystem + Complete Compression Lifecycle):** Shared persistent model registry across CLI, QML Serve, and Desktop; durable bundle contract; resumable SHA-256 verified Hugging Face downloads with community repo + optional auth support; end-to-end HF Safetensors → Q-Forge (sharded + ATLAS) → Q-Hub → QML Serve → Q-Synapse flow.
+  4. **Phase 6 (Reengineered Q-Synapse):** Refined Chat, streaming Reasoning mode, experimental bounded Agent mode with native safe local tool registry and capability detection, and enhanced multi-representation Comparison mode with real RTX 4070 runs.
+  5. **Phase 7 & 8 (PRISM NEXUS Visual Revolution & Usability):** Volumetric NEXUS Command Center, Q-Hub Model Vault, Q-Synapse Intelligence Chamber, adaptive GPU render quality during active inference, onboarding, font scaling, reduced-motion, and persistent preferences.
+  6. **Phase 9–11 (Real RTX 4070 Validation, Security/Maintainability Audit & `v0.7.0` Public Release):** Genuine E2E hardware benchmarks/screenshots, security/concurrency audit, full Windows/Linux CI + `cargo-deny` + repository/release policy gates, and complete 6-asset public GitHub Release.
 
 ## Latest CI repair status — v0.6.5 gate (2026-12-05)
 

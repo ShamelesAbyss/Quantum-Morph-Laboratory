@@ -1,5 +1,5 @@
-//! Native Q-Synapse workspace orchestration. Only Chat is currently executable;
-//! other mode tabs remain explicit, non-operational roadmap surfaces.
+//! Native Q-Synapse workspace orchestration. Chat and conservative emitted-marker
+//! Reasoning are executable; Agent and Comparison remain roadmap surfaces.
 
 use eframe::egui::{self, Color32, RichText};
 use qml_runtime::QCoreBackend;
@@ -94,7 +94,7 @@ pub struct QSynapseState {
     chat_cancel: Option<Arc<AtomicBool>>,
     receiver: Option<Receiver<Event>>,
     worker_active: bool,
-    latest_metrics: Option<String>,
+    latest_metrics: Option<(u64, String)>,
     imported_path: Option<PathBuf>,
 }
 
@@ -273,7 +273,7 @@ impl QSynapseState {
                     self.chat_cancel = None;
                     match result {
                         Ok(metrics) => {
-                            self.latest_metrics = Some(metrics);
+                            self.latest_metrics = Some((conversation_id, metrics));
                             self.status = "Response complete.".to_owned();
                         }
                         Err(error) => {
@@ -667,6 +667,7 @@ impl QSynapseState {
         });
         conversation.updated_unix = now_unix();
         let conversation_id = conversation.id;
+        self.latest_metrics = None;
         let messages = conversation.messages[..conversation.messages.len() - 1].to_vec();
         let request = ChatCompletionRequest {
             model: None,
@@ -1086,12 +1087,8 @@ impl QSynapseState {
         ui.add_space(6.0);
         self.draw_model_panel(ui, ctx);
         ui.separator();
-        if self.mode != Mode::Chat {
+        if matches!(self.mode, Mode::Agent | Mode::Comparison) {
             let (name, note) = match self.mode {
-                Mode::Reasoning => (
-                    "Reasoning mode",
-                    "Only explicitly emitted supported reasoning tokens may be separated. The current ChatML-only path does not claim or synthesize hidden reasoning.",
-                ),
                 Mode::Agent => (
                     "Agent mode",
                     "No model-validated structured tool calling or sandboxed execution is enabled yet. No commands or files are executed from generated text.",
@@ -1100,7 +1097,7 @@ impl QSynapseState {
                     "Comparison laboratory",
                     "Synchronized multi-representation runs and reproducible report export are not yet wired to Q-Core.",
                 ),
-                Mode::Chat => unreachable!(),
+                Mode::Chat | Mode::Reasoning => unreachable!(),
             };
             ui.group(|ui| {
                 ui.heading(name);
@@ -1114,6 +1111,7 @@ impl QSynapseState {
     }
 
     fn draw_chat(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let selected_conversation_id = self.conversations.get(self.selected).map(|c| c.id);
         ui.columns(2, |columns| {
             let side = &mut columns[0];
             side.set_min_width(235.0);
@@ -1175,6 +1173,11 @@ impl QSynapseState {
             let main = &mut columns[1];
             let title = self.conversations.get(self.selected).map(|c| c.title.clone()).unwrap_or_else(|| "Conversation".into());
             main.heading(title);
+            let reasoning_mode = self.mode == Mode::Reasoning;
+            if reasoning_mode {
+                main.label("Only complete literal <think>...</think> spans actually emitted by the model are separated. Other text stays ordinary output; Copy/export retain the unedited raw message, and no hidden reasoning is inferred.");
+                main.weak("Metrics below are total Q-Core/service metrics when available; separate reasoning-token and reasoning-duration measurements are not exposed.");
+            }
             let mut regenerate = false;
             let mut resend_edited: Option<(usize, String)> = None;
             egui::ScrollArea::vertical().max_height(400.0).stick_to_bottom(true).show(main, |ui| {
@@ -1193,6 +1196,23 @@ impl QSynapseState {
                                 ui.add(egui::TextEdit::multiline(&mut message.content).desired_rows(2).desired_width(f32::INFINITY));
                                 if !self.worker_active && ui.small_button("Resend edited prompt").clicked() {
                                     resend_edited = Some((index, message.content.clone()));
+                                }
+                            } else if reasoning_mode {
+                                let parsed = parse_emitted_reasoning(&message.content);
+                                if parsed.detected {
+                                    egui::CollapsingHeader::new("Emitted reasoning · literal think markers")
+                                        .default_open(true)
+                                        .show(ui, |ui| show_markdown(ui, &parsed.reasoning));
+                                    ui.separator();
+                                    ui.strong("Response");
+                                    show_markdown(ui, &parsed.answer);
+                                } else {
+                                    ui.weak(if self.worker_active {
+                                        "No complete supported reasoning-marker pair is present yet; the current output remains unmodified."
+                                    } else {
+                                        "No complete supported reasoning-marker pair was emitted; showing the ordinary response unchanged."
+                                    });
+                                    show_markdown(ui, &message.content);
                                 }
                             } else {
                                 show_markdown(ui, &message.content);
@@ -1217,7 +1237,9 @@ impl QSynapseState {
                     self.status = "Cancellation requested; current generated text will be retained.".into();
                 }
             });
-            if let Some(metrics) = &self.latest_metrics { main.label(RichText::new(metrics).color(Color32::from_rgb(100, 216, 187))); }
+            if let Some(metrics) = metrics_for_conversation(&self.latest_metrics, selected_conversation_id) {
+                main.label(RichText::new(metrics).color(Color32::from_rgb(100, 216, 187)));
+            }
             main.label(RichText::new(&self.status).color(Color32::from_rgb(144, 156, 188)));
         });
     }
@@ -1669,12 +1691,69 @@ fn is_verified_importable_hub_qmf_file(file: &HubFile) -> bool {
     is_importable_hub_qmf_filename(&file.rfilename) && file.lfs.is_some()
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct EmittedReasoning {
+    detected: bool,
+    reasoning: String,
+    answer: String,
+}
+
+/// Split only complete literal `<think>...</think>` spans from emitted text.
+/// The caller retains the original source string for copy, storage, and export.
+fn parse_emitted_reasoning(raw: &str) -> EmittedReasoning {
+    const OPEN: &str = "<think>";
+    const CLOSE: &str = "</think>";
+
+    let mut parsed = EmittedReasoning::default();
+    let mut cursor = 0;
+    while cursor < raw.len() {
+        let remaining = &raw[cursor..];
+        let Some(open_offset) = remaining.find(OPEN) else {
+            parsed.answer.push_str(remaining);
+            break;
+        };
+        let open = cursor + open_offset;
+        let reasoning_start = open + OPEN.len();
+        let Some(close_offset) = raw[reasoning_start..].find(CLOSE) else {
+            // An incomplete or malformed marker pair is ordinary text.
+            parsed.answer.push_str(&raw[cursor..]);
+            break;
+        };
+        let close = reasoning_start + close_offset;
+        let after_close = close + CLOSE.len();
+        parsed.answer.push_str(&raw[cursor..open]);
+        if parsed.detected && !parsed.reasoning.ends_with('\n') {
+            parsed.reasoning.push('\n');
+        }
+        parsed.reasoning.push_str(&raw[reasoning_start..close]);
+        parsed.detected = true;
+        cursor = after_close;
+    }
+    if raw.is_empty() {
+        parsed.answer.clear();
+    }
+    if !parsed.detected {
+        parsed.answer = raw.to_owned();
+    }
+    parsed
+}
+
+fn metrics_for_conversation(
+    latest: &Option<(u64, String)>,
+    selected_id: Option<u64>,
+) -> Option<&str> {
+    let selected_id = selected_id?;
+    latest.as_ref().and_then(|(conversation_id, metrics)| {
+        (*conversation_id == selected_id).then_some(metrics.as_str())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         Conversation, MAX_HISTORY_FILE_BYTES, highlight_code, inline_markdown,
         is_importable_hub_qmf_filename, is_verified_importable_hub_qmf_file, load_conversations,
-        now_unix,
+        metrics_for_conversation, now_unix, parse_emitted_reasoning,
     };
     use qml_serve::{ChatMessage, HubFile, LfsMetadata};
     use std::fs;
@@ -1743,6 +1822,52 @@ mod tests {
         ] {
             assert!(!is_importable_hub_qmf_filename(name), "accepted {name:?}");
         }
+    }
+
+    #[test]
+    fn reasoning_mode_keeps_ordinary_model_output_unmodified() {
+        let ordinary = "I can help with that. No private reasoning is provided.";
+        let parsed = parse_emitted_reasoning(ordinary);
+        assert!(!parsed.detected);
+        assert!(parsed.reasoning.is_empty());
+        assert_eq!(parsed.answer, ordinary);
+    }
+
+    #[test]
+    fn reasoning_mode_separates_only_complete_emitted_think_spans() {
+        let raw = "preamble<think>emitted trace</think>answer";
+        let parsed = parse_emitted_reasoning(raw);
+        assert!(parsed.detected);
+        assert_eq!(parsed.reasoning, "emitted trace");
+        assert_eq!(parsed.answer, "preambleanswer");
+        assert_eq!(raw, "preamble<think>emitted trace</think>answer");
+
+        let multiple =
+            parse_emitted_reasoning("<think>first</think>middle<think>second</think>end");
+        assert!(multiple.detected);
+        assert_eq!(multiple.reasoning, "first\nsecond");
+        assert_eq!(multiple.answer, "middleend");
+    }
+
+    #[test]
+    fn incomplete_or_orphan_reasoning_markers_remain_ordinary_text() {
+        for raw in ["before<think>unfinished", "</think>orphan", "plain"] {
+            let parsed = parse_emitted_reasoning(raw);
+            assert!(!parsed.detected, "misclassified {raw:?}");
+            assert!(parsed.reasoning.is_empty());
+            assert_eq!(parsed.answer, raw);
+        }
+    }
+
+    #[test]
+    fn latest_metrics_are_not_reused_for_another_conversation() {
+        let latest = Some((42, "tokens=12 · total=3.0s".to_owned()));
+        assert_eq!(
+            metrics_for_conversation(&latest, Some(42)),
+            Some("tokens=12 · total=3.0s")
+        );
+        assert_eq!(metrics_for_conversation(&latest, Some(7)), None);
+        assert_eq!(metrics_for_conversation(&latest, None), None);
     }
 
     #[test]

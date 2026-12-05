@@ -263,6 +263,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         Some([name]) => match name.as_str() {
             "LlamaForCausalLM" => Some("llama"),
             "Qwen2ForCausalLM" => Some("qwen2"),
+            "Qwen3ForCausalLM" => Some("qwen3"),
             _ => return Err(invalid(format!("unsupported architecture {name:?}"))),
         },
         Some(_) => {
@@ -272,7 +273,11 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         }
     };
     let family = match (raw.model_type.as_deref(), from_arch) {
-        (Some(model @ ("llama" | "qwen2")), arch) if arch.is_none_or(|arch| arch == model) => model,
+        (Some(model @ ("llama" | "qwen2" | "qwen3")), arch)
+            if arch.is_none_or(|arch| arch == model) =>
+        {
+            model
+        }
         (None, Some(arch)) => arch,
         (None, None) => {
             return Err(invalid(
@@ -324,22 +329,27 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             KvHeads::Missing | KvHeads::Provided(None) => raw.num_attention_heads,
             KvHeads::Provided(Some(heads)) => heads,
         },
+        head_dim: raw
+            .head_dim
+            .filter(|_| family == "qwen3")
+            .filter(|&hd| hd.saturating_mul(raw.num_attention_heads) != raw.hidden_size),
         rms_norm_eps: raw.rms_norm_eps.unwrap_or(1e-6),
         rope_theta: theta.unwrap_or(10_000.0),
-        max_seq_len: raw.max_position_embeddings.unwrap_or(if family == "qwen2" {
-            32768
-        } else {
-            2048
+        max_seq_len: raw.max_position_embeddings.unwrap_or(match family {
+            "qwen2" => 32768,
+            "qwen3" => 40960,
+            _ => 2048,
         }),
         tie_word_embeddings: raw.tie_word_embeddings,
     };
     cfg.validate()?;
-    for (name, dim) in [("head_dim", raw.head_dim), ("rotary_dim", raw.rotary_dim)] {
-        if dim.is_some_and(|dim| dim != cfg.head_dim()) {
-            return Err(invalid(format!(
-                "{name} must match hidden_size / num_attention_heads (full-head RoPE)"
-            )));
-        }
+    if family != "qwen3" && raw.head_dim.is_some_and(|dim| dim != cfg.head_dim()) {
+        return Err(invalid(
+            "head_dim must match hidden_size / num_attention_heads (full-head RoPE)",
+        ));
+    }
+    if raw.rotary_dim.is_some_and(|dim| dim != cfg.head_dim()) {
+        return Err(invalid("rotary_dim must match head_dim (full-head RoPE)"));
     }
     if let Some(types) = raw.layer_types {
         if types.len() != cfg.num_layers || types.iter().any(|kind| kind != "full_attention") {

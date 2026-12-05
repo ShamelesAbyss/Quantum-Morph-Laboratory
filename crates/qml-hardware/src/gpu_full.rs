@@ -234,6 +234,57 @@ fn main(
 }
 "#;
 
+/// WGSL in-place per-head RMSNorm (Qwen3 `q_norm`/`k_norm`): one 64-thread workgroup per head.
+const HEAD_RMSNORM_WGSL: &str = r#"
+struct HeadNormParams {
+    head_dim: u32,
+    eps: f32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: HeadNormParams;
+@group(0) @binding(1) var<storage, read_write> data: array<f32>;
+@group(0) @binding(2) var<storage, read> weight: array<f32>;
+
+var<workgroup> sh_sum: array<f32, 64>;
+
+@compute @workgroup_size(64)
+fn main(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let tid = lid.x;
+    let hd = params.head_dim;
+    let base = wid.x * hd;
+    var acc: f32 = 0.0;
+    var d: u32 = tid;
+    while (d < hd) {
+        let v = data[base + d];
+        acc += v * v;
+        d += 64u;
+    }
+    sh_sum[tid] = acc;
+    workgroupBarrier();
+
+    var stride: u32 = 32u;
+    while (stride > 0u) {
+        if (tid < stride) {
+            sh_sum[tid] += sh_sum[tid + stride];
+        }
+        workgroupBarrier();
+        stride = stride >> 1u;
+    }
+
+    let inv_rms = inverseSqrt(sh_sum[0] / f32(hd) + params.eps);
+    d = tid;
+    while (d < hd) {
+        data[base + d] = data[base + d] * inv_rms * weight[d];
+        d += 64u;
+    }
+}
+"#;
+
 /// WGSL in-place RoPE on Q and K heads + write K and V into persistent VRAM KV-cache at `pos`.
 const ROPE_AND_KV_APPEND_WGSL: &str = r#"
 struct StepParams {
@@ -738,6 +789,7 @@ pub struct GpuFullConfig {
     pub num_layers: usize,
     pub num_heads: usize,
     pub num_kv_heads: usize,
+    pub head_dim: usize,
     pub rms_norm_eps: f64,
     pub rope_theta: f64,
     pub max_kv_len: usize,
@@ -753,13 +805,15 @@ pub enum GpuFullOperator {
     },
 }
 
-/// Layer weights & optional biases handed to [`GpuFullModel::new`].
+/// Layer weights & optional biases/norms handed to [`GpuFullModel::new`].
 pub struct GpuFullLayerSpec {
     pub input_norm: Vec<f64>,
     pub q_proj: GpuFullOperator,
     pub q_bias: Option<Vec<f64>>,
+    pub q_norm: Option<Vec<f64>>,
     pub k_proj: GpuFullOperator,
     pub k_bias: Option<Vec<f64>>,
+    pub k_norm: Option<Vec<f64>>,
     pub v_proj: GpuFullOperator,
     pub v_bias: Option<Vec<f64>>,
     pub o_proj: GpuFullOperator,
@@ -840,8 +894,10 @@ struct BoundLayer {
     input_norm_bg: wgpu::BindGroup,
     q_proj: BoundOperator,
     q_bias_add: Option<(wgpu::BindGroup, u32)>,
+    q_norm_bg: Option<wgpu::BindGroup>,
     k_proj: BoundOperator,
     k_bias_add: Option<(wgpu::BindGroup, u32)>,
+    k_norm_bg: Option<wgpu::BindGroup>,
     v_proj: BoundOperator,
     v_bias_add: Option<(wgpu::BindGroup, u32)>,
     o_proj: BoundOperator,
@@ -852,12 +908,13 @@ struct BoundLayer {
     _owned_bufs: Vec<wgpu::Buffer>,
 }
 
-/// Complete Full GPU-Resident Transformer runtime executing all layers + `lm_head` in a
-/// single `CommandEncoder` submission per token with zero intermediate CPU readbacks.
+/// Complete Full or Split-Prefix GPU-Resident Transformer runtime executing GPU-resident layers
+/// in a single `CommandEncoder` submission per token with zero intermediate layer readbacks.
 pub struct GpuFullModel {
     engine: Arc<WgpuMatvecEngine>,
     config: GpuFullConfig,
     pipeline_rmsnorm: wgpu::ComputePipeline,
+    pipeline_head_rmsnorm: wgpu::ComputePipeline,
     pipeline_hadamard: wgpu::ComputePipeline,
     pipeline_hadamard_64: wgpu::ComputePipeline,
     pipeline_rope_kv: wgpu::ComputePipeline,
@@ -874,17 +931,18 @@ pub struct GpuFullModel {
     prefill_embed_stage_buf: wgpu::Buffer,
     prefill_step_stage_buf: wgpu::Buffer,
     hidden_buf: wgpu::Buffer,
+    hidden_readback_buf: wgpu::Buffer,
     q_buf: wgpu::Buffer,
     k_buf: wgpu::Buffer,
     v_buf: wgpu::Buffer,
     attn_out_buf: wgpu::Buffer,
-    logits_buf: wgpu::Buffer,
-    logits_readback_buf: wgpu::Buffer,
+    logits_buf: Option<wgpu::Buffer>,
+    logits_readback_buf: Option<wgpu::Buffer>,
     attn_res_add_bg: wgpu::BindGroup,
     mlp_res_add_bg: wgpu::BindGroup,
     swiglu_bg: wgpu::BindGroup,
-    final_norm_bg: wgpu::BindGroup,
-    lm_head: BoundOperator,
+    final_norm_bg: Option<wgpu::BindGroup>,
+    lm_head: Option<BoundOperator>,
     layers: Vec<BoundLayer>,
     _shared_bufs: Vec<wgpu::Buffer>,
     vram_runtime_bytes: u64,
@@ -910,16 +968,29 @@ impl GpuFullModel {
         final_norm: Vec<f64>,
         lm_head: GpuFullOperator,
     ) -> Result<Self, GpuComputeError> {
+        Self::new_with_split(engine, config, layer_specs, Some(final_norm), Some(lm_head))
+    }
+
+    /// Construct a GPU-resident Full or Split-Prefix runtime (`final_norm` / `lm_head` omitted
+    /// when tail layers run on CPU in Adaptive Split Residency).
+    pub fn new_with_split(
+        engine: Arc<WgpuMatvecEngine>,
+        config: GpuFullConfig,
+        layer_specs: Vec<GpuFullLayerSpec>,
+        final_norm: Option<Vec<f64>>,
+        lm_head: Option<GpuFullOperator>,
+    ) -> Result<Self, GpuComputeError> {
         let device = &engine.device;
-        let head_dim = config.hidden_size / config.num_heads;
-        if head_dim > 256 {
+        let head_dim = config.head_dim;
+        if head_dim == 0 || head_dim > 256 || !head_dim.is_multiple_of(2) {
             return Err(GpuComputeError::DimensionExceedsScratch {
                 dim: head_dim,
                 max_dim: 256,
             });
         }
+        let q_dim = config.num_heads * head_dim;
         let kv_dim = config.num_kv_heads * head_dim;
-        let max_inner = config.hidden_size.max(config.intermediate_size);
+        let max_inner = config.hidden_size.max(config.intermediate_size).max(q_dim);
 
         let mk_shader = |label, src: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -928,6 +999,7 @@ impl GpuFullModel {
             })
         };
         let sh_norm = mk_shader("qml-full-rmsnorm", RMSNORM_WGSL);
+        let sh_head_norm = mk_shader("qml-full-head-rmsnorm", HEAD_RMSNORM_WGSL);
         let sh_had = mk_shader("qml-full-hadamard", HADAMARD_FWD_WGSL);
         let sh_had_64 = mk_shader("qml-full-hadamard-64", HADAMARD_FWD_64_WGSL);
         let sh_rope = mk_shader("qml-full-rope-kv", ROPE_AND_KV_APPEND_WGSL);
@@ -972,6 +1044,10 @@ impl GpuFullModel {
             label: Some("full-norm-bgl"),
             entries: &[u_entry, ro(1), ro(2), rw(3)],
         });
+        let bgl_head_norm = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("full-head-norm-bgl"),
+            entries: &[u_entry, rw(1), ro(2)],
+        });
         let bgl_had = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-had-bgl"),
             entries: &[u_entry, ro(1), ro(2), rw(3)],
@@ -1014,6 +1090,8 @@ impl GpuFullModel {
         };
 
         let pipeline_rmsnorm = mk_pipe("full-rmsnorm-pipe", &bgl_norm, &sh_norm);
+        let pipeline_head_rmsnorm =
+            mk_pipe("full-head-rmsnorm-pipe", &bgl_head_norm, &sh_head_norm);
         let pipeline_hadamard = mk_pipe("full-had-pipe", &bgl_had, &sh_had);
         let pipeline_hadamard_64 = mk_pipe("full-had-64-pipe", &bgl_had, &sh_had_64);
         let pipeline_rope_kv = mk_pipe("full-rope-kv-pipe", &bgl_rope_kv, &sh_rope);
@@ -1038,18 +1116,20 @@ impl GpuFullModel {
         let hidden_buf = mk_buf(
             "full-hidden",
             config.hidden_size,
-            wgpu::BufferUsages::COPY_DST,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         );
+        let hidden_readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("full-hidden-readback"),
+            size: (GPU_PREFILL_CHUNK_SIZE * config.hidden_size.max(1)) as u64 * f32_sz,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let norm_buf = mk_buf("full-norm", config.hidden_size, wgpu::BufferUsages::empty());
         let rot_buf = mk_buf("full-rot", max_inner, wgpu::BufferUsages::empty());
-        let q_buf = mk_buf("full-q", config.hidden_size, wgpu::BufferUsages::empty());
+        let q_buf = mk_buf("full-q", q_dim, wgpu::BufferUsages::empty());
         let k_buf = mk_buf("full-k", kv_dim, wgpu::BufferUsages::empty());
         let v_buf = mk_buf("full-v", kv_dim, wgpu::BufferUsages::empty());
-        let attn_out_buf = mk_buf(
-            "full-attn-out",
-            config.hidden_size,
-            wgpu::BufferUsages::empty(),
-        );
+        let attn_out_buf = mk_buf("full-attn-out", q_dim, wgpu::BufferUsages::empty());
         let proj_tmp_buf = mk_buf(
             "full-proj-tmp",
             config.hidden_size,
@@ -1066,21 +1146,30 @@ impl GpuFullModel {
             wgpu::BufferUsages::empty(),
         );
         let echo_mid_buf = mk_buf("full-echo-mid", 256, wgpu::BufferUsages::empty());
+        let echo_delta_elems = if lm_head.is_some() {
+            max_inner.max(config.vocab_size)
+        } else {
+            max_inner
+        };
         let echo_delta_buf = mk_buf(
             "full-echo-delta",
-            max_inner.max(config.vocab_size),
+            echo_delta_elems,
             wgpu::BufferUsages::empty(),
         );
-        let logits_buf = mk_buf(
-            "full-logits",
-            config.vocab_size,
-            wgpu::BufferUsages::COPY_SRC,
-        );
-        let logits_readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("full-logits-readback"),
-            size: (config.vocab_size.max(1) as u64) * f32_sz,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let logits_buf = lm_head.as_ref().map(|_| {
+            mk_buf(
+                "full-logits",
+                config.vocab_size,
+                wgpu::BufferUsages::COPY_SRC,
+            )
+        });
+        let logits_readback_buf = lm_head.as_ref().map(|_| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("full-logits-readback"),
+                size: (config.vocab_size.max(1) as u64) * f32_sz,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
 
         let step_params_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1112,10 +1201,30 @@ impl GpuFullModel {
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
+        let head_norm_params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("full-head-norm-params"),
+            contents: bytemuck::bytes_of(&RmsNormParams {
+                len: head_dim as u32,
+                eps: config.rms_norm_eps as f32,
+                _pad0: 0,
+                _pad1: 0,
+            }),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let hidden_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("full-hidden-len"),
             contents: bytemuck::bytes_of(&VecLenParams {
                 len: config.hidden_size as u32,
+                _pad0: 0,
+                _pad1: 0,
+                _pad2: 0,
+            }),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let q_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("full-q-len"),
+            contents: bytemuck::bytes_of(&VecLenParams {
+                len: q_dim as u32,
                 _pad0: 0,
                 _pad1: 0,
                 _pad2: 0,
@@ -1143,11 +1252,17 @@ impl GpuFullModel {
             usage: wgpu::BufferUsages::UNIFORM,
         });
 
-        let mut vram_runtime_bytes: u64 = ((config.hidden_size * 5
+        let mut vram_runtime_bytes: u64 = ((config.hidden_size * (3 + GPU_PREFILL_CHUNK_SIZE * 2)
+            + q_dim * 2
             + kv_dim * 2
-            + max_inner * 2
+            + max_inner
+            + echo_delta_elems
             + config.intermediate_size * 2
-            + config.vocab_size * 2
+            + if lm_head.is_some() {
+                config.vocab_size * 2
+            } else {
+                0
+            }
             + 256) as u64)
             * f32_sz;
 
@@ -1357,11 +1472,45 @@ impl GpuFullModel {
                 Some((bg, wg))
             };
 
-            let q_bias_add = make_bias(spec.q_bias, &q_buf, &hidden_len_buf);
+            let q_bias_add = make_bias(spec.q_bias, &q_buf, &q_len_buf);
             let k_bias_add = make_bias(spec.k_bias, &k_buf, &kv_len_buf);
             let v_bias_add = make_bias(spec.v_bias, &v_buf, &kv_len_buf);
 
-            let q_proj = bind_op(spec.q_proj, &norm_buf, &q_buf, &hidden_len_buf);
+            let mut make_head_norm =
+                |norm: Option<Vec<f64>>, target_buf: &wgpu::Buffer| -> Option<wgpu::BindGroup> {
+                    let w = norm?;
+                    let wf32: Vec<f32> = w.iter().map(|&v| v as f32).collect();
+                    let w_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("layer-head-norm"),
+                        contents: bytemuck::cast_slice(&wf32),
+                        usage: wgpu::BufferUsages::STORAGE,
+                    });
+                    vram_runtime_bytes += (wf32.len() as u64) * f32_sz;
+                    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("layer-head-norm-bg"),
+                        layout: &bgl_head_norm,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: head_norm_params_buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: target_buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: w_buf.as_entire_binding(),
+                            },
+                        ],
+                    });
+                    owned.push(w_buf);
+                    Some(bg)
+                };
+            let q_norm_bg = make_head_norm(spec.q_norm, &q_buf);
+            let k_norm_bg = make_head_norm(spec.k_norm, &k_buf);
+
+            let q_proj = bind_op(spec.q_proj, &norm_buf, &q_buf, &q_len_buf);
             let mut k_proj = bind_op(spec.k_proj, &norm_buf, &k_buf, &kv_len_buf);
             let mut v_proj = bind_op(spec.v_proj, &norm_buf, &v_buf, &kv_len_buf);
             let op_preserves_rot = |op: &BoundOperator| {
@@ -1408,8 +1557,10 @@ impl GpuFullModel {
                 input_norm_bg,
                 q_proj,
                 q_bias_add,
+                q_norm_bg,
                 k_proj,
                 k_bias_add,
+                k_norm_bg,
                 v_proj,
                 v_bias_add,
                 o_proj: bind_op(spec.o_proj, &attn_out_buf, &proj_tmp_buf, &hidden_len_buf),
@@ -1421,46 +1572,54 @@ impl GpuFullModel {
             });
         }
 
-        let final_norm_f32: Vec<f32> = final_norm.iter().map(|&v| v as f32).collect();
-        let final_norm_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("final-norm-w"),
-            contents: bytemuck::cast_slice(&final_norm_f32),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-        let final_norm_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("final-norm-bg"),
-            layout: &bgl_norm,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: norm_params_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: hidden_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: final_norm_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: norm_buf.as_entire_binding(),
-                },
-            ],
-        });
-
-        let vocab_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("full-vocab-len"),
-            contents: bytemuck::bytes_of(&VecLenParams {
-                len: config.vocab_size as u32,
-                _pad0: 0,
-                _pad1: 0,
-                _pad2: 0,
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let lm_head_bound = bind_op(lm_head, &norm_buf, &logits_buf, &vocab_len_buf);
+        let mut extra_shared_bufs: Vec<wgpu::Buffer> = Vec::new();
+        let (final_norm_bg, lm_head_bound) = match (final_norm, lm_head, logits_buf.as_ref()) {
+            (Some(fnorm), Some(head), Some(lbuf)) => {
+                let final_norm_f32: Vec<f32> = fnorm.iter().map(|&v| v as f32).collect();
+                let final_norm_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("final-norm-w"),
+                    contents: bytemuck::cast_slice(&final_norm_f32),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+                let fn_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("final-norm-bg"),
+                    layout: &bgl_norm,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: norm_params_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: hidden_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: final_norm_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: norm_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+                let vocab_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("full-vocab-len"),
+                    contents: bytemuck::bytes_of(&VecLenParams {
+                        len: config.vocab_size as u32,
+                        _pad0: 0,
+                        _pad1: 0,
+                        _pad2: 0,
+                    }),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let head_bound = bind_op(head, &norm_buf, lbuf, &vocab_len_buf);
+                extra_shared_bufs.push(vocab_len_buf);
+                extra_shared_bufs.push(final_norm_buf);
+                (Some(fn_bg), Some(head_bound))
+            }
+            _ => (None, None),
+        };
 
         let attn_res_add_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("attn-res-add-bg"),
@@ -1517,10 +1676,28 @@ impl GpuFullModel {
             ],
         });
 
+        let mut shared_bufs = vec![
+            norm_buf,
+            rot_buf,
+            proj_tmp_buf,
+            gate_buf,
+            up_buf,
+            echo_mid_buf,
+            echo_delta_buf,
+            norm_params_buf,
+            head_norm_params_buf,
+            hidden_len_buf,
+            q_len_buf,
+            kv_len_buf,
+            inter_len_buf,
+        ];
+        shared_bufs.extend(extra_shared_bufs);
+
         Ok(Self {
             engine,
             config,
             pipeline_rmsnorm,
+            pipeline_head_rmsnorm,
             pipeline_hadamard,
             pipeline_hadamard_64,
             pipeline_rope_kv,
@@ -1537,6 +1714,7 @@ impl GpuFullModel {
             prefill_embed_stage_buf,
             prefill_step_stage_buf,
             hidden_buf,
+            hidden_readback_buf,
             q_buf,
             k_buf,
             v_buf,
@@ -1549,27 +1727,17 @@ impl GpuFullModel {
             final_norm_bg,
             lm_head: lm_head_bound,
             layers,
-            _shared_bufs: vec![
-                norm_buf,
-                rot_buf,
-                proj_tmp_buf,
-                gate_buf,
-                up_buf,
-                echo_mid_buf,
-                echo_delta_buf,
-                norm_params_buf,
-                hidden_len_buf,
-                kv_len_buf,
-                inter_len_buf,
-                vocab_len_buf,
-                final_norm_buf,
-            ],
+            _shared_bufs: shared_bufs,
             vram_runtime_bytes,
         })
     }
 
     pub fn vram_runtime_bytes(&self) -> u64 {
         self.vram_runtime_bytes
+    }
+
+    pub fn gpu_layers(&self) -> usize {
+        self.layers.len()
     }
 
     /// Allocate a persistent GPU-resident FP32 KV-cache for up to `max_kv_len` tokens.
@@ -1580,21 +1748,22 @@ impl GpuFullModel {
     /// Allocate a persistent GPU-resident KV-cache (`Fp32` or `~3.88x` smaller `Int8`) in VRAM.
     pub fn create_kv_cache_with_mode(&self, max_kv_len: usize, mode: GpuKvMode) -> GpuKvCache {
         let len = max_kv_len.min(self.config.max_kv_len).max(1);
-        let head_dim = self.config.hidden_size / self.config.num_heads;
+        let head_dim = self.config.head_dim;
         let effective_mode = if mode == GpuKvMode::Int8 && head_dim.is_multiple_of(4) {
             GpuKvMode::Int8
         } else {
             GpuKvMode::Fp32
         };
         let kv_dim = self.config.num_kv_heads * head_dim;
-        let mut k_bufs = Vec::with_capacity(self.config.num_layers);
-        let mut v_bufs = Vec::with_capacity(self.config.num_layers);
+        let gpu_layers = self.layers.len();
+        let mut k_bufs = Vec::with_capacity(gpu_layers);
+        let mut v_bufs = Vec::with_capacity(gpu_layers);
         let mut scale_bufs = Vec::new();
-        let mut rope_kv_bgs = Vec::with_capacity(self.config.num_layers);
-        let mut attn_bgs = Vec::with_capacity(self.config.num_layers);
+        let mut rope_kv_bgs = Vec::with_capacity(gpu_layers);
+        let mut attn_bgs = Vec::with_capacity(gpu_layers);
         let mut total_kv_bytes: u64 = 0;
 
-        for _ in 0..self.config.num_layers {
+        for _ in 0..gpu_layers {
             match effective_mode {
                 GpuKvMode::Fp32 => {
                     let per_buf_bytes = (len * kv_dim * std::mem::size_of::<f32>()) as u64;
@@ -1822,18 +1991,28 @@ impl GpuFullModel {
             pass.set_bind_group(0, &layer.input_norm_bg, &[]);
             pass.dispatch_workgroups(1, 1, 1);
 
-            // 2. Q, K, V compressed projections (+ optional Qwen2 biases)
+            // 2. Q, K, V compressed projections (+ optional Qwen2 biases & Qwen3 per-head RMSNorm)
             self.dispatch_op(pass, &layer.q_proj);
             if let Some((bg, wg)) = &layer.q_bias_add {
                 pass.set_pipeline(&self.pipeline_vec_add);
                 pass.set_bind_group(0, bg, &[]);
                 pass.dispatch_workgroups(*wg, 1, 1);
             }
+            if let Some(bg) = &layer.q_norm_bg {
+                pass.set_pipeline(&self.pipeline_head_rmsnorm);
+                pass.set_bind_group(0, bg, &[]);
+                pass.dispatch_workgroups(self.config.num_heads as u32, 1, 1);
+            }
             self.dispatch_op(pass, &layer.k_proj);
             if let Some((bg, wg)) = &layer.k_bias_add {
                 pass.set_pipeline(&self.pipeline_vec_add);
                 pass.set_bind_group(0, bg, &[]);
                 pass.dispatch_workgroups(*wg, 1, 1);
+            }
+            if let Some(bg) = &layer.k_norm_bg {
+                pass.set_pipeline(&self.pipeline_head_rmsnorm);
+                pass.set_bind_group(0, bg, &[]);
+                pass.dispatch_workgroups(self.config.num_kv_heads as u32, 1, 1);
             }
             self.dispatch_op(pass, &layer.v_proj);
             if let Some((bg, wg)) = &layer.v_bias_add {
@@ -1905,81 +2084,9 @@ impl GpuFullModel {
         }
     }
 
-    /// Execute a COMPLETE transformer forward pass for one token (`embed_vec` at `position`)
-    /// inside a **SINGLE GPU `CommandEncoder` submission**, returning `vocab_size` `f32` logits.
-    pub fn forward_embedding_f32(
-        &self,
-        embed_vec: &[f64],
-        position: usize,
-        cache: &mut GpuKvCache,
-    ) -> Result<Vec<f32>, GpuComputeError> {
-        if position >= cache.max_kv_len {
-            return Err(GpuComputeError::DimensionExceedsScratch {
-                dim: position,
-                max_dim: cache.max_kv_len,
-            });
-        }
-        let head_dim = self.config.hidden_size / self.config.num_heads;
-        let kv_dim = self.config.num_kv_heads * head_dim;
-        let seq_len = position + 1;
-        cache.seq_len = cache.seq_len.max(seq_len);
-
-        let _guard = self
-            .engine
-            .exec_lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-
-        let embed_f32: Vec<f32> = embed_vec.iter().map(|&v| v as f32).collect();
-        self.engine
-            .queue
-            .write_buffer(&self.hidden_buf, 0, bytemuck::cast_slice(&embed_f32));
-
-        let step = StepParams {
-            pos: position as u32,
-            seq_len: seq_len as u32,
-            num_heads: self.config.num_heads as u32,
-            num_kv_heads: self.config.num_kv_heads as u32,
-            head_dim: head_dim as u32,
-            kv_dim: kv_dim as u32,
-            rope_theta: self.config.rope_theta as f32,
-            inv_sqrt_head_dim: 1.0 / (head_dim as f32).sqrt(),
-        };
-        self.engine
-            .queue
-            .write_buffer(&self.step_params_buf, 0, bytemuck::bytes_of(&step));
-
-        let mut encoder =
-            self.engine
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("qml-gpu-full-step"),
-                });
-        let hidden_wg = (self.config.hidden_size as u32).div_ceil(64);
-        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
-        let rope_wg = ((self.config.num_heads * (head_dim / 2)) as u32).div_ceil(64);
-
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("qml-gpu-full-pass"),
-                timestamp_writes: None,
-            });
-
-            self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
-
-            // 7. Final RMSNorm + LM Head
-            pass.set_pipeline(&self.pipeline_rmsnorm);
-            pass.set_bind_group(0, &self.final_norm_bg, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-
-            self.dispatch_op(&mut pass, &self.lm_head);
-        }
-
-        let out_bytes = (self.config.vocab_size * std::mem::size_of::<f32>()) as u64;
-        encoder.copy_buffer_to_buffer(&self.logits_buf, 0, &self.logits_readback_buf, 0, out_bytes);
-        self.engine.queue.submit(Some(encoder.finish()));
-
-        let slice = self.logits_readback_buf.slice(0..out_bytes);
+    fn map_read_f32(&self, buf: &wgpu::Buffer, count: usize) -> Result<Vec<f32>, GpuComputeError> {
+        let out_bytes = (count * std::mem::size_of::<f32>()) as u64;
+        let slice = buf.slice(0..out_bytes);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
@@ -1993,8 +2100,251 @@ impl GpuFullModel {
         let floats: &[f32] = bytemuck::cast_slice(&data);
         let result = floats.to_vec();
         drop(data);
-        self.logits_readback_buf.unmap();
+        buf.unmap();
         Ok(result)
+    }
+
+    fn step_params(&self, position: usize) -> StepParams {
+        let head_dim = self.config.head_dim;
+        let kv_dim = self.config.num_kv_heads * head_dim;
+        StepParams {
+            pos: position as u32,
+            seq_len: (position + 1) as u32,
+            num_heads: self.config.num_heads as u32,
+            num_kv_heads: self.config.num_kv_heads as u32,
+            head_dim: head_dim as u32,
+            kv_dim: kv_dim as u32,
+            rope_theta: self.config.rope_theta as f32,
+            inv_sqrt_head_dim: 1.0 / (head_dim as f32).sqrt(),
+        }
+    }
+
+    /// Execute the GPU-resident prefix layers (`0..gpu_layers`) for one token (`embed_vec` at
+    /// `position`) in a single GPU submission, returning the post-prefix `hidden_size` `f32` vector
+    /// for CPU tail layers in Adaptive Split Residency.
+    pub fn forward_prefix_hidden_f32(
+        &self,
+        embed_vec: &[f64],
+        position: usize,
+        cache: &mut GpuKvCache,
+    ) -> Result<Vec<f32>, GpuComputeError> {
+        if position >= cache.max_kv_len {
+            return Err(GpuComputeError::DimensionExceedsScratch {
+                dim: position,
+                max_dim: cache.max_kv_len,
+            });
+        }
+        cache.seq_len = cache.seq_len.max(position + 1);
+
+        let _guard = self
+            .engine
+            .exec_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        let embed_f32: Vec<f32> = embed_vec.iter().map(|&v| v as f32).collect();
+        self.engine
+            .queue
+            .write_buffer(&self.hidden_buf, 0, bytemuck::cast_slice(&embed_f32));
+        let step = self.step_params(position);
+        self.engine
+            .queue
+            .write_buffer(&self.step_params_buf, 0, bytemuck::bytes_of(&step));
+
+        let mut encoder =
+            self.engine
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("qml-gpu-prefix-step"),
+                });
+        let hidden_wg = (self.config.hidden_size as u32).div_ceil(64);
+        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
+        let rope_wg = ((self.config.num_heads * (self.config.head_dim / 2)) as u32).div_ceil(64);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("qml-gpu-prefix-pass"),
+                timestamp_writes: None,
+            });
+            self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
+        }
+        let out_bytes = (self.config.hidden_size * std::mem::size_of::<f32>()) as u64;
+        encoder.copy_buffer_to_buffer(&self.hidden_buf, 0, &self.hidden_readback_buf, 0, out_bytes);
+        self.engine.queue.submit(Some(encoder.finish()));
+        self.map_read_f32(&self.hidden_readback_buf, self.config.hidden_size)
+    }
+
+    /// Batch-prefill up to [`GPU_PREFILL_CHUNK_SIZE`] prompt tokens through GPU prefix layers
+    /// (`0..gpu_layers`) in ONE GPU submission, returning the post-prefix hidden states for each
+    /// token in the chunk.
+    pub fn prefill_prefix_embeddings_chunk(
+        &self,
+        embeds: &[Vec<f64>],
+        start_position: usize,
+        cache: &mut GpuKvCache,
+    ) -> Result<Vec<Vec<f32>>, GpuComputeError> {
+        if embeds.is_empty() {
+            return Ok(Vec::new());
+        }
+        if embeds.len() > GPU_PREFILL_CHUNK_SIZE {
+            return Err(GpuComputeError::DimensionExceedsScratch {
+                dim: embeds.len(),
+                max_dim: GPU_PREFILL_CHUNK_SIZE,
+            });
+        }
+        let end_pos = start_position + embeds.len() - 1;
+        if end_pos >= cache.max_kv_len {
+            return Err(GpuComputeError::DimensionExceedsScratch {
+                dim: end_pos,
+                max_dim: cache.max_kv_len,
+            });
+        }
+        cache.seq_len = cache.seq_len.max(start_position + embeds.len());
+
+        let _guard = self
+            .engine
+            .exec_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        let h = self.config.hidden_size;
+        let mut flat_embeds = Vec::with_capacity(embeds.len() * h);
+        let mut steps = Vec::with_capacity(embeds.len());
+        for (i, emb) in embeds.iter().enumerate() {
+            flat_embeds.extend(emb.iter().map(|&v| v as f32));
+            steps.push(self.step_params(start_position + i));
+        }
+        self.engine.queue.write_buffer(
+            &self.prefill_embed_stage_buf,
+            0,
+            bytemuck::cast_slice(&flat_embeds),
+        );
+        self.engine.queue.write_buffer(
+            &self.prefill_step_stage_buf,
+            0,
+            bytemuck::cast_slice(&steps),
+        );
+
+        let mut encoder =
+            self.engine
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("qml-gpu-prefix-prefill-chunk"),
+                });
+        let hidden_bytes = (h * std::mem::size_of::<f32>()) as u64;
+        let step_bytes = std::mem::size_of::<StepParams>() as u64;
+        let hidden_wg = (h as u32).div_ceil(64);
+        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
+        let rope_wg = ((self.config.num_heads * (self.config.head_dim / 2)) as u32).div_ceil(64);
+
+        for i in 0..embeds.len() {
+            encoder.copy_buffer_to_buffer(
+                &self.prefill_embed_stage_buf,
+                (i as u64) * hidden_bytes,
+                &self.hidden_buf,
+                0,
+                hidden_bytes,
+            );
+            encoder.copy_buffer_to_buffer(
+                &self.prefill_step_stage_buf,
+                (i as u64) * step_bytes,
+                &self.step_params_buf,
+                0,
+                step_bytes,
+            );
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("qml-gpu-prefix-prefill-pass"),
+                    timestamp_writes: None,
+                });
+                self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
+            }
+            encoder.copy_buffer_to_buffer(
+                &self.hidden_buf,
+                0,
+                &self.hidden_readback_buf,
+                (i as u64) * hidden_bytes,
+                hidden_bytes,
+            );
+        }
+
+        self.engine.queue.submit(Some(encoder.finish()));
+        let flat = self.map_read_f32(&self.hidden_readback_buf, embeds.len() * h)?;
+        Ok(flat.chunks_exact(h).map(|c| c.to_vec()).collect())
+    }
+
+    /// Execute a COMPLETE transformer forward pass for one token (`embed_vec` at `position`)
+    /// inside a **SINGLE GPU `CommandEncoder` submission**, returning `vocab_size` `f32` logits.
+    pub fn forward_embedding_f32(
+        &self,
+        embed_vec: &[f64],
+        position: usize,
+        cache: &mut GpuKvCache,
+    ) -> Result<Vec<f32>, GpuComputeError> {
+        let (Some(final_norm_bg), Some(lm_head), Some(logits_buf), Some(logits_readback_buf)) = (
+            self.final_norm_bg.as_ref(),
+            self.lm_head.as_ref(),
+            self.logits_buf.as_ref(),
+            self.logits_readback_buf.as_ref(),
+        ) else {
+            return Err(GpuComputeError::DimensionExceedsScratch {
+                dim: self.layers.len(),
+                max_dim: self.config.num_layers,
+            });
+        };
+        if position >= cache.max_kv_len {
+            return Err(GpuComputeError::DimensionExceedsScratch {
+                dim: position,
+                max_dim: cache.max_kv_len,
+            });
+        }
+        cache.seq_len = cache.seq_len.max(position + 1);
+
+        let _guard = self
+            .engine
+            .exec_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+
+        let embed_f32: Vec<f32> = embed_vec.iter().map(|&v| v as f32).collect();
+        self.engine
+            .queue
+            .write_buffer(&self.hidden_buf, 0, bytemuck::cast_slice(&embed_f32));
+        let step = self.step_params(position);
+        self.engine
+            .queue
+            .write_buffer(&self.step_params_buf, 0, bytemuck::bytes_of(&step));
+
+        let mut encoder =
+            self.engine
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("qml-gpu-full-step"),
+                });
+        let hidden_wg = (self.config.hidden_size as u32).div_ceil(64);
+        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
+        let rope_wg = ((self.config.num_heads * (self.config.head_dim / 2)) as u32).div_ceil(64);
+
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("qml-gpu-full-pass"),
+                timestamp_writes: None,
+            });
+
+            self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
+
+            // 7. Final RMSNorm + LM Head
+            pass.set_pipeline(&self.pipeline_rmsnorm);
+            pass.set_bind_group(0, final_norm_bg, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+
+            self.dispatch_op(&mut pass, lm_head);
+        }
+
+        let out_bytes = (self.config.vocab_size * std::mem::size_of::<f32>()) as u64;
+        encoder.copy_buffer_to_buffer(logits_buf, 0, logits_readback_buf, 0, out_bytes);
+        self.engine.queue.submit(Some(encoder.finish()));
+
+        self.map_read_f32(logits_readback_buf, self.config.vocab_size)
     }
 
     /// Execute a COMPLETE transformer forward pass for one token (`embed_vec` at `position`)
@@ -2021,6 +2371,17 @@ impl GpuFullModel {
         cache: &mut GpuKvCache,
         compute_last_logits: bool,
     ) -> Result<Option<Vec<f32>>, GpuComputeError> {
+        let (Some(final_norm_bg), Some(lm_head), Some(logits_buf), Some(logits_readback_buf)) = (
+            self.final_norm_bg.as_ref(),
+            self.lm_head.as_ref(),
+            self.logits_buf.as_ref(),
+            self.logits_readback_buf.as_ref(),
+        ) else {
+            return Err(GpuComputeError::DimensionExceedsScratch {
+                dim: self.layers.len(),
+                max_dim: self.config.num_layers,
+            });
+        };
         if embeds.is_empty() {
             return Ok(None);
         }
@@ -2037,8 +2398,7 @@ impl GpuFullModel {
                 max_dim: cache.max_kv_len,
             });
         }
-        let head_dim = self.config.hidden_size / self.config.num_heads;
-        let kv_dim = self.config.num_kv_heads * head_dim;
+        let head_dim = self.config.head_dim;
         let final_seq_len = start_position + embeds.len();
         cache.seq_len = cache.seq_len.max(final_seq_len);
 
@@ -2050,20 +2410,9 @@ impl GpuFullModel {
 
         let mut flat_embeds = Vec::with_capacity(embeds.len() * self.config.hidden_size);
         let mut steps = Vec::with_capacity(embeds.len());
-        let inv_sqrt = 1.0 / (head_dim as f32).sqrt();
         for (i, emb) in embeds.iter().enumerate() {
             flat_embeds.extend(emb.iter().map(|&v| v as f32));
-            let pos = start_position + i;
-            steps.push(StepParams {
-                pos: pos as u32,
-                seq_len: (pos + 1) as u32,
-                num_heads: self.config.num_heads as u32,
-                num_kv_heads: self.config.num_kv_heads as u32,
-                head_dim: head_dim as u32,
-                kv_dim: kv_dim as u32,
-                rope_theta: self.config.rope_theta as f32,
-                inv_sqrt_head_dim: inv_sqrt,
-            });
+            steps.push(self.step_params(start_position + i));
         }
         self.engine.queue.write_buffer(
             &self.prefill_embed_stage_buf,
@@ -2111,39 +2460,20 @@ impl GpuFullModel {
             self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
             if is_final {
                 pass.set_pipeline(&self.pipeline_rmsnorm);
-                pass.set_bind_group(0, &self.final_norm_bg, &[]);
+                pass.set_bind_group(0, final_norm_bg, &[]);
                 pass.dispatch_workgroups(1, 1, 1);
-                self.dispatch_op(&mut pass, &self.lm_head);
+                self.dispatch_op(&mut pass, lm_head);
             }
         }
 
         if compute_last_logits {
             let out_bytes = (self.config.vocab_size * std::mem::size_of::<f32>()) as u64;
-            encoder.copy_buffer_to_buffer(
-                &self.logits_buf,
-                0,
-                &self.logits_readback_buf,
-                0,
-                out_bytes,
-            );
+            encoder.copy_buffer_to_buffer(logits_buf, 0, logits_readback_buf, 0, out_bytes);
             self.engine.queue.submit(Some(encoder.finish()));
-
-            let slice = self.logits_readback_buf.slice(0..out_bytes);
-            let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |res| {
-                let _ = tx.send(res);
-            });
-            self.engine.device.poll(wgpu::Maintain::Wait);
-            rx.recv()
-                .map_err(|e| GpuComputeError::BufferMapFailed(e.to_string()))?
-                .map_err(|e| GpuComputeError::BufferMapFailed(format!("{e:?}")))?;
-
-            let data = slice.get_mapped_range();
-            let floats: &[f32] = bytemuck::cast_slice(&data);
-            let result = floats.to_vec();
-            drop(data);
-            self.logits_readback_buf.unmap();
-            Ok(Some(result))
+            Ok(Some(self.map_read_f32(
+                logits_readback_buf,
+                self.config.vocab_size,
+            )?))
         } else {
             self.engine.queue.submit(Some(encoder.finish()));
             // Wait for chunk completion so the staging buffers can be safely reused on the next chunk

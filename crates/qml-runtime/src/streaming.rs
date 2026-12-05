@@ -131,6 +131,7 @@ where
 
     let bs = hessian_block_size.max(1);
     let h = config.hidden_size;
+    let q_dim = config.q_dim();
     let inter = config.intermediate_size;
     let head_dim = config.head_dim();
     let kv_groups = config.num_heads / config.num_kv_heads;
@@ -196,12 +197,22 @@ where
         let q_bias = load_opt_vec(
             &mut source,
             &format!("model.layers.{l}.self_attn.q_proj.bias"),
-            h,
+            q_dim,
+        )?;
+        let q_norm = load_opt_vec(
+            &mut source,
+            &format!("model.layers.{l}.self_attn.q_norm.weight"),
+            head_dim,
         )?;
         let k_bias = load_opt_vec(
             &mut source,
             &format!("model.layers.{l}.self_attn.k_proj.bias"),
             config.num_kv_heads * head_dim,
+        )?;
+        let k_norm = load_opt_vec(
+            &mut source,
+            &format!("model.layers.{l}.self_attn.k_norm.weight"),
+            head_dim,
         )?;
         let v_bias = load_opt_vec(
             &mut source,
@@ -254,7 +265,7 @@ where
         );
         let mut o_acc = LayerCalibrationAccumulator::new(
             format!("model.layers.{l}.self_attn.o_proj.weight"),
-            h,
+            q_dim,
             bs,
         );
         let mut mlp_acc = LayerCalibrationAccumulator::new(
@@ -288,10 +299,24 @@ where
                         *qv += bv;
                     }
                 }
+                if let Some(qn) = &q_norm {
+                    for hd in 0..config.num_heads {
+                        let slot = &mut q[hd * head_dim..(hd + 1) * head_dim];
+                        let norm_h = rms_norm(slot, qn, config.rms_norm_eps);
+                        slot.copy_from_slice(&norm_h);
+                    }
+                }
                 let mut k = k_proj.matvec(&normed)?;
                 if let Some(b) = &k_bias {
                     for (kv, &bv) in k.iter_mut().zip(b) {
                         *kv += bv;
+                    }
+                }
+                if let Some(kn) = &k_norm {
+                    for kh in 0..config.num_kv_heads {
+                        let slot = &mut k[kh * head_dim..(kh + 1) * head_dim];
+                        let norm_h = rms_norm(slot, kn, config.rms_norm_eps);
+                        slot.copy_from_slice(&norm_h);
                     }
                 }
                 let mut v = v_proj.matvec(&normed)?;
@@ -317,7 +342,7 @@ where
                 k_cache.push(k);
                 v_cache.push(v);
                 let seq_len = k_cache.len();
-                let mut attn_out = vec![0.0_f64; h];
+                let mut attn_out = vec![0.0_f64; q_dim];
                 for hd in 0..config.num_heads {
                     let kv_h = hd / kv_groups;
                     let q_head = &q[hd * head_dim..(hd + 1) * head_dim];

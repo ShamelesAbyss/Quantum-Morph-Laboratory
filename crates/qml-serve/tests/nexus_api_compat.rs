@@ -83,6 +83,7 @@ fn nexus_daemon_supports_openai_ollama_kv_reuse_and_management_auth() {
         num_layers: 2,
         num_heads: 4,
         num_kv_heads: 2,
+        head_dim: None,
         rms_norm_eps: 1e-5,
         rope_theta: 10_000.0,
         max_seq_len: 128,

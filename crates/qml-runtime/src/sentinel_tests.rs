@@ -29,6 +29,7 @@ fn config() -> TransformerConfig {
         num_layers: 1,
         num_heads: 2,
         num_kv_heads: 1,
+        head_dim: None,
         rms_norm_eps: 1e-6,
         rope_theta: 10000.0,
         max_seq_len: 8,
@@ -106,15 +107,34 @@ fn sentinel_admits_representative_existing_family_metadata_without_weight_alloca
             "use_sliding_window":false,"sliding_window":131072,"max_window_layers":28,
             "initializer_range":0.02,"bos_token_id":151643,"eos_token_id":151645,
             "torch_dtype":"bfloat16","transformers_version":"4.43.1","use_cache":true}),
+        json!({"model_type":"qwen3","architectures":["Qwen3ForCausalLM"],
+            "vocab_size":151936,"hidden_size":5120,"intermediate_size":25600,
+            "num_hidden_layers":64,"num_attention_heads":64,"num_key_value_heads":8,
+            "head_dim":128,"hidden_act":"silu","max_position_embeddings":40960,
+            "rms_norm_eps":1e-6,"rope_theta":1000000,"rope_scaling":null,
+            "tie_word_embeddings":false,"attention_bias":false,"attention_dropout":0.0,
+            "use_sliding_window":false,"sliding_window":null,"max_window_layers":64,
+            "bos_token_id":151643,"eos_token_id":151645,
+            "torch_dtype":"bfloat16","transformers_version":"4.51.0","use_cache":true}),
     ] {
         let cfg = parse(&input).unwrap();
-        assert_eq!(cfg.hidden_size, cfg.num_heads * cfg.head_dim());
+        assert!(cfg.head_dim() > 0 && cfg.q_dim() == cfg.num_heads * cfg.head_dim());
         assert!(!cfg.tie_word_embeddings);
     }
+    let qwen3 = parse(
+        &json!({"model_type":"qwen3","architectures":["Qwen3ForCausalLM"],
+        "vocab_size":151936,"hidden_size":5120,"intermediate_size":25600,
+        "num_hidden_layers":64,"num_attention_heads":64,"num_key_value_heads":8,
+        "head_dim":128,"hidden_act":"silu","max_position_embeddings":40960,
+        "rms_norm_eps":1e-6,"rope_theta":1000000,"attention_bias":false}),
+    )
+    .unwrap();
+    assert_eq!(qwen3.head_dim(), 128);
+    assert_eq!(qwen3.q_dim(), 8192);
 }
 #[test]
 fn sentinel_rejects_unknown_conflicting_or_missing_architecture_identity() {
-    for name in ["mistral", "gemma", "qwen3", "unknown", ""] {
+    for name in ["mistral", "gemma", "qwen4", "unknown", ""] {
         rejects("model_type", json!(name));
     }
     for names in [

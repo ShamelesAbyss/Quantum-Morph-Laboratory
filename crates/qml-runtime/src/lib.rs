@@ -50,6 +50,8 @@ pub struct TransformerConfig {
     pub num_layers: usize,
     pub num_heads: usize,
     pub num_kv_heads: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_dim: Option<usize>,
     pub rms_norm_eps: f64,
     pub rope_theta: f64,
     pub max_seq_len: usize,
@@ -71,22 +73,33 @@ impl TransformerConfig {
                 "all transformer dimensions must be non-zero".to_owned(),
             ));
         }
-        if !self.hidden_size.is_multiple_of(self.num_heads) {
-            return Err(RuntimeError::InvalidConfig(format!(
-                "hidden_size {} not divisible by num_heads {}",
-                self.hidden_size, self.num_heads
-            )));
-        }
+        let head_dim = if let Some(hd) = self.head_dim {
+            if hd == 0 || !hd.is_multiple_of(2) {
+                return Err(RuntimeError::InvalidConfig(format!(
+                    "explicit head_dim {hd} must be non-zero and even for RoPE"
+                )));
+            }
+            hd
+        } else {
+            if !self.hidden_size.is_multiple_of(self.num_heads) {
+                return Err(RuntimeError::InvalidConfig(format!(
+                    "hidden_size {} not divisible by num_heads {}",
+                    self.hidden_size, self.num_heads
+                )));
+            }
+            let hd = self.hidden_size / self.num_heads;
+            if !hd.is_multiple_of(2) {
+                return Err(RuntimeError::InvalidConfig(format!(
+                    "head_dim {hd} must be even for RoPE"
+                )));
+            }
+            hd
+        };
+        let _ = head_dim;
         if !self.num_heads.is_multiple_of(self.num_kv_heads) {
             return Err(RuntimeError::InvalidConfig(format!(
                 "num_heads {} not divisible by num_kv_heads {}",
                 self.num_heads, self.num_kv_heads
-            )));
-        }
-        let head_dim = self.hidden_size / self.num_heads;
-        if !head_dim.is_multiple_of(2) {
-            return Err(RuntimeError::InvalidConfig(format!(
-                "head_dim {head_dim} must be even for RoPE"
             )));
         }
         for (name, value) in [
@@ -178,7 +191,12 @@ impl TransformerConfig {
     }
 
     pub fn head_dim(&self) -> usize {
-        self.hidden_size / self.num_heads
+        self.head_dim.unwrap_or(self.hidden_size / self.num_heads)
+    }
+
+    /// Total query projection output width (`num_heads * head_dim`, which may exceed `hidden_size` on Qwen3).
+    pub fn q_dim(&self) -> usize {
+        self.num_heads * self.head_dim()
     }
 
     /// Estimate exact INT8 GPU KV-cache bytes required per context position across all layers.
@@ -617,19 +635,38 @@ struct GpuUploadContext {
     engine: Arc<WgpuMatvecEngine>,
     latent_gpu_cache: HashMap<usize, Arc<PersistentGpuMatrix>>,
     vram_weight_bytes: u64,
+    vram_weight_budget_bytes: u64,
     gpu_resident_operators: usize,
     cpu_fallback_operators: usize,
 }
 
 impl GpuUploadContext {
-    fn new(engine: Arc<WgpuMatvecEngine>) -> Self {
+    fn new_with_budget(engine: Arc<WgpuMatvecEngine>, vram_weight_budget_bytes: u64) -> Self {
         Self {
             engine,
             latent_gpu_cache: HashMap::new(),
             vram_weight_bytes: 0,
+            vram_weight_budget_bytes,
             gpu_resident_operators: 0,
             cpu_fallback_operators: 0,
         }
+    }
+
+    fn recommended_weight_budget(config: &TransformerConfig, options: QCoreLoadOptions) -> u64 {
+        let total = options.vram_budget_bytes.unwrap_or(6_750_000_000);
+        let ctx_est = options
+            .context_limit_override
+            .unwrap_or_else(|| config.max_seq_len.min(2048)) as u64;
+        let kv_est = config
+            .int8_kv_bytes_per_token()
+            .saturating_mul(ctx_est)
+            .min(total / 3);
+        let runtime_pad = if options.vram_budget_bytes.is_some() {
+            (total / 20).min(128 * 1024 * 1024)
+        } else {
+            180 * 1024 * 1024
+        };
+        total.saturating_sub(kv_est.saturating_add(runtime_pad))
     }
 
     fn upload_or_cache_latent(
@@ -647,6 +684,10 @@ impl GpuUploadContext {
     }
 
     fn wrap(&mut self, cpu: QmfOperator) -> RuntimeOperator {
+        if self.vram_weight_bytes >= self.vram_weight_budget_bytes {
+            self.cpu_fallback_operators += 1;
+            return RuntimeOperator::cpu_only(cpu);
+        }
         let gpu_op = match &cpu {
             QmfOperator::DenseF32(m) => self.engine.upload_f32(m).ok().map(|p| {
                 self.vram_weight_bytes += p.vram_bytes();
@@ -794,8 +835,10 @@ struct TransformerBlock {
     input_norm: Vec<f64>,
     q_proj: RuntimeOperator,
     q_bias: Option<Vec<f64>>,
+    q_norm: Option<Vec<f64>>,
     k_proj: RuntimeOperator,
     k_bias: Option<Vec<f64>>,
+    k_norm: Option<Vec<f64>>,
     v_proj: RuntimeOperator,
     v_bias: Option<Vec<f64>>,
     o_proj: RuntimeOperator,
@@ -810,8 +853,8 @@ struct TransformerBlock {
 /// Retains embeddings and linear projections in their native compressed `QmfOperator`
 /// form (zero dense `f64` reconstruction of embeddings or weights), deduplicates
 /// shared RMQ latent structures across layers via `Arc`, supports Qwen2 attention
-/// biases, INT8 KV-cache, and optionally executes the full transformer inside a single
-/// GPU submission (`QCoreBackend::GpuFull`) or hybrid GPU matvecs (`QCoreBackend::GpuHybrid`).
+/// biases, Qwen3 explicit `head_dim` + per-head `q_norm`/`k_norm`, INT8 KV-cache, and
+/// Full (`QCoreBackend::GpuFull`), Adaptive Split (`0 < gpu_layers < num_layers`), or Hybrid GPU execution.
 pub struct QCoreModel {
     config: TransformerConfig,
     embed_tokens: Arc<RuntimeOperator>,
@@ -819,26 +862,19 @@ pub struct QCoreModel {
     final_norm: Vec<f64>,
     lm_head: Arc<RuntimeOperator>,
     gpu_full: Option<Arc<GpuFullModel>>,
+    gpu_layers: usize,
     shared_latents_deduped: usize,
     backend_stats: QCoreBackendStats,
 }
 
-fn try_build_gpu_full(
+fn try_build_gpu_full_or_split(
     engine: Arc<WgpuMatvecEngine>,
     config: &TransformerConfig,
     layers: &[TransformerBlock],
     final_norm: &[f64],
     lm_head: &RuntimeOperator,
-) -> Result<Arc<GpuFullModel>, String> {
-    let lm_full = lm_head
-        .gpu
-        .as_ref()
-        .and_then(GpuOperator::to_full_op)
-        .ok_or_else(|| {
-            "lm_head operator is not eligible for single-submission GpuFull".to_owned()
-        })?;
-    let mut specs = Vec::with_capacity(layers.len());
-    for (idx, blk) in layers.iter().enumerate() {
+) -> Result<(Arc<GpuFullModel>, usize), String> {
+    let to_spec = |idx: usize, blk: &TransformerBlock| -> Result<GpuFullLayerSpec, String> {
         let req = |op: &RuntimeOperator, name: &str| {
             op.gpu
                 .as_ref()
@@ -849,12 +885,14 @@ fn try_build_gpu_full(
                     )
                 })
         };
-        specs.push(GpuFullLayerSpec {
+        Ok(GpuFullLayerSpec {
             input_norm: blk.input_norm.clone(),
             q_proj: req(&blk.q_proj, "q_proj")?,
             q_bias: blk.q_bias.clone(),
+            q_norm: blk.q_norm.clone(),
             k_proj: req(&blk.k_proj, "k_proj")?,
             k_bias: blk.k_bias.clone(),
+            k_norm: blk.k_norm.clone(),
             v_proj: req(&blk.v_proj, "v_proj")?,
             v_bias: blk.v_bias.clone(),
             o_proj: req(&blk.o_proj, "o_proj")?,
@@ -862,8 +900,26 @@ fn try_build_gpu_full(
             gate_proj: req(&blk.gate_proj, "gate_proj")?,
             up_proj: req(&blk.up_proj, "up_proj")?,
             down_proj: req(&blk.down_proj, "down_proj")?,
-        });
+        })
+    };
+
+    let mut specs = Vec::with_capacity(layers.len());
+    let mut first_ineligible: Option<String> = None;
+    for (idx, blk) in layers.iter().enumerate() {
+        match to_spec(idx, blk) {
+            Ok(spec) => specs.push(spec),
+            Err(reason) => {
+                first_ineligible = Some(reason);
+                break;
+            }
+        }
     }
+    let gpu_layers = specs.len();
+    if gpu_layers == 0 {
+        return Err(first_ineligible
+            .unwrap_or_else(|| "no layers eligible for single-submission GpuFull".to_owned()));
+    }
+
     let full_cfg = GpuFullConfig {
         vocab_size: config.vocab_size,
         hidden_size: config.hidden_size,
@@ -871,13 +927,31 @@ fn try_build_gpu_full(
         num_layers: config.num_layers,
         num_heads: config.num_heads,
         num_kv_heads: config.num_kv_heads,
+        head_dim: config.head_dim(),
         rms_norm_eps: config.rms_norm_eps,
         rope_theta: config.rope_theta,
         max_kv_len: config.max_seq_len,
     };
-    GpuFullModel::new(engine, full_cfg, specs, final_norm.to_vec(), lm_full)
+
+    if gpu_layers == layers.len()
+        && let Some(lm_full) = lm_head.gpu.as_ref().and_then(GpuOperator::to_full_op)
+    {
+        let model = GpuFullModel::new_with_split(
+            engine,
+            full_cfg,
+            specs,
+            Some(final_norm.to_vec()),
+            Some(lm_full),
+        )
         .map(Arc::new)
-        .map_err(|e| format!("GpuFull initialization failed: {e}"))
+        .map_err(|e| format!("GpuFull initialization failed: {e}"))?;
+        return Ok((model, gpu_layers));
+    }
+
+    let model = GpuFullModel::new_with_split(engine, full_cfg, specs, None, None)
+        .map(Arc::new)
+        .map_err(|e| format!("GpuSplit initialization failed: {e}"))?;
+    Ok((model, gpu_layers))
 }
 
 /// Why autoregressive generation ended.
@@ -1030,11 +1104,18 @@ impl QCoreModel {
             config.max_seq_len = ctx_override.max(1);
         }
         config.validate()?;
+        let weight_budget = GpuUploadContext::recommended_weight_budget(&config, options);
         let (mut gpu_ctx, gpu_init_err) = match backend {
             QCoreBackend::Cpu => (None, None),
             QCoreBackend::Auto | QCoreBackend::GpuHybrid | QCoreBackend::GpuFull => {
                 match WgpuMatvecEngine::try_new() {
-                    Ok(engine) => (Some(GpuUploadContext::new(Arc::new(engine))), None),
+                    Ok(engine) => (
+                        Some(GpuUploadContext::new_with_budget(
+                            Arc::new(engine),
+                            weight_budget,
+                        )),
+                        None,
+                    ),
                     Err(err) => (
                         None,
                         Some(format!(
@@ -1082,7 +1163,12 @@ impl QCoreModel {
                 q_bias: bias::from_reader(
                     reader,
                     &format!("{p}.self_attn.q_proj.bias"),
-                    config.hidden_size,
+                    config.q_dim(),
+                )?,
+                q_norm: bias::from_reader(
+                    reader,
+                    &format!("{p}.self_attn.q_norm.weight"),
+                    config.head_dim(),
                 )?,
                 k_proj: wrap_op(reader.load_operator_cached(
                     &format!("{p}.self_attn.k_proj.weight"),
@@ -1092,6 +1178,11 @@ impl QCoreModel {
                     reader,
                     &format!("{p}.self_attn.k_proj.bias"),
                     config.num_kv_heads * config.head_dim(),
+                )?,
+                k_norm: bias::from_reader(
+                    reader,
+                    &format!("{p}.self_attn.k_norm.weight"),
+                    config.head_dim(),
                 )?,
                 v_proj: wrap_op(reader.load_operator_cached(
                     &format!("{p}.self_attn.v_proj.weight"),
@@ -1138,36 +1229,37 @@ impl QCoreModel {
             .resolve_context_limit(gpu_ctx.as_ref().map_or(0, |c| c.vram_weight_bytes), options);
 
         let wants_full = matches!(backend, QCoreBackend::Auto | QCoreBackend::GpuFull);
-        let (gpu_full, full_fallback_reason) = if wants_full {
+        let (gpu_full, gpu_layers, full_fallback_reason) = if wants_full {
             if let Some(ctx) = gpu_ctx.as_ref() {
-                match try_build_gpu_full(
+                match try_build_gpu_full_or_split(
                     Arc::clone(&ctx.engine),
                     &config,
                     &layers,
                     &final_norm,
                     &lm_head,
                 ) {
-                    Ok(full) => (Some(full), None),
+                    Ok((full, k)) => (Some(full), k, None),
                     Err(reason) => (
                         None,
+                        0,
                         Some(format!(
                             "WGPU Full-Resident unavailable ({reason}); running WGPU Hybrid"
                         )),
                     ),
                 }
             } else {
-                (None, None)
+                (None, 0, None)
             }
         } else {
-            (None, None)
+            (None, 0, None)
         };
 
         let backend_stats = match gpu_ctx {
             Some(ctx) => {
-                let mode_tag = if gpu_full.is_some() {
-                    "WGPU Full-Resident"
-                } else {
-                    "WGPU Hybrid"
+                let mode_tag = match (&gpu_full, gpu_layers) {
+                    (Some(_), k) if k == config.num_layers => "WGPU Full-Resident".to_owned(),
+                    (Some(_), k) => format!("WGPU Split-Resident ({k}/{})", config.num_layers),
+                    (None, _) => "WGPU Hybrid".to_owned(),
                 };
                 QCoreBackendStats {
                     backend: format!(
@@ -1202,6 +1294,7 @@ impl QCoreModel {
             final_norm,
             lm_head,
             gpu_full,
+            gpu_layers,
             shared_latents_deduped: latent_cache.len(),
             backend_stats,
         })
@@ -1224,11 +1317,18 @@ impl QCoreModel {
         }
         config.validate()?;
         let mut latent_cache = QmfLatentCache::new();
+        let weight_budget = GpuUploadContext::recommended_weight_budget(&config, options);
         let (mut gpu_ctx, gpu_init_err) = match backend {
             QCoreBackend::Cpu => (None, None),
             QCoreBackend::Auto | QCoreBackend::GpuHybrid | QCoreBackend::GpuFull => {
                 match WgpuMatvecEngine::try_new() {
-                    Ok(engine) => (Some(GpuUploadContext::new(Arc::new(engine))), None),
+                    Ok(engine) => (
+                        Some(GpuUploadContext::new_with_budget(
+                            Arc::new(engine),
+                            weight_budget,
+                        )),
+                        None,
+                    ),
                     Err(err) => (
                         None,
                         Some(format!(
@@ -1272,7 +1372,11 @@ impl QCoreModel {
                 )?),
                 q_bias: load_bias(
                     &format!("model.layers.{l}.self_attn.q_proj.bias"),
-                    config.hidden_size,
+                    config.q_dim(),
+                )?,
+                q_norm: load_bias(
+                    &format!("model.layers.{l}.self_attn.q_norm.weight"),
+                    config.head_dim(),
                 )?,
                 k_proj: wrap_op(load_op(
                     &format!("model.layers.{l}.self_attn.k_proj.weight"),
@@ -1281,6 +1385,10 @@ impl QCoreModel {
                 k_bias: load_bias(
                     &format!("model.layers.{l}.self_attn.k_proj.bias"),
                     config.num_kv_heads * config.head_dim(),
+                )?,
+                k_norm: load_bias(
+                    &format!("model.layers.{l}.self_attn.k_norm.weight"),
+                    config.head_dim(),
                 )?,
                 v_proj: wrap_op(load_op(
                     &format!("model.layers.{l}.self_attn.v_proj.weight"),
@@ -1323,36 +1431,37 @@ impl QCoreModel {
             .resolve_context_limit(gpu_ctx.as_ref().map_or(0, |c| c.vram_weight_bytes), options);
 
         let wants_full = matches!(backend, QCoreBackend::Auto | QCoreBackend::GpuFull);
-        let (gpu_full, full_fallback_reason) = if wants_full {
+        let (gpu_full, gpu_layers, full_fallback_reason) = if wants_full {
             if let Some(ctx) = gpu_ctx.as_ref() {
-                match try_build_gpu_full(
+                match try_build_gpu_full_or_split(
                     Arc::clone(&ctx.engine),
                     &config,
                     &layers,
                     &final_norm,
                     &lm_head,
                 ) {
-                    Ok(full) => (Some(full), None),
+                    Ok((full, k)) => (Some(full), k, None),
                     Err(reason) => (
                         None,
+                        0,
                         Some(format!(
                             "WGPU Full-Resident unavailable ({reason}); running WGPU Hybrid"
                         )),
                     ),
                 }
             } else {
-                (None, None)
+                (None, 0, None)
             }
         } else {
-            (None, None)
+            (None, 0, None)
         };
 
         let backend_stats = match gpu_ctx {
             Some(ctx) => {
-                let mode_tag = if gpu_full.is_some() {
-                    "WGPU Full-Resident"
-                } else {
-                    "WGPU Hybrid"
+                let mode_tag = match (&gpu_full, gpu_layers) {
+                    (Some(_), k) if k == config.num_layers => "WGPU Full-Resident".to_owned(),
+                    (Some(_), k) => format!("WGPU Split-Resident ({k}/{})", config.num_layers),
+                    (None, _) => "WGPU Hybrid".to_owned(),
                 };
                 QCoreBackendStats {
                     backend: format!(
@@ -1387,6 +1496,7 @@ impl QCoreModel {
             final_norm,
             lm_head,
             gpu_full,
+            gpu_layers,
             shared_latents_deduped: latent_cache.len(),
             backend_stats,
         })
@@ -1404,8 +1514,12 @@ impl QCoreModel {
         &self.config
     }
 
+    pub fn gpu_layers(&self) -> usize {
+        self.gpu_layers
+    }
+
     /// Execute one autoregressive forward step for `token_id` at `position`, updating `cache`.
-    /// Uses single-submission Full GPU-Resident execution whenever [`QCoreBackend::GpuFull`] is active.
+    /// Uses single-submission Full GPU or Adaptive Split GPU+CPU execution whenever active.
     pub fn forward_token(
         &self,
         token_id: usize,
@@ -1430,12 +1544,33 @@ impl QCoreModel {
                 KvCacheMode::Fp64 => GpuKvMode::Fp32,
                 KvCacheMode::Int8 => GpuKvMode::Int8,
             };
-            let gkv = cache.gpu_kv.get_or_insert_with(|| {
-                full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
-            });
-            return full
-                .forward_embedding(&embed, position, gkv)
-                .map_err(|e| RuntimeError::InvalidConfig(format!("GPU Full error: {e}")));
+            if self.gpu_layers == self.config.num_layers {
+                let gkv = cache.gpu_kv.get_or_insert_with(|| {
+                    full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
+                });
+                return full
+                    .forward_embedding(&embed, position, gkv)
+                    .map_err(|e| RuntimeError::InvalidConfig(format!("GPU Full error: {e}")));
+            }
+            if self.gpu_layers > 0 {
+                let hidden_f32 = {
+                    let gkv = cache.gpu_kv.get_or_insert_with(|| {
+                        full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
+                    });
+                    full.forward_prefix_hidden_f32(&embed, position, gkv)
+                        .map_err(|e| RuntimeError::InvalidConfig(format!("GPU Split error: {e}")))?
+                };
+                let hidden: Vec<f64> = hidden_f32.into_iter().map(f64::from).collect();
+                return self.forward_tail_from_hidden(
+                    hidden,
+                    self.gpu_layers,
+                    position,
+                    cache,
+                    None,
+                    None,
+                    true,
+                );
+            }
         }
         Ok(self
             .forward_token_with_trace(token_id, position, cache, None)?
@@ -1451,6 +1586,7 @@ impl QCoreModel {
     ) -> Result<ModelCalibrationProfile, RuntimeError> {
         let bs = DEFAULT_HESSIAN_BLOCK_SIZE;
         let h = self.config.hidden_size;
+        let q_dim = self.config.q_dim();
         let inter = self.config.intermediate_size;
         let mut attn_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
             .map(|l| LayerCalibrationAccumulator::new(format!("layer.{l}.attn_in"), h, bs))
@@ -1459,7 +1595,7 @@ impl QCoreModel {
             .map(|l| {
                 LayerCalibrationAccumulator::new(
                     format!("model.layers.{l}.self_attn.o_proj.weight"),
-                    h,
+                    q_dim,
                     bs,
                 )
             })
@@ -1501,10 +1637,24 @@ impl QCoreModel {
                             *qv += bv;
                         }
                     }
+                    if let Some(qn) = &block.q_norm {
+                        for hd in 0..self.config.num_heads {
+                            let slot = &mut q[hd * head_dim..(hd + 1) * head_dim];
+                            let norm_h = rms_norm(slot, qn, self.config.rms_norm_eps);
+                            slot.copy_from_slice(&norm_h);
+                        }
+                    }
                     let mut k = block.k_proj.matvec(&normed)?;
                     if let Some(b) = &block.k_bias {
                         for (kv, &bv) in k.iter_mut().zip(b) {
                             *kv += bv;
+                        }
+                    }
+                    if let Some(kn) = &block.k_norm {
+                        for kh in 0..self.config.num_kv_heads {
+                            let slot = &mut k[kh * head_dim..(kh + 1) * head_dim];
+                            let norm_h = rms_norm(slot, kn, self.config.rms_norm_eps);
+                            slot.copy_from_slice(&norm_h);
                         }
                     }
                     let mut v = block.v_proj.matvec(&normed)?;
@@ -1530,7 +1680,7 @@ impl QCoreModel {
                     cache.keys[layer_idx].push(k);
                     cache.values[layer_idx].push(v);
                     let seq_len = cache.keys[layer_idx].len();
-                    let mut attn_out = vec![0.0_f64; h];
+                    let mut attn_out = vec![0.0_f64; q_dim];
                     for hd in 0..self.config.num_heads {
                         let kv_h = hd / kv_groups;
                         let q_head = &q[hd * head_dim..(hd + 1) * head_dim];
@@ -1638,28 +1788,68 @@ impl QCoreModel {
             });
         }
 
+        let hidden = self.embed_tokens.decode_row(token_id)?;
+        let mut layer_hidden = Vec::with_capacity(self.layers.len());
+        let logits = self.forward_tail_from_hidden(
+            hidden,
+            0,
+            position,
+            cache,
+            Some(&mut layer_hidden),
+            intervention,
+            true,
+        )?;
+        Ok(ForwardTrace {
+            logits,
+            layer_hidden,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn forward_tail_from_hidden(
+        &self,
+        mut hidden: Vec<f64>,
+        start_layer: usize,
+        position: usize,
+        cache: &mut KvCache,
+        mut layer_hidden: Option<&mut Vec<Vec<f64>>>,
+        intervention: Option<LayerIntervention>,
+        compute_logits: bool,
+    ) -> Result<Vec<f64>, RuntimeError> {
         let head_dim = self.config.head_dim();
+        let q_dim = self.config.q_dim();
         let kv_groups = self.config.num_heads / self.config.num_kv_heads;
         let scale = 1.0 / (head_dim as f64).sqrt();
 
-        let mut hidden = self.embed_tokens.decode_row(token_id)?;
-        let mut layer_hidden = Vec::with_capacity(self.layers.len());
-
-        for (layer_idx, block) in self.layers.iter().enumerate() {
+        for (layer_idx, block) in self.layers.iter().enumerate().skip(start_layer) {
             // Pre-attention RMSNorm
             let normed = rms_norm(&hidden, &block.input_norm, self.config.rms_norm_eps);
 
-            // Direct compressed linear projections (+ optional Qwen2 attention biases)
+            // Direct compressed linear projections (+ optional Qwen2 biases & Qwen3 per-head RMSNorm)
             let mut q = block.q_proj.matvec(&normed)?;
             if let Some(b) = &block.q_bias {
                 for (qv, &bv) in q.iter_mut().zip(b) {
                     *qv += bv;
                 }
             }
+            if let Some(qn) = &block.q_norm {
+                for h in 0..self.config.num_heads {
+                    let slot = &mut q[h * head_dim..(h + 1) * head_dim];
+                    let norm_h = rms_norm(slot, qn, self.config.rms_norm_eps);
+                    slot.copy_from_slice(&norm_h);
+                }
+            }
             let mut k = block.k_proj.matvec(&normed)?;
             if let Some(b) = &block.k_bias {
                 for (kv, &bv) in k.iter_mut().zip(b) {
                     *kv += bv;
+                }
+            }
+            if let Some(kn) = &block.k_norm {
+                for kh in 0..self.config.num_kv_heads {
+                    let slot = &mut k[kh * head_dim..(kh + 1) * head_dim];
+                    let norm_h = rms_norm(slot, kn, self.config.rms_norm_eps);
+                    slot.copy_from_slice(&norm_h);
                 }
             }
             let mut v = block.v_proj.matvec(&normed)?;
@@ -1686,7 +1876,7 @@ impl QCoreModel {
             }
 
             // Multi-head / Grouped-query causal attention (supports both FP64 and INT8 KV-cache)
-            let mut attn_out = vec![0.0_f64; self.config.hidden_size];
+            let mut attn_out = vec![0.0_f64; q_dim];
             match cache.mode {
                 KvCacheMode::Fp64 => {
                     cache.keys[layer_idx].push(k);
@@ -1780,15 +1970,17 @@ impl QCoreModel {
                 }
             }
 
-            layer_hidden.push(hidden.clone());
+            if let Some(hist) = layer_hidden.as_deref_mut() {
+                hist.push(hidden.clone());
+            }
         }
 
-        let final_hidden = rms_norm(&hidden, &self.final_norm, self.config.rms_norm_eps);
-        let logits = self.lm_head.matvec(&final_hidden)?;
-        Ok(ForwardTrace {
-            logits,
-            layer_hidden,
-        })
+        if compute_logits {
+            let final_hidden = rms_norm(&hidden, &self.final_norm, self.config.rms_norm_eps);
+            Ok(self.lm_head.matvec(&final_hidden)?)
+        } else {
+            Ok(Vec::new())
+        }
     }
 
     /// Generate `max_new_tokens` autoregressively using greedy (`temperature <= 0.0`) or sampled decoding.
@@ -1884,111 +2076,259 @@ impl QCoreModel {
         let mut rng = DeterministicRng::new(sampling.seed);
         let mut recent_tokens: Vec<usize> = prompt_tokens.to_vec();
 
-        // Fast Full-GPU path: batched zero-lm_head chunked prefill + zero-f64-alloc f32 decode!
+        // Fast GPU paths: Full-Resident (all layers + lm_head) or Split-Resident (prefix layers on GPU, tail layers + lm_head on CPU).
         if let Some(full) = &self.gpu_full {
             let gpu_kv_mode = match session.cache.mode {
                 KvCacheMode::Fp64 => GpuKvMode::Fp32,
                 KvCacheMode::Int8 => GpuKvMode::Int8,
             };
-            let gkv = session.cache.gpu_kv.get_or_insert_with(|| {
-                full.create_kv_cache_with_mode(self.config.max_seq_len.min(4096), gpu_kv_mode)
-            });
-            gkv.truncate(reuse_len);
 
-            let mut logits_f32: Option<Vec<f32>> = None;
-            let mut cursor = reuse_len;
-            while cursor < prompt_tokens.len() {
-                if is_cancelled() {
-                    let elapsed_micros = start.elapsed().as_micros() as u64;
-                    return Ok(GenerationResult {
-                        prompt_tokens: prompt_tokens.to_vec(),
-                        generated_tokens: Vec::new(),
-                        elapsed_micros,
-                        tokens_per_second: 0.0,
-                        prefill_micros: elapsed_micros,
-                        time_to_first_token_micros: None,
-                        decode_micros: 0,
-                        decode_tokens_per_second: 0.0,
-                        finish_reason: GenerationFinishReason::CallbackCancelled,
-                    });
-                }
-                let end = (cursor + GPU_PREFILL_CHUNK_SIZE).min(prompt_tokens.len());
-                let is_last_chunk = end == prompt_tokens.len();
-                let mut chunk_embeds = Vec::with_capacity(end - cursor);
-                for &tok in &prompt_tokens[cursor..end] {
-                    chunk_embeds.push(self.embed_tokens.decode_row(tok)?);
-                }
-                let out = full
-                    .prefill_embeddings_chunk(&chunk_embeds, cursor, gkv, is_last_chunk)
-                    .map_err(|e| {
-                        RuntimeError::InvalidConfig(format!("GPU Full prefill error: {e}"))
-                    })?;
-                session
-                    .tokens
-                    .extend_from_slice(&prompt_tokens[cursor..end]);
-                if is_last_chunk {
-                    logits_f32 = out;
-                }
-                cursor = end;
-            }
+            if self.gpu_layers == self.config.num_layers {
+                let gkv = session.cache.gpu_kv.get_or_insert_with(|| {
+                    full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
+                });
+                gkv.truncate(reuse_len);
 
-            let prefill_micros = start.elapsed().as_micros() as u64;
-            let decode_start = Instant::now();
-            let mut generated = Vec::with_capacity(max_new_tokens);
-            let mut time_to_first_token_micros = None;
-            let mut finish_reason = GenerationFinishReason::MaxTokens;
-            let mut cur_logits = logits_f32.unwrap_or_default();
-
-            for step in 0..max_new_tokens {
-                if is_cancelled() {
-                    finish_reason = GenerationFinishReason::CallbackCancelled;
-                    break;
-                }
-                let next_tok = sample_token_f32(&cur_logits, sampling, &recent_tokens, &mut rng);
-                generated.push(next_tok);
-                recent_tokens.push(next_tok);
-                time_to_first_token_micros
-                    .get_or_insert_with(|| start.elapsed().as_micros() as u64);
-                let keep_going = on_token(next_tok);
-                if !keep_going || is_cancelled() {
-                    finish_reason = GenerationFinishReason::CallbackCancelled;
-                    break;
-                }
-                if eos_token == Some(next_tok) {
-                    finish_reason = GenerationFinishReason::EosToken;
-                    break;
-                }
-                let pos = prompt_tokens.len() + step;
-                if step + 1 < max_new_tokens {
-                    if pos + 1 < self.config.max_seq_len && pos < gkv.max_kv_len() {
-                        let embed = self.embed_tokens.decode_row(next_tok)?;
-                        cur_logits = full.forward_embedding_f32(&embed, pos, gkv).map_err(|e| {
-                            RuntimeError::InvalidConfig(format!("GPU Full decode error: {e}"))
+                let mut logits_f32: Option<Vec<f32>> = None;
+                let mut cursor = reuse_len;
+                while cursor < prompt_tokens.len() {
+                    if is_cancelled() {
+                        let elapsed_micros = start.elapsed().as_micros() as u64;
+                        return Ok(GenerationResult {
+                            prompt_tokens: prompt_tokens.to_vec(),
+                            generated_tokens: Vec::new(),
+                            elapsed_micros,
+                            tokens_per_second: 0.0,
+                            prefill_micros: elapsed_micros,
+                            time_to_first_token_micros: None,
+                            decode_micros: 0,
+                            decode_tokens_per_second: 0.0,
+                            finish_reason: GenerationFinishReason::CallbackCancelled,
+                        });
+                    }
+                    let end = (cursor + GPU_PREFILL_CHUNK_SIZE).min(prompt_tokens.len());
+                    let is_last_chunk = end == prompt_tokens.len();
+                    let mut chunk_embeds = Vec::with_capacity(end - cursor);
+                    for &tok in &prompt_tokens[cursor..end] {
+                        chunk_embeds.push(self.embed_tokens.decode_row(tok)?);
+                    }
+                    let out = full
+                        .prefill_embeddings_chunk(&chunk_embeds, cursor, gkv, is_last_chunk)
+                        .map_err(|e| {
+                            RuntimeError::InvalidConfig(format!("GPU Full prefill error: {e}"))
                         })?;
-                        session.tokens.push(next_tok);
-                    } else {
-                        finish_reason = GenerationFinishReason::ContextLimit;
+                    session
+                        .tokens
+                        .extend_from_slice(&prompt_tokens[cursor..end]);
+                    if is_last_chunk {
+                        logits_f32 = out;
+                    }
+                    cursor = end;
+                }
+
+                let prefill_micros = start.elapsed().as_micros() as u64;
+                let decode_start = Instant::now();
+                let mut generated = Vec::with_capacity(max_new_tokens);
+                let mut time_to_first_token_micros = None;
+                let mut finish_reason = GenerationFinishReason::MaxTokens;
+                let mut cur_logits = logits_f32.unwrap_or_default();
+
+                for step in 0..max_new_tokens {
+                    if is_cancelled() {
+                        finish_reason = GenerationFinishReason::CallbackCancelled;
                         break;
                     }
+                    let next_tok =
+                        sample_token_f32(&cur_logits, sampling, &recent_tokens, &mut rng);
+                    generated.push(next_tok);
+                    recent_tokens.push(next_tok);
+                    time_to_first_token_micros
+                        .get_or_insert_with(|| start.elapsed().as_micros() as u64);
+                    let keep_going = on_token(next_tok);
+                    if !keep_going || is_cancelled() {
+                        finish_reason = GenerationFinishReason::CallbackCancelled;
+                        break;
+                    }
+                    if eos_token == Some(next_tok) {
+                        finish_reason = GenerationFinishReason::EosToken;
+                        break;
+                    }
+                    let pos = prompt_tokens.len() + step;
+                    if step + 1 < max_new_tokens {
+                        if pos + 1 < self.config.max_seq_len && pos < gkv.max_kv_len() {
+                            let embed = self.embed_tokens.decode_row(next_tok)?;
+                            cur_logits =
+                                full.forward_embedding_f32(&embed, pos, gkv).map_err(|e| {
+                                    RuntimeError::InvalidConfig(format!(
+                                        "GPU Full decode error: {e}"
+                                    ))
+                                })?;
+                            session.tokens.push(next_tok);
+                        } else {
+                            finish_reason = GenerationFinishReason::ContextLimit;
+                            break;
+                        }
+                    }
                 }
+
+                let elapsed_micros = start.elapsed().as_micros() as u64;
+                let decode_micros = decode_start.elapsed().as_micros() as u64;
+                let tps = generation_rate(generated.len(), elapsed_micros);
+                let decode_tps = generation_rate(generated.len(), decode_micros);
+
+                return Ok(GenerationResult {
+                    prompt_tokens: prompt_tokens.to_vec(),
+                    generated_tokens: generated,
+                    elapsed_micros,
+                    tokens_per_second: tps,
+                    prefill_micros,
+                    time_to_first_token_micros,
+                    decode_micros,
+                    decode_tokens_per_second: decode_tps,
+                    finish_reason,
+                });
+            } else if self.gpu_layers > 0 {
+                let max_kv_len = {
+                    let gkv = session.cache.gpu_kv.get_or_insert_with(|| {
+                        full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
+                    });
+                    gkv.truncate(reuse_len);
+                    gkv.max_kv_len()
+                };
+
+                let mut logits_f64: Option<Vec<f64>> = None;
+                let mut cursor = reuse_len;
+                while cursor < prompt_tokens.len() {
+                    if is_cancelled() {
+                        let elapsed_micros = start.elapsed().as_micros() as u64;
+                        return Ok(GenerationResult {
+                            prompt_tokens: prompt_tokens.to_vec(),
+                            generated_tokens: Vec::new(),
+                            elapsed_micros,
+                            tokens_per_second: 0.0,
+                            prefill_micros: elapsed_micros,
+                            time_to_first_token_micros: None,
+                            decode_micros: 0,
+                            decode_tokens_per_second: 0.0,
+                            finish_reason: GenerationFinishReason::CallbackCancelled,
+                        });
+                    }
+                    let end = (cursor + GPU_PREFILL_CHUNK_SIZE).min(prompt_tokens.len());
+                    let is_last_chunk = end == prompt_tokens.len();
+                    let mut chunk_embeds = Vec::with_capacity(end - cursor);
+                    for &tok in &prompt_tokens[cursor..end] {
+                        chunk_embeds.push(self.embed_tokens.decode_row(tok)?);
+                    }
+                    let hidden_vecs = {
+                        let gkv = session.cache.gpu_kv.get_or_insert_with(|| {
+                            full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
+                        });
+                        full.prefill_prefix_embeddings_chunk(&chunk_embeds, cursor, gkv)
+                            .map_err(|e| {
+                                RuntimeError::InvalidConfig(format!("GPU Split prefill error: {e}"))
+                            })?
+                    };
+                    for (idx, h_f32) in hidden_vecs.into_iter().enumerate() {
+                        let pos = cursor + idx;
+                        let is_final = is_last_chunk && idx + 1 == end - cursor;
+                        let hidden: Vec<f64> = h_f32.into_iter().map(f64::from).collect();
+                        let out = self.forward_tail_from_hidden(
+                            hidden,
+                            self.gpu_layers,
+                            pos,
+                            &mut session.cache,
+                            None,
+                            None,
+                            is_final,
+                        )?;
+                        session.tokens.push(prompt_tokens[pos]);
+                        if is_final {
+                            logits_f64 = Some(out);
+                        }
+                    }
+                    cursor = end;
+                }
+
+                let prefill_micros = start.elapsed().as_micros() as u64;
+                let decode_start = Instant::now();
+                let mut generated = Vec::with_capacity(max_new_tokens);
+                let mut time_to_first_token_micros = None;
+                let mut finish_reason = GenerationFinishReason::MaxTokens;
+                let mut cur_logits = logits_f64.unwrap_or_default();
+
+                for step in 0..max_new_tokens {
+                    if is_cancelled() {
+                        finish_reason = GenerationFinishReason::CallbackCancelled;
+                        break;
+                    }
+                    let next_tok =
+                        sample_token_params(&cur_logits, sampling, &recent_tokens, &mut rng);
+                    generated.push(next_tok);
+                    recent_tokens.push(next_tok);
+                    time_to_first_token_micros
+                        .get_or_insert_with(|| start.elapsed().as_micros() as u64);
+                    let keep_going = on_token(next_tok);
+                    if !keep_going || is_cancelled() {
+                        finish_reason = GenerationFinishReason::CallbackCancelled;
+                        break;
+                    }
+                    if eos_token == Some(next_tok) {
+                        finish_reason = GenerationFinishReason::EosToken;
+                        break;
+                    }
+                    let pos = prompt_tokens.len() + step;
+                    if step + 1 < max_new_tokens {
+                        if pos + 1 < self.config.max_seq_len && pos < max_kv_len {
+                            let embed = self.embed_tokens.decode_row(next_tok)?;
+                            let hidden_f32 = {
+                                let gkv = session.cache.gpu_kv.get_or_insert_with(|| {
+                                    full.create_kv_cache_with_mode(
+                                        self.config.max_seq_len,
+                                        gpu_kv_mode,
+                                    )
+                                });
+                                full.forward_prefix_hidden_f32(&embed, pos, gkv)
+                                    .map_err(|e| {
+                                        RuntimeError::InvalidConfig(format!(
+                                            "GPU Split decode error: {e}"
+                                        ))
+                                    })?
+                            };
+                            let hidden: Vec<f64> = hidden_f32.into_iter().map(f64::from).collect();
+                            cur_logits = self.forward_tail_from_hidden(
+                                hidden,
+                                self.gpu_layers,
+                                pos,
+                                &mut session.cache,
+                                None,
+                                None,
+                                true,
+                            )?;
+                            session.tokens.push(next_tok);
+                        } else {
+                            finish_reason = GenerationFinishReason::ContextLimit;
+                            break;
+                        }
+                    }
+                }
+
+                let elapsed_micros = start.elapsed().as_micros() as u64;
+                let decode_micros = decode_start.elapsed().as_micros() as u64;
+                let tps = generation_rate(generated.len(), elapsed_micros);
+                let decode_tps = generation_rate(generated.len(), decode_micros);
+
+                return Ok(GenerationResult {
+                    prompt_tokens: prompt_tokens.to_vec(),
+                    generated_tokens: generated,
+                    elapsed_micros,
+                    tokens_per_second: tps,
+                    prefill_micros,
+                    time_to_first_token_micros,
+                    decode_micros,
+                    decode_tokens_per_second: decode_tps,
+                    finish_reason,
+                });
             }
-
-            let elapsed_micros = start.elapsed().as_micros() as u64;
-            let decode_micros = decode_start.elapsed().as_micros() as u64;
-            let tps = generation_rate(generated.len(), elapsed_micros);
-            let decode_tps = generation_rate(generated.len(), decode_micros);
-
-            return Ok(GenerationResult {
-                prompt_tokens: prompt_tokens.to_vec(),
-                generated_tokens: generated,
-                elapsed_micros,
-                tokens_per_second: tps,
-                prefill_micros,
-                time_to_first_token_micros,
-                decode_micros,
-                decode_tokens_per_second: decode_tps,
-                finish_reason,
-            });
         }
 
         // CPU / Hybrid path with prefix KV reuse & cancellation during prefill.
@@ -2511,6 +2851,7 @@ mod tests {
             num_layers: 3,
             num_heads: 4,
             num_kv_heads: 2,
+            head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
             max_seq_len: 32,
@@ -2629,6 +2970,7 @@ mod tests {
             num_layers: 2,
             num_heads: 4,
             num_kv_heads: 2,
+            head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
             max_seq_len: 32,
@@ -2805,6 +3147,7 @@ mod aegis_projection_tests {
             num_layers: 1,
             num_heads: 2,
             num_kv_heads: 2,
+            head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10000.0,
             max_seq_len: 8,
@@ -2893,6 +3236,7 @@ mod aegis_projection_tests {
             num_layers: 1,
             num_heads: 2,
             num_kv_heads: 2,
+            head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10000.0,
             max_seq_len: 8,
@@ -2939,6 +3283,7 @@ mod aegis_projection_tests {
             num_layers: 2,
             num_heads: 4,
             num_kv_heads: 2,
+            head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
             max_seq_len: 32,
@@ -3041,6 +3386,7 @@ mod aegis_projection_tests {
             num_layers: 48,
             num_heads: 40,
             num_kv_heads: 8,
+            head_dim: None,
             rms_norm_eps: 1e-6,
             rope_theta: 1_000_000.0,
             max_seq_len: 32_768,
@@ -3061,5 +3407,324 @@ mod aegis_projection_tests {
             },
         );
         assert_eq!(ctx_explicit, 4096);
+    }
+
+    fn build_synthetic_qwen3_safetensors(cfg: &TransformerConfig) -> Vec<u8> {
+        let h = cfg.hidden_size;
+        let hd = cfg.head_dim();
+        let q_dim = cfg.q_dim();
+        let kv_dim = cfg.num_kv_heads * hd;
+        let inter = cfg.intermediate_size;
+        let v = cfg.vocab_size;
+
+        let mut tensors: Vec<(String, Vec<usize>, Vec<f32>)> = Vec::new();
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut fill_vec = |n: usize, scale: f32, bias: f32| -> Vec<f32> {
+            (0..n)
+                .map(|_| {
+                    seed ^= seed >> 12;
+                    seed ^= seed << 25;
+                    seed ^= seed >> 27;
+                    let u =
+                        ((seed.wrapping_mul(0x2545_F491_4F6C_DD1D)) >> 40) as f32 / 16_777_216.0;
+                    bias + (u * 2.0 - 1.0) * scale
+                })
+                .collect()
+        };
+
+        tensors.push((
+            "model.embed_tokens.weight".to_owned(),
+            vec![v, h],
+            fill_vec(v * h, 0.25, 0.0),
+        ));
+        for l in 0..cfg.num_layers {
+            tensors.push((
+                format!("model.layers.{l}.input_layernorm.weight"),
+                vec![h],
+                fill_vec(h, 0.15, 1.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.self_attn.q_proj.weight"),
+                vec![q_dim, h],
+                fill_vec(q_dim * h, 0.18, 0.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.self_attn.q_norm.weight"),
+                vec![hd],
+                fill_vec(hd, 0.3, 1.1),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.self_attn.k_proj.weight"),
+                vec![kv_dim, h],
+                fill_vec(kv_dim * h, 0.18, 0.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.self_attn.k_norm.weight"),
+                vec![hd],
+                fill_vec(hd, 0.3, 0.9),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.self_attn.v_proj.weight"),
+                vec![kv_dim, h],
+                fill_vec(kv_dim * h, 0.18, 0.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.self_attn.o_proj.weight"),
+                vec![h, q_dim],
+                fill_vec(h * q_dim, 0.18, 0.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.post_attention_layernorm.weight"),
+                vec![h],
+                fill_vec(h, 0.15, 1.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.mlp.gate_proj.weight"),
+                vec![inter, h],
+                fill_vec(inter * h, 0.18, 0.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.mlp.up_proj.weight"),
+                vec![inter, h],
+                fill_vec(inter * h, 0.18, 0.0),
+            ));
+            tensors.push((
+                format!("model.layers.{l}.mlp.down_proj.weight"),
+                vec![h, inter],
+                fill_vec(h * inter, 0.18, 0.0),
+            ));
+        }
+        tensors.push((
+            "model.norm.weight".to_owned(),
+            vec![h],
+            fill_vec(h, 0.1, 1.0),
+        ));
+        tensors.push((
+            "lm_head.weight".to_owned(),
+            vec![v, h],
+            fill_vec(v * h, 0.2, 0.0),
+        ));
+
+        let mut header = serde_json::Map::new();
+        let mut offset = 0usize;
+        for (name, shape, data) in &tensors {
+            let byte_len = data.len() * 4;
+            header.insert(
+                name.clone(),
+                serde_json::json!({
+                    "dtype": "F32",
+                    "shape": shape,
+                    "data_offsets": [offset, offset + byte_len]
+                }),
+            );
+            offset += byte_len;
+        }
+        let mut header_bytes = serde_json::to_vec(&serde_json::Value::Object(header)).unwrap();
+        while !header_bytes.len().is_multiple_of(8) {
+            header_bytes.push(b' ');
+        }
+        let mut out = Vec::with_capacity(8 + header_bytes.len() + offset);
+        out.extend_from_slice(&(header_bytes.len() as u64).to_le_bytes());
+        out.extend_from_slice(&header_bytes);
+        for (_, _, data) in &tensors {
+            for &val in data {
+                out.extend_from_slice(&val.to_le_bytes());
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn qwen3_explicit_head_dim_and_qk_norm_gpu_full_matches_cpu() {
+        use qml_forge::{TransformStrategy, forge_safetensors_to_qmf};
+        use qml_model::PayloadBudget;
+        use std::io::Cursor;
+
+        let hf_cfg = serde_json::json!({
+            "model_type": "qwen3",
+            "architectures": ["Qwen3ForCausalLM"],
+            "vocab_size": 32,
+            "hidden_size": 32,
+            "intermediate_size": 64,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 4,
+            "num_key_value_heads": 2,
+            "head_dim": 16,
+            "hidden_act": "silu",
+            "max_position_embeddings": 64,
+            "rms_norm_eps": 1e-6,
+            "rope_theta": 1_000_000.0,
+            "tie_word_embeddings": false
+        });
+        let cfg =
+            TransformerConfig::from_hf_config_bytes(&serde_json::to_vec(&hf_cfg).unwrap()).unwrap();
+        assert_eq!(cfg.head_dim(), 16);
+        assert_eq!(cfg.q_dim(), 64);
+
+        let st_bytes = build_synthetic_qwen3_safetensors(&cfg);
+        let (archive, _) = forge_safetensors_to_qmf(
+            Cursor::new(&st_bytes),
+            "mini-qwen3",
+            "MIT",
+            "qwen3",
+            &TransformStrategy::Fp16,
+            &PayloadBudget::default(),
+            42,
+        )
+        .unwrap();
+
+        let cpu = QCoreModel::from_qmf(&archive, cfg.clone()).unwrap();
+        let gpu = QCoreModel::from_qmf_with_backend(&archive, cfg.clone(), QCoreBackend::GpuFull)
+            .unwrap();
+        if gpu.backend_stats().gpu_adapter.is_some() {
+            assert_eq!(gpu.gpu_layers(), 2);
+        }
+
+        for kv_mode in [KvCacheMode::Fp64, KvCacheMode::Int8] {
+            let mut cpu_kv = KvCache::with_mode(cfg.num_layers, kv_mode);
+            let mut gpu_kv = KvCache::with_mode(cfg.num_layers, kv_mode);
+            let limit = match kv_mode {
+                KvCacheMode::Fp64 => 1e-3,
+                KvCacheMode::Int8 => 1.5e-2,
+            };
+            for (pos, &tok) in [1usize, 7, 15, 22].iter().enumerate() {
+                let c_logits = cpu.forward_token(tok, pos, &mut cpu_kv).unwrap();
+                let g_logits = gpu.forward_token(tok, pos, &mut gpu_kv).unwrap();
+                let mse: f64 = c_logits
+                    .iter()
+                    .zip(&g_logits)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f64>()
+                    / c_logits.len() as f64;
+                let rmse = mse.sqrt();
+                assert!(
+                    rmse < limit,
+                    "Qwen3 CPU vs GPU RMSE too high ({kv_mode:?}): {rmse} (limit {limit})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn gpu_split_residency_prefix_plus_cpu_tail_matches_pure_cpu() {
+        use qml_forge::{TransformStrategy, forge_safetensors_to_qmf};
+        use qml_model::PayloadBudget;
+        use std::io::Cursor;
+
+        let cfg = TransformerConfig {
+            vocab_size: 48,
+            hidden_size: 64,
+            intermediate_size: 128,
+            num_layers: 2,
+            num_heads: 4,
+            num_kv_heads: 2,
+            head_dim: None,
+            rms_norm_eps: 1e-5,
+            rope_theta: 10_000.0,
+            max_seq_len: 32,
+            tie_word_embeddings: false,
+        };
+        let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 777).unwrap();
+        let (int2_archive, _) = forge_safetensors_to_qmf(
+            Cursor::new(&model_bytes),
+            "mini-split",
+            "MIT",
+            "llama",
+            &TransformStrategy::Int2Hadamard {
+                group_size: 64,
+                hadamard_block: 64,
+            },
+            &PayloadBudget::default(),
+            42,
+        )
+        .unwrap();
+
+        let cpu = QCoreModel::from_qmf(&int2_archive, cfg.clone()).unwrap();
+        let full =
+            QCoreModel::from_qmf_with_backend(&int2_archive, cfg.clone(), QCoreBackend::GpuFull)
+                .unwrap();
+        if full.backend_stats().gpu_adapter.is_none() {
+            return;
+        }
+        assert_eq!(full.gpu_layers(), 2);
+
+        // Find a weight budget that lands Layer 0 on GPU and Layer 1 + lm_head on CPU.
+        let total_vram = full.backend_stats().vram_weight_bytes;
+        let mut split_opt: Option<QCoreModel> = None;
+        for num in 1..=15u64 {
+            let trial_budget = (total_vram * num) / 16 + 4096;
+            let candidate = QCoreModel::from_qmf_with_options(
+                &int2_archive,
+                cfg.clone(),
+                QCoreBackend::Auto,
+                QCoreLoadOptions {
+                    context_limit_override: None,
+                    vram_budget_bytes: Some(trial_budget),
+                },
+            )
+            .unwrap();
+            if candidate.gpu_layers() == 1 {
+                split_opt = Some(candidate);
+                break;
+            }
+        }
+        let split = split_opt.expect("expected budget point yielding 1/2 Split-Resident layers");
+        assert!(
+            split
+                .backend_stats()
+                .backend
+                .contains("WGPU Split-Resident (1/2)"),
+            "unexpected backend tag: {}",
+            split.backend_stats().backend
+        );
+
+        for kv_mode in [KvCacheMode::Fp64, KvCacheMode::Int8] {
+            let mut cpu_kv = KvCache::with_mode(cfg.num_layers, kv_mode);
+            let mut split_kv = KvCache::with_mode(cfg.num_layers, kv_mode);
+            let limit = match kv_mode {
+                KvCacheMode::Fp64 => 1e-3,
+                KvCacheMode::Int8 => 1.5e-2,
+            };
+            for (pos, &tok) in [2usize, 9, 14, 31].iter().enumerate() {
+                let c_logits = cpu.forward_token(tok, pos, &mut cpu_kv).unwrap();
+                let s_logits = split.forward_token(tok, pos, &mut split_kv).unwrap();
+                let mse: f64 = c_logits
+                    .iter()
+                    .zip(&s_logits)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f64>()
+                    / c_logits.len() as f64;
+                assert!(
+                    mse.sqrt() < limit,
+                    "Split vs CPU RMSE too high ({kv_mode:?}): {} (limit {limit})",
+                    mse.sqrt()
+                );
+            }
+        }
+
+        let mut cpu_sess = SessionKvCache::new(cfg.num_layers, KvCacheMode::Int8);
+        let mut split_sess = SessionKvCache::new(cfg.num_layers, KvCacheMode::Int8);
+        let sampling = SamplingParams {
+            temperature: 0.0,
+            seed: 42,
+            ..SamplingParams::default()
+        };
+        for prompt in [&[2usize, 9, 14][..], &[2, 9, 14, 31], &[2, 9, 5, 19]] {
+            let c_res = cpu
+                .generate_with_session(prompt, 4, sampling, None, &mut cpu_sess, || false, |_| true)
+                .unwrap();
+            let s_res = split
+                .generate_with_session(
+                    prompt,
+                    4,
+                    sampling,
+                    None,
+                    &mut split_sess,
+                    || false,
+                    |_| true,
+                )
+                .unwrap();
+            assert_eq!(c_res.generated_tokens, s_res.generated_tokens);
+        }
     }
 }

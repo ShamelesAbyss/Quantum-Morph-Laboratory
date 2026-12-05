@@ -11,5 +11,9 @@ qml-runtime = { path = "../qml-runtime" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-qml-format = { path = "../qml-format" }
+qml-forge = { path = "../qml-forge" }
+qml-model = { path = "../qml-model" }
 qml-quant = { path = "../qml-quant" }
+
+[lints]
+workspace = true

@@ -2123,6 +2123,11 @@ fn ladder_keeps_evaluation_and_generation_rates_separate() {
         generated_tokens: vec![2; 10],
         elapsed_micros: 500_000,
         tokens_per_second: 20.0,
+        prefill_micros: 250_000,
+        time_to_first_token_micros: Some(250_000),
+        decode_micros: 250_000,
+        decode_tokens_per_second: 40.0,
+        finish_reason: qml_runtime::GenerationFinishReason::MaxTokens,
     };
     assert_eq!(
         ladder_throughput(30, 6.0, Some(&generation)),

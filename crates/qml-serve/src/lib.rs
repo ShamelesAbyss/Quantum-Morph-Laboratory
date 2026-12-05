@@ -15,4 +15,5 @@ pub use hub::{
 };
 pub use service::{
     ChatCompletionRequest, ChatCompletionResponse, ChatMessage, CoreInferenceService,
+    count_chat_prompt_tokens,
 };

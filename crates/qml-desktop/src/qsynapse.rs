@@ -6,10 +6,12 @@ use qml_runtime::QCoreBackend;
 use qml_serve::{
     ChatCompletionRequest, ChatMessage, CoreInferenceService, DownloadProgress,
     DownloadedModelBundle, HubFile, HubModelInfo, HubModelSummary, HuggingFaceClient,
-    QmlServeClient, ServeHandle, start_loopback_server,
+    QmlServeClient, ServeHandle, count_chat_prompt_tokens, start_loopback_server,
 };
+use qml_tokenizer::BpeTokenizer;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
+use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -24,6 +26,17 @@ const DEFAULT_REVISION: &str = "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765";
 const DEFAULT_QMF: &str = "qmr200.qmf";
 const HUB_SEARCH_LIMIT: usize = 20;
 const MAX_HISTORY_FILE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_CONTEXT_HISTORY_TURNS: usize = 63;
+const MAX_TEXT_ATTACHMENT_BYTES: usize = 256 * 1024;
+const MAX_TEXT_ATTACHMENT_TOTAL_BYTES: usize = 512 * 1024;
+const MAX_TEXT_ATTACHMENTS: usize = 4;
+const MAX_COMPOSED_USER_MESSAGE_BYTES: usize = 768 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TextAttachment {
+    name: String,
+    content: String,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -76,6 +89,12 @@ pub struct QSynapseState {
     temperature: f64,
     system_prompt: String,
     composer: String,
+    pending_attachments: Vec<TextAttachment>,
+    context_turns: usize,
+    context_limit: Option<usize>,
+    context_tokenizer: Option<BpeTokenizer>,
+    context_preview: Option<String>,
+    context_preview_dirty: bool,
     search: String,
     rename_buffer: String,
     conversations: Vec<Conversation>,
@@ -122,6 +141,12 @@ impl Default for QSynapseState {
             temperature: 0.0,
             system_prompt: "You are a helpful assistant. Be accurate and concise.".to_owned(),
             composer: String::new(),
+            pending_attachments: Vec::new(),
+            context_turns: 8,
+            context_limit: None,
+            context_tokenizer: None,
+            context_preview: None,
+            context_preview_dirty: true,
             search: String::new(),
             rename_buffer: String::new(),
             conversations,
@@ -241,6 +266,9 @@ impl QSynapseState {
                     self.status = format!("Download/import failed safely: {error}");
                 }
                 Event::Loaded(Ok(service)) => {
+                    self.context_limit = service.lock().ok().map(|loaded| loaded.context_limit());
+                    self.context_tokenizer = None;
+                    self.context_preview_dirty = true;
                     self.service = Some(service);
                     self.worker_active = false;
                     self.receiver = None;
@@ -271,6 +299,7 @@ impl QSynapseState {
                 } => {
                     self.worker_active = false;
                     self.chat_cancel = None;
+                    self.context_preview_dirty = true;
                     match result {
                         Ok(metrics) => {
                             self.latest_metrics = Some((conversation_id, metrics));
@@ -506,13 +535,20 @@ impl QSynapseState {
                 "Load a local QMF bundle before starting standalone QML Serve.".into();
             return;
         };
-        let model_id = match service.lock() {
-            Ok(service) => service.model_id().to_owned(),
+        let (model_id, context_limit, context_tokenizer) = match service.lock() {
+            Ok(service) => (
+                service.model_id().to_owned(),
+                service.context_limit(),
+                service.tokenizer_snapshot(),
+            ),
             Err(_) => {
                 self.server_message = "The loaded Q-Core service lock is poisoned.".into();
                 return;
             }
         };
+        self.context_limit = Some(context_limit);
+        self.context_tokenizer = Some(context_tokenizer);
+        self.context_preview_dirty = true;
         let qmf_path = PathBuf::from(self.qmf_path.trim());
         let config_path = resolved_sidecar(
             &self.config_path,
@@ -627,6 +663,22 @@ impl QSynapseState {
             self.status = "Load a model or wait for standalone QML Serve health before starting a conversation.".into();
             return;
         };
+        let prompt = self.composer.trim().to_owned();
+        let user_content = if regenerate {
+            None
+        } else {
+            if prompt.is_empty() && self.pending_attachments.is_empty() {
+                return;
+            }
+            match build_user_message(&prompt, &self.pending_attachments) {
+                Ok(content) => Some(content),
+                Err(error) => {
+                    self.status = format!("Could not prepare the user message: {error}");
+                    return;
+                }
+            }
+        };
+        let context_turns = self.context_turns;
         if self.conversations.get(self.selected).is_none() {
             self.new_conversation();
         }
@@ -640,19 +692,21 @@ impl QSynapseState {
                 .is_some_and(|m| m.role == "assistant")
         {
             conversation.messages.pop();
-        } else if !regenerate {
-            let prompt = self.composer.trim().to_owned();
-            if prompt.is_empty() {
-                return;
-            }
+        } else if let Some(content) = user_content {
             conversation.messages.push(ChatMessage {
                 role: "user".into(),
-                content: prompt.clone(),
+                content,
             });
             if conversation.title == "New conversation" {
-                conversation.title = prompt.chars().take(56).collect();
+                conversation.title = if prompt.is_empty() {
+                    self.pending_attachments
+                        .first()
+                        .map(|attachment| format!("Attachment: {}", attachment.name))
+                        .unwrap_or_else(|| "Attached text".into())
+                } else {
+                    prompt.chars().take(56).collect()
+                };
             }
-            self.composer.clear();
         }
         if conversation
             .messages
@@ -668,7 +722,13 @@ impl QSynapseState {
         conversation.updated_unix = now_unix();
         let conversation_id = conversation.id;
         self.latest_metrics = None;
-        let messages = conversation.messages[..conversation.messages.len() - 1].to_vec();
+        let messages = select_recent_turns(
+            &conversation.messages[..conversation.messages.len() - 1],
+            context_turns,
+        );
+        self.composer.clear();
+        self.pending_attachments.clear();
+        self.context_preview_dirty = true;
         let request = ChatCompletionRequest {
             model: None,
             messages,
@@ -729,7 +789,137 @@ impl QSynapseState {
         });
         self.selected = self.conversations.len() - 1;
         self.rename_buffer.clear();
+        self.pending_attachments.clear();
+        self.context_preview_dirty = true;
         self.save();
+    }
+
+    fn choose_text_attachments(&mut self) {
+        if self.worker_active {
+            return;
+        }
+        let Some(paths) = rfd::FileDialog::new()
+            .add_filter(
+                "Supported UTF-8 text",
+                &[
+                    "txt", "md", "markdown", "rst", "csv", "tsv", "json", "yaml", "yml", "toml",
+                    "xml", "html", "css", "js", "ts", "rs", "py", "log",
+                ],
+            )
+            .pick_files()
+        else {
+            return;
+        };
+        let mut added = 0usize;
+        let mut errors = Vec::new();
+        for path in paths {
+            if self.pending_attachments.len() >= MAX_TEXT_ATTACHMENTS {
+                errors.push(format!(
+                    "at most {MAX_TEXT_ATTACHMENTS} text files may be attached"
+                ));
+                break;
+            }
+            match read_text_attachment(&path) {
+                Ok(attachment) => {
+                    let existing = self
+                        .pending_attachments
+                        .iter()
+                        .map(|item| item.content.len())
+                        .sum::<usize>();
+                    if existing.saturating_add(attachment.content.len())
+                        > MAX_TEXT_ATTACHMENT_TOTAL_BYTES
+                    {
+                        errors.push(format!(
+                            "{} would exceed the {} KiB combined attachment limit",
+                            attachment.name,
+                            MAX_TEXT_ATTACHMENT_TOTAL_BYTES / 1024
+                        ));
+                        continue;
+                    }
+                    self.pending_attachments.push(attachment);
+                    added += 1;
+                }
+                Err(error) => errors.push(format!("{}: {error}", path.display())),
+            }
+        }
+        self.context_preview_dirty = true;
+        self.status = if errors.is_empty() {
+            format!("Added {added} bounded UTF-8 text attachment(s).")
+        } else {
+            format!(
+                "Added {added} text attachment(s); skipped: {}",
+                errors.join("; ")
+            )
+        };
+    }
+
+    fn refresh_context_preview(&mut self) {
+        self.context_preview_dirty = false;
+        if self.worker_active {
+            self.context_preview = Some(
+                "Generation is in progress; measured prompt-token usage appears with the completed turn.".into(),
+            );
+            return;
+        }
+        if self.composer.trim().is_empty() && self.pending_attachments.is_empty() {
+            self.context_preview =
+                Some("Enter a message or attach text to preview context use.".into());
+            return;
+        }
+        let user_content = match build_user_message(self.composer.trim(), &self.pending_attachments)
+        {
+            Ok(content) => content,
+            Err(error) => {
+                self.context_preview = Some(format!("Context preview unavailable: {error}"));
+                return;
+            }
+        };
+        let Some(conversation) = self.conversations.get(self.selected) else {
+            self.context_preview = Some("Create a conversation to preview context use.".into());
+            return;
+        };
+        let messages = prepare_context_messages(
+            &conversation.messages,
+            ChatMessage {
+                role: "user".into(),
+                content: user_content,
+            },
+            self.context_turns,
+        );
+        let request = ChatCompletionRequest {
+            model: None,
+            messages,
+            prompt: None,
+            system_prompt: Some(self.system_prompt.clone()),
+            max_tokens: Some(self.max_tokens.clamp(1, 4096)),
+            temperature: Some(self.temperature.clamp(0.0, 2.0)),
+            seed: Some(0),
+            stream: Some(true),
+        };
+        let estimate = if let Some(service) = &self.service {
+            service
+                .lock()
+                .map_err(|_| "Q-Core service lock is poisoned".to_owned())
+                .and_then(|service| {
+                    service
+                        .prompt_token_count(&request)
+                        .map(|tokens| (tokens, service.context_limit()))
+                })
+        } else if let Some(tokenizer) = &self.context_tokenizer {
+            count_chat_prompt_tokens(tokenizer, &request)
+                .map(|tokens| (tokens, self.context_limit.unwrap_or_default()))
+        } else {
+            Err("load a local model or its tokenizer before requesting an exact preview".into())
+        };
+        self.context_preview = Some(match estimate {
+            Ok((tokens, limit)) => context_usage_label(
+                tokens,
+                limit,
+                self.max_tokens.clamp(1, 4096),
+                self.context_turns,
+            ),
+            Err(error) => format!("Exact context preview unavailable: {error}"),
+        });
     }
 
     fn draw_hub_discovery(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1125,7 +1315,12 @@ impl QSynapseState {
                 for index in 0..self.conversations.len() {
                     let conversation = &self.conversations[index];
                     let matches = query.is_empty() || conversation.title.to_lowercase().contains(&query) || conversation.messages.iter().any(|m| m.content.to_lowercase().contains(&query));
-                    if matches && ui.selectable_label(self.selected == index, &conversation.title).clicked() { self.selected = index; self.rename_buffer = conversation.title.clone(); }
+                    if matches && ui.selectable_label(self.selected == index, &conversation.title).clicked() {
+                        self.selected = index;
+                        self.rename_buffer = conversation.title.clone();
+                        self.pending_attachments.clear();
+                        self.context_preview_dirty = true;
+                    }
                 }
             });
             if let Some(conversation) = self.conversations.get(self.selected).cloned() {
@@ -1145,12 +1340,16 @@ impl QSynapseState {
                         duplicate.updated_unix = now_unix();
                         self.conversations.push(duplicate);
                         self.selected = self.conversations.len() - 1;
+                        self.pending_attachments.clear();
+                        self.context_preview_dirty = true;
                         self.save();
                     }
                     if ui.small_button("Delete").clicked() {
                         self.conversations.remove(self.selected);
                         self.selected = self.selected.min(self.conversations.len().saturating_sub(1));
                         self.rename_buffer.clear();
+                        self.pending_attachments.clear();
+                        self.context_preview_dirty = true;
                         self.save();
                     }
                     if ui.small_button("Export JSON…").clicked()
@@ -1165,10 +1364,23 @@ impl QSynapseState {
             side.separator();
             egui::CollapsingHeader::new("System prompt & generation").default_open(false).show(side, |ui| {
                 ui.label("System prompt");
-                ui.add(egui::TextEdit::multiline(&mut self.system_prompt).desired_rows(3));
-                ui.add(egui::Slider::new(&mut self.max_tokens, 1..=1024).text("Maximum new tokens"));
+                let mut context_settings_changed = ui
+                    .add(egui::TextEdit::multiline(&mut self.system_prompt).desired_rows(3))
+                    .changed();
+                context_settings_changed |= ui
+                    .add(egui::Slider::new(&mut self.max_tokens, 1..=1024).text("Maximum new tokens"))
+                    .changed();
                 ui.add(egui::Slider::new(&mut self.temperature, 0.0..=2.0).text("Temperature"));
-                ui.label("Context limit is enforced by the loaded Q-Core config; unsupported settings are not exposed.");
+                context_settings_changed |= ui
+                    .add(
+                        egui::Slider::new(&mut self.context_turns, 0..=MAX_CONTEXT_HISTORY_TURNS)
+                            .text("Prior turns to send"),
+                    )
+                    .changed();
+                ui.label("Only this many recent user turns plus the current turn are sent. Older messages remain in the saved conversation.");
+                if context_settings_changed {
+                    self.context_preview_dirty = true;
+                }
             });
             let main = &mut columns[1];
             let title = self.conversations.get(self.selected).map(|c| c.title.clone()).unwrap_or_else(|| "Conversation".into());
@@ -1193,7 +1405,9 @@ impl QSynapseState {
                                 if message.role == "assistant" && index + 1 == message_count && !self.worker_active && ui.small_button("Regenerate").clicked() { regenerate = true; }
                             });
                             if message.role == "user" {
-                                ui.add(egui::TextEdit::multiline(&mut message.content).desired_rows(2).desired_width(f32::INFINITY));
+                                if ui.add(egui::TextEdit::multiline(&mut message.content).desired_rows(2).desired_width(f32::INFINITY)).changed() {
+                                    self.context_preview_dirty = true;
+                                }
                                 if !self.worker_active && ui.small_button("Resend edited prompt").clicked() {
                                     resend_edited = Some((index, message.content.clone()));
                                 }
@@ -1229,9 +1443,50 @@ impl QSynapseState {
                 self.begin_chat(ctx, true);
             }
             main.separator();
-            main.add(egui::TextEdit::multiline(&mut self.composer).desired_rows(3).desired_width(f32::INFINITY).hint_text("Message Q-Core… (Enter is newline; use Send to submit)"));
             main.horizontal(|ui| {
-                if ui.add_enabled(!self.worker_active && !self.composer.trim().is_empty(), egui::Button::new("Send")).clicked() { self.begin_chat(ctx, false); }
+                if ui
+                    .add_enabled(!self.worker_active, egui::Button::new("Attach text…"))
+                    .on_hover_text("UTF-8 text only; 256 KiB per file, 512 KiB total, at most four files")
+                    .clicked()
+                {
+                    self.choose_text_attachments();
+                }
+                ui.weak("TXT/MD/RST/CSV/JSON/YAML/TOML/XML/HTML/CSS/JS/TS/Rust/Python/log; no PDF/OCR or binary files.");
+            });
+            if !self.pending_attachments.is_empty() {
+                let mut remove_attachment = None;
+                for (index, attachment) in self.pending_attachments.iter().enumerate() {
+                    main.horizontal(|ui| {
+                        ui.label(format!("{} · {} bytes", attachment.name, attachment.content.len()));
+                        if ui.small_button("Remove").clicked() {
+                            remove_attachment = Some(index);
+                        }
+                    });
+                }
+                if let Some(index) = remove_attachment {
+                    self.pending_attachments.remove(index);
+                    self.context_preview_dirty = true;
+                }
+            }
+            if main
+                .add(
+                    egui::TextEdit::multiline(&mut self.composer)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Message Q-Core… (Enter is newline; use Send to submit)"),
+                )
+                .changed()
+            {
+                self.context_preview_dirty = true;
+            }
+            if self.context_preview_dirty {
+                self.refresh_context_preview();
+            }
+            if let Some(preview) = &self.context_preview {
+                main.label(RichText::new(preview).color(Color32::from_rgb(119, 203, 192)));
+            }
+            main.horizontal(|ui| {
+                if ui.add_enabled(!self.worker_active && (!self.composer.trim().is_empty() || !self.pending_attachments.is_empty()), egui::Button::new("Send")).clicked() { self.begin_chat(ctx, false); }
                 if self.worker_active && self.chat_cancel.is_some() && ui.button("Stop generation").clicked() {
                     if let Some(cancel) = &self.chat_cancel { cancel.store(true, Ordering::SeqCst); }
                     self.status = "Cancellation requested; current generated text will be retained.".into();
@@ -1691,6 +1946,185 @@ fn is_verified_importable_hub_qmf_file(file: &HubFile) -> bool {
     is_importable_hub_qmf_filename(&file.rfilename) && file.lfs.is_some()
 }
 
+fn is_supported_text_attachment(path: &Path) -> bool {
+    const SUPPORTED_EXTENSIONS: &[&str] = &[
+        "txt", "md", "markdown", "rst", "csv", "tsv", "json", "yaml", "yml", "toml", "xml", "html",
+        "css", "js", "ts", "rs", "py", "log",
+    ];
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            SUPPORTED_EXTENSIONS
+                .iter()
+                .any(|supported| extension.eq_ignore_ascii_case(supported))
+        })
+}
+
+fn read_text_attachment(path: &Path) -> Result<TextAttachment, String> {
+    if !is_supported_text_attachment(path) {
+        return Err("unsupported extension; select a supported UTF-8 text file".into());
+    }
+    let file = fs::File::open(path).map_err(|error| format!("could not open file: {error}"))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("could not inspect file: {error}"))?;
+    if !metadata.is_file() {
+        return Err("selected path is not a regular file".into());
+    }
+    if metadata.len() > MAX_TEXT_ATTACHMENT_BYTES as u64 {
+        return Err(format!(
+            "file exceeds the {} KiB per-file limit",
+            MAX_TEXT_ATTACHMENT_BYTES / 1024
+        ));
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take((MAX_TEXT_ATTACHMENT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("could not read file: {error}"))?;
+    if bytes.len() > MAX_TEXT_ATTACHMENT_BYTES {
+        return Err(format!(
+            "file grew beyond the {} KiB per-file limit while being read",
+            MAX_TEXT_ATTACHMENT_BYTES / 1024
+        ));
+    }
+    let content = String::from_utf8(bytes).map_err(|_| {
+        "file is not valid UTF-8 text; binary or malformed input is rejected".to_owned()
+    })?;
+    if content.chars().any(|character| {
+        character == '\0' || (character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+    }) {
+        return Err("file contains binary/control characters and is not accepted as text".into());
+    }
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "file name is not valid Unicode".to_owned())?;
+    let name: String = name
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(128)
+        .collect();
+    if name.is_empty() {
+        return Err("file name is empty after sanitization".into());
+    }
+    Ok(TextAttachment { name, content })
+}
+
+fn build_user_message(prompt: &str, attachments: &[TextAttachment]) -> Result<String, String> {
+    if prompt.len() > MAX_COMPOSED_USER_MESSAGE_BYTES {
+        return Err(format!(
+            "typed message exceeds the {} KiB composed-message limit",
+            MAX_COMPOSED_USER_MESSAGE_BYTES / 1024
+        ));
+    }
+    if attachments.len() > MAX_TEXT_ATTACHMENTS {
+        return Err(format!(
+            "at most {MAX_TEXT_ATTACHMENTS} text files may be attached"
+        ));
+    }
+    let attachment_bytes = attachments.iter().try_fold(0usize, |total, attachment| {
+        total.checked_add(attachment.content.len())
+    });
+    let attachment_bytes = attachment_bytes.ok_or_else(|| "attachment size overflow".to_owned())?;
+    if attachment_bytes > MAX_TEXT_ATTACHMENT_TOTAL_BYTES {
+        return Err(format!(
+            "attachments exceed the {} KiB combined limit",
+            MAX_TEXT_ATTACHMENT_TOTAL_BYTES / 1024
+        ));
+    }
+    if prompt.trim().is_empty() && attachments.is_empty() {
+        return Err("enter a message or attach a text file".into());
+    }
+    let mut message = prompt.to_owned();
+    for attachment in attachments {
+        if attachment.name.is_empty()
+            || attachment.name.len() > 128
+            || attachment.name.chars().any(char::is_control)
+        {
+            return Err("attachment has an invalid display name".into());
+        }
+        message.push_str("\n\n[Attached text: ");
+        message.push_str(&attachment.name);
+        message.push_str("]\n");
+        message.push_str(&attachment.content);
+        message.push_str("\n[End attached text]");
+        if message.len() > MAX_COMPOSED_USER_MESSAGE_BYTES {
+            return Err(format!(
+                "typed text and attachments exceed the {} KiB composed-message limit",
+                MAX_COMPOSED_USER_MESSAGE_BYTES / 1024
+            ));
+        }
+    }
+    Ok(message)
+}
+
+/// Select the current user turn plus at most `prior_turns` recent user turns.
+/// The input slice is never modified; callers retain the full persisted history.
+fn select_recent_turns(messages: &[ChatMessage], prior_turns: usize) -> Vec<ChatMessage> {
+    let user_positions: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, message)| (message.role == "user").then_some(index))
+        .collect();
+    let Some(last_user_position) = user_positions.last().copied() else {
+        return Vec::new();
+    };
+    let start_turn = user_positions
+        .len()
+        .saturating_sub(prior_turns.saturating_add(1));
+    let start_position = user_positions[start_turn];
+    messages[start_position..=last_user_position].to_vec()
+}
+
+/// Build a preview request from only the selected prior turns and a pending current user turn.
+fn prepare_context_messages(
+    history: &[ChatMessage],
+    current_user_message: ChatMessage,
+    prior_turns: usize,
+) -> Vec<ChatMessage> {
+    let user_positions: Vec<usize> = history
+        .iter()
+        .enumerate()
+        .filter_map(|(index, message)| (message.role == "user").then_some(index))
+        .collect();
+    let start_position = if prior_turns == 0 || user_positions.is_empty() {
+        history.len()
+    } else {
+        user_positions[user_positions.len().saturating_sub(prior_turns)]
+    };
+    let mut messages = history[start_position..].to_vec();
+    messages.push(current_user_message);
+    messages
+}
+
+fn context_usage_label(
+    prompt_tokens: usize,
+    context_limit: usize,
+    requested_output_tokens: usize,
+    prior_turns: usize,
+) -> String {
+    if context_limit == 0 {
+        return format!(
+            "Exact prompt preview: {prompt_tokens} tokens; active endpoint context limit is unknown."
+        );
+    }
+    let remaining = context_limit.saturating_sub(prompt_tokens);
+    if prompt_tokens >= context_limit {
+        format!(
+            "Prompt: {prompt_tokens}/{context_limit} tokens; no generation slot remains. Older conversation history is still saved locally."
+        )
+    } else if requested_output_tokens > remaining {
+        format!(
+            "Prompt: {prompt_tokens}/{context_limit} tokens; only {remaining} remain, below the requested {requested_output_tokens}. Reduce prior turns or output length."
+        )
+    } else {
+        format!(
+            "Prompt: {prompt_tokens}/{context_limit} tokens · output reserve {requested_output_tokens} · {remaining} available. Sending at most {prior_turns} prior user turn(s); older history remains saved locally."
+        )
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 struct EmittedReasoning {
     detected: bool,
@@ -1751,9 +2185,12 @@ fn metrics_for_conversation(
 #[cfg(test)]
 mod tests {
     use super::{
-        Conversation, MAX_HISTORY_FILE_BYTES, highlight_code, inline_markdown,
+        Conversation, MAX_COMPOSED_USER_MESSAGE_BYTES, MAX_HISTORY_FILE_BYTES,
+        MAX_TEXT_ATTACHMENT_BYTES, MAX_TEXT_ATTACHMENT_TOTAL_BYTES, TextAttachment,
+        build_user_message, context_usage_label, highlight_code, inline_markdown,
         is_importable_hub_qmf_filename, is_verified_importable_hub_qmf_file, load_conversations,
-        metrics_for_conversation, now_unix, parse_emitted_reasoning,
+        metrics_for_conversation, now_unix, parse_emitted_reasoning, prepare_context_messages,
+        read_text_attachment, select_recent_turns,
     };
     use qml_serve::{ChatMessage, HubFile, LfsMetadata};
     use std::fs;
@@ -1868,6 +2305,223 @@ mod tests {
         );
         assert_eq!(metrics_for_conversation(&latest, Some(7)), None);
         assert_eq!(metrics_for_conversation(&latest, None), None);
+    }
+
+    #[test]
+    fn context_selection_sends_only_recent_turns_without_mutating_saved_history() {
+        let messages = vec![
+            ChatMessage {
+                role: "user".into(),
+                content: "old question".into(),
+            },
+            ChatMessage {
+                role: "assistant".into(),
+                content: "old answer".into(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: "recent question".into(),
+            },
+            ChatMessage {
+                role: "assistant".into(),
+                content: "recent answer".into(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: "current question".into(),
+            },
+        ];
+        let selected = select_recent_turns(&messages, 1);
+        assert_eq!(
+            selected
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            ["recent question", "recent answer", "current question"]
+        );
+        assert_eq!(messages.len(), 5);
+        assert_eq!(messages[0].content, "old question");
+        assert_eq!(
+            select_recent_turns(&messages, 0)
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            ["current question"]
+        );
+        assert_eq!(
+            select_recent_turns(&messages, 99)
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn context_accounting_reports_exact_reserve_and_no_slot_cases() {
+        let within = context_usage_label(80, 100, 20, 3);
+        assert!(within.contains("80/100 tokens"));
+        assert!(within.contains("20 available"));
+        assert!(within.contains("older history remains saved locally"));
+
+        let over_requested = context_usage_label(80, 100, 21, 3);
+        assert!(over_requested.contains("only 20 remain"));
+        assert!(over_requested.contains("below the requested 21"));
+
+        let no_slot = context_usage_label(100, 100, 1, 0);
+        assert!(no_slot.contains("no generation slot remains"));
+        let unknown = context_usage_label(12, 0, 1, 0);
+        assert!(unknown.contains("context limit is unknown"));
+    }
+
+    #[test]
+    fn preview_context_clones_only_selected_recent_turns_and_keeps_prior_answers() {
+        let history = vec![
+            ChatMessage {
+                role: "user".into(),
+                content: "old question".into(),
+            },
+            ChatMessage {
+                role: "assistant".into(),
+                content: "old answer".into(),
+            },
+            ChatMessage {
+                role: "user".into(),
+                content: "recent question".into(),
+            },
+            ChatMessage {
+                role: "assistant".into(),
+                content: "recent answer".into(),
+            },
+        ];
+        let with_recent = prepare_context_messages(
+            &history,
+            ChatMessage {
+                role: "user".into(),
+                content: "current".into(),
+            },
+            1,
+        );
+        assert_eq!(
+            with_recent
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            ["recent question", "recent answer", "current"]
+        );
+        let without_history = prepare_context_messages(
+            &history,
+            ChatMessage {
+                role: "user".into(),
+                content: "current".into(),
+            },
+            0,
+        );
+        assert_eq!(without_history.len(), 1);
+        assert_eq!(without_history[0].content, "current");
+        assert_eq!(history.len(), 4);
+    }
+
+    #[test]
+    fn text_attachment_assembly_is_bounded_and_keeps_source_text_verbatim() {
+        let text = "# Notes\nUse `exact bytes`.\n";
+        let message = build_user_message(
+            "Summarize these notes.",
+            &[TextAttachment {
+                name: "notes.md".into(),
+                content: text.into(),
+            }],
+        )
+        .unwrap();
+        assert!(message.starts_with("Summarize these notes.\n\n[Attached text: notes.md]\n"));
+        assert!(message.contains(text));
+        assert!(message.ends_with("\n[End attached text]"));
+
+        let too_many = vec![
+            TextAttachment {
+                name: "a.txt".into(),
+                content: String::new()
+            };
+            5
+        ];
+        assert!(
+            build_user_message("read", &too_many)
+                .unwrap_err()
+                .contains("at most 4")
+        );
+        let too_large = TextAttachment {
+            name: "large.txt".into(),
+            content: "x".repeat(MAX_TEXT_ATTACHMENT_TOTAL_BYTES + 1),
+        };
+        assert!(
+            build_user_message("read", &[too_large])
+                .unwrap_err()
+                .contains("combined limit")
+        );
+        assert!(
+            build_user_message(&"x".repeat(MAX_COMPOSED_USER_MESSAGE_BYTES + 1), &[])
+                .unwrap_err()
+                .contains("composed-message limit")
+        );
+        assert!(
+            build_user_message(
+                "read",
+                &[TextAttachment {
+                    name: "bad\nname.txt".into(),
+                    content: "text".into(),
+                }]
+            )
+            .unwrap_err()
+            .contains("invalid display name")
+        );
+    }
+
+    #[test]
+    fn text_attachment_import_rejects_unsupported_malformed_binary_and_oversized_files() {
+        let root = std::env::temp_dir().join(format!(
+            "qml-qsynapse-attachment-{}-{}",
+            now_unix(),
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let valid = root.join("notes.MD");
+        fs::write(&valid, "valid UTF-8\nλ\n").unwrap();
+        let loaded = read_text_attachment(&valid).unwrap();
+        assert_eq!(loaded.name, "notes.MD");
+        assert_eq!(loaded.content, "valid UTF-8\nλ\n");
+
+        let unsupported = root.join("scan.pdf");
+        fs::write(&unsupported, b"not PDF support").unwrap();
+        assert!(
+            read_text_attachment(&unsupported)
+                .unwrap_err()
+                .contains("unsupported extension")
+        );
+        let malformed = root.join("malformed.txt");
+        fs::write(&malformed, [0xff, 0xfe]).unwrap();
+        assert!(
+            read_text_attachment(&malformed)
+                .unwrap_err()
+                .contains("not valid UTF-8")
+        );
+        let binary = root.join("binary.txt");
+        fs::write(&binary, b"text\0binary").unwrap();
+        assert!(
+            read_text_attachment(&binary)
+                .unwrap_err()
+                .contains("binary/control")
+        );
+        let oversized = root.join("oversized.txt");
+        fs::write(&oversized, vec![b'x'; MAX_TEXT_ATTACHMENT_BYTES + 1]).unwrap();
+        assert!(
+            read_text_attachment(&oversized)
+                .unwrap_err()
+                .contains("per-file limit")
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

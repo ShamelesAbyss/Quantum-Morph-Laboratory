@@ -170,6 +170,16 @@ impl CoreInferenceService {
         self.config.max_seq_len
     }
 
+    /// Count the exact ChatML prompt tokens using the loaded tokenizer and request normalization.
+    pub fn prompt_token_count(&self, request: &ChatCompletionRequest) -> Result<usize, String> {
+        count_chat_prompt_tokens(&self.tokenizer, request)
+    }
+
+    /// Clone only the bounded tokenizer for desktop previews after model residency is released.
+    pub fn tokenizer_snapshot(&self) -> BpeTokenizer {
+        self.tokenizer.clone()
+    }
+
     pub fn backend(&self) -> &qml_runtime::QCoreBackendStats {
         self.model.backend_stats()
     }
@@ -205,28 +215,7 @@ impl CoreInferenceService {
                 self.model_id
             ));
         }
-        let (system_prompt, messages) = normalized_messages(request)?;
-        if messages.last().is_none_or(|message| message.role != "user") {
-            return Err("the final conversation message must have role 'user'".into());
-        }
-        let mut formatted = String::new();
-        if let Some(system) = system_prompt.as_deref().filter(|text| !text.is_empty()) {
-            formatted.push_str("<|im_start|>system\n");
-            formatted.push_str(system);
-            formatted.push_str("<|im_end|>\n");
-        }
-        for message in &messages {
-            formatted.push_str("<|im_start|>");
-            formatted.push_str(&message.role);
-            formatted.push('\n');
-            formatted.push_str(&message.content);
-            formatted.push_str("<|im_end|>\n");
-        }
-        formatted.push_str("<|im_start|>assistant\n");
-        let prompt_tokens = self.tokenizer.encode(&formatted);
-        if prompt_tokens.is_empty() {
-            return Err("tokenizer produced an empty prompt".into());
-        }
+        let prompt_tokens = encode_chat_prompt(&self.tokenizer, request)?;
         if prompt_tokens.len() >= self.config.max_seq_len {
             return Err(format!(
                 "prompt occupies {} tokens; model context limit is {} and leaves no generation slot",
@@ -359,6 +348,43 @@ fn normalized_messages(
     Ok((system_prompt, conversation))
 }
 
+/// Count the exact prompt tokens Q-Core will receive after the same normalization as generation.
+pub fn count_chat_prompt_tokens(
+    tokenizer: &BpeTokenizer,
+    request: &ChatCompletionRequest,
+) -> Result<usize, String> {
+    Ok(encode_chat_prompt(tokenizer, request)?.len())
+}
+
+fn encode_chat_prompt(
+    tokenizer: &BpeTokenizer,
+    request: &ChatCompletionRequest,
+) -> Result<Vec<u32>, String> {
+    let (system_prompt, messages) = normalized_messages(request)?;
+    if messages.last().is_none_or(|message| message.role != "user") {
+        return Err("the final conversation message must have role 'user'".into());
+    }
+    let mut formatted = String::new();
+    if let Some(system) = system_prompt.as_deref().filter(|text| !text.is_empty()) {
+        formatted.push_str("<|im_start|>system\n");
+        formatted.push_str(system);
+        formatted.push_str("<|im_end|>\n");
+    }
+    for message in &messages {
+        formatted.push_str("<|im_start|>");
+        formatted.push_str(&message.role);
+        formatted.push('\n');
+        formatted.push_str(&message.content);
+        formatted.push_str("<|im_end|>\n");
+    }
+    formatted.push_str("<|im_start|>assistant\n");
+    let prompt_tokens = tokenizer.encode(&formatted);
+    if prompt_tokens.is_empty() {
+        return Err("tokenizer produced an empty prompt".into());
+    }
+    Ok(prompt_tokens)
+}
+
 fn build_response(
     model_id: &str,
     id: String,
@@ -410,9 +436,10 @@ pub fn openai_finish_reason(reason: GenerationFinishReason) -> &'static str {
 mod tests {
     use super::{
         ChatCompletionRequest, ChatMessage, MAX_CHAT_INPUT_BYTES, MAX_CHAT_MESSAGES,
-        normalized_messages, openai_finish_reason,
+        count_chat_prompt_tokens, normalized_messages, openai_finish_reason,
     };
     use qml_runtime::GenerationFinishReason;
+    use qml_tokenizer::BpeTokenizer;
 
     #[test]
     fn request_alias_and_system_prompt_are_normalized_without_mutating_user_content() {
@@ -491,6 +518,32 @@ mod tests {
             normalized_messages(&request)
                 .unwrap_err()
                 .contains("MiB limit")
+        );
+    }
+
+    #[test]
+    fn prompt_token_preview_uses_the_generation_chatml_template() {
+        let tokenizer = BpeTokenizer::from_json_bytes(
+            br#"{"model":{"type":"BPE","vocab":{"<|im_start|>":0,"<|im_end|>":1,"h":2,"i":3,"s":4,"y":5},"merges":[]},"added_tokens":[{"id":0,"content":"<|im_start|>","special":true},{"id":1,"content":"<|im_end|>","special":true}]}"#,
+        )
+        .unwrap();
+        let request = ChatCompletionRequest {
+            model: None,
+            messages: vec![ChatMessage {
+                role: "user".into(),
+                content: "hi".into(),
+            }],
+            prompt: None,
+            system_prompt: Some("sys".into()),
+            max_tokens: Some(4),
+            temperature: Some(0.0),
+            seed: Some(0),
+            stream: Some(true),
+        };
+        let expected = "<|im_start|>system\nsys<|im_end|>\n<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n";
+        assert_eq!(
+            count_chat_prompt_tokens(&tokenizer, &request).unwrap(),
+            tokenizer.encode(expected).len()
         );
     }
 }

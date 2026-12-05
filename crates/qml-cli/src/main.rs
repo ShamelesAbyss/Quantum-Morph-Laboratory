@@ -1,3 +1,4 @@
+mod benchmark_cli;
 mod serve_cli;
 
 use qml_core::{DenseMatrix, DeterministicRng};
@@ -59,6 +60,7 @@ COMMANDS (SCIENTIFIC LABORATORY):
     infer-demo [--json]                  Run native Q-Core CPU inference & KL-divergence comparison
     generate QMF --config C --tokenizer T --prompt P [OPTS]
                                          Run real text generation with Q-Core + BPE tokenizer
+    benchmark MODEL_OR_QMF [OPTS]        Run deterministic native benchmark & accuracy suite (titan-suite-v1)
     genesis [--json] [--synthetic|PATH]  Run Q-Genesis multi-objective evolutionary representation search
     resonance-ladder [OPTIONS]           Run Project Resonance sub-3-bit ladder (3.00 -> 1.50 bpp) & capability suite
     demo-rank1 [--output PATH]           Run the original synthetic rank-one QMF v0 demo
@@ -86,6 +88,7 @@ fn main() -> ExitCode {
         Some("show") => serve_cli::run_show(args.collect()),
         Some("rm") => serve_cli::run_rm(args.collect()),
         Some("run") => serve_cli::run_chat_session(args.collect()),
+        Some("benchmark") => benchmark_cli::run_benchmark(args.collect()),
         Some("doctor") if args.next().is_none() => doctor(),
         Some("demo-rank1") => demo_rank_one(args.collect()),
         Some("inspect-qmf") => inspect_qmf(args.collect()),

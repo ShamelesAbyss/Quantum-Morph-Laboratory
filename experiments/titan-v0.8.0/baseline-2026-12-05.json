@@ -1,0 +1,86 @@
+{
+  "record_id": "titan-historical-baseline-2026-12-05",
+  "recorded_date": "2026-12-05",
+  "hardware": {
+    "machine": "Lenovo Legion 7 16IRX9",
+    "cpu": "Intel Core i9-14900HX",
+    "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU (8 GiB VRAM)",
+    "backend": "WGPU / Vulkan Full-Resident",
+    "kv_cache": "INT8",
+    "context_limit": 1024
+  },
+  "comparative_prompt": "A shop sells notebooks for $7 each and pens for $3 each. Sarah buys 4 notebooks and 6 pens. She receives a 15% discount on the entire purchase and pays with a $50 bill. Calculate her change, explain each step, and return the final answer in JSON.",
+  "expected_values": {
+    "notebook_cost": 28.0,
+    "pen_cost": 18.0,
+    "subtotal": 46.0,
+    "discount_15pct": 6.9,
+    "final_cost": 39.1,
+    "change": 10.9
+  },
+  "variants": [
+    {
+      "name": "QMR-200",
+      "artifact": "D:\\QML-HF-PUBLISH\\qmr200.qmf",
+      "storage_gib": 3.44,
+      "effective_bpp": 2.00,
+      "reported_vram_mib": 3219.8,
+      "decode_tok_s": 14.14,
+      "ttft_secs": 5.737,
+      "generated_tokens": 93,
+      "total_secs": 12.312,
+      "comparative_outcome": "fail_math_and_invalid_json",
+      "notes": "Understood mathematical structure but returned unevaluated expressions inside invalid JSON."
+    },
+    {
+      "name": "INT2 Hadamard",
+      "artifact": "D:\\QML-HF-PUBLISH\\int2.qmf",
+      "storage_gib": 3.87,
+      "effective_bpp": 2.25,
+      "reported_vram_mib": 3755.9,
+      "decode_tok_s": 6.83,
+      "ttft_secs": 9.359,
+      "generated_tokens": 226,
+      "total_secs": 42.458,
+      "comparative_outcome": "pass",
+      "notes": "Correctly performed every calculation and returned detailed valid JSON."
+    },
+    {
+      "name": "INT3 Hadamard",
+      "artifact": "D:\\QML-HF-PUBLISH\\int3.qmf",
+      "storage_gib": 5.59,
+      "effective_bpp": 3.25,
+      "reported_vram_mib": 5423.7,
+      "decode_tok_s": 3.39,
+      "ttft_secs": 20.878,
+      "generated_tokens": 253,
+      "total_secs": 95.492,
+      "comparative_outcome": "pass",
+      "notes": "Correctly performed every calculation and returned valid final JSON."
+    }
+  ],
+  "additional_qmr200_observations": {
+    "observed_decode_tok_s_samples": [13.58, 14.14, 14.62, 15.38, 15.39, 16.41],
+    "strengths": [
+      "Basic conversational responses",
+      "17 * 24 = 408",
+      "Paris is the capital of France",
+      "Functional Python string reversal code",
+      "Atmospheric light scattering explanation",
+      "Five chocolate cake ingredients",
+      "Python prime-number detection algorithm (254 tokens, 13.58 tok/s, 23.322 s)",
+      "Prime classification of 1, 2, 17, 25, 97"
+    ],
+    "weaknesses": [
+      "Incorrect predicted output when dry-running Python string reversal",
+      "Semantic repetition and implausible ingredients in Swedish meatball recipe",
+      "Failure to complete numerical execution in multi-step arithmetic challenge",
+      "Invalid JSON containing unevaluated mathematical expressions",
+      "Occasional redundant explanations"
+    ]
+  },
+  "limitations": [
+    "Single owner-conducted runs, not multi-seed general guarantees.",
+    "Original BF16 reference was not executed in this desktop comparison run due to 29.54 GiB checkpoint size vs 8 GiB VRAM."
+  ]
+}

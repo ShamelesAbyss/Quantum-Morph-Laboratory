@@ -1774,8 +1774,7 @@ impl QSynapseState {
             egui::ScrollArea::vertical().max_height(400.0).stick_to_bottom(true).show(main, |ui| {
                 if let Some(conversation) = self.conversations.get_mut(self.selected) {
                     let message_count = conversation.messages.len();
-                    for index in 0..message_count {
-                        let message = &mut conversation.messages[index];
+                    for (index, message) in conversation.messages.iter_mut().enumerate().take(message_count) {
                         let who = if message.role == "assistant" { "Q-Core" } else { "You" };
                         ui.group(|ui| {
                             ui.horizontal(|ui| {

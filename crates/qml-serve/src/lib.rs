@@ -9,7 +9,10 @@ pub mod service;
 
 pub use client::{QmlServeChatResult, QmlServeClient};
 pub use http::{ServeHandle, start_loopback_server};
-pub use hub::{DownloadProgress, DownloadedModelBundle, HuggingFaceClient};
+pub use hub::{
+    DownloadProgress, DownloadedModelBundle, HubFile, HubModelInfo, HubModelSummary,
+    HuggingFaceClient, LfsMetadata,
+};
 pub use service::{
     ChatCompletionRequest, ChatCompletionResponse, ChatMessage, CoreInferenceService,
 };

@@ -3,6 +3,7 @@
 use qml_core::Sha256;
 use qml_format::{QmfBudget, QmfFileReader};
 use reqwest::blocking::{Client, Response};
+use serde::Deserializer;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -13,6 +14,9 @@ use std::time::Duration;
 const API_ROOT: &str = "https://huggingface.co/api/models";
 const FILE_ROOT: &str = "https://huggingface.co";
 const MAX_API_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_MODEL_FILES: usize = 10_000;
+const MAX_SEARCH_QUERY_CHARS: usize = 128;
+const MAX_SEARCH_RESULTS: usize = 50;
 const MAX_BUNDLE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const MAX_SMALL_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const IO_BUFFER_BYTES: usize = 1024 * 1024;
@@ -24,12 +28,31 @@ pub struct HubModelInfo {
     pub sha: String,
     #[serde(default, rename = "usedStorage")]
     pub used_storage: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_gated")]
     pub gated: bool,
     #[serde(default, rename = "cardData")]
     pub card_data: Option<serde_json::Value>,
     #[serde(default)]
     pub siblings: Vec<HubFile>,
+}
+
+/// A bounded public model-search result. `sha` is the immutable revision
+/// returned by the Hub's explicit `expand=sha` response field.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HubModelSummary {
+    pub id: String,
+    #[serde(default)]
+    pub sha: Option<String>,
+    #[serde(default)]
+    pub downloads: u64,
+    #[serde(default)]
+    pub likes: u64,
+    #[serde(default, deserialize_with = "deserialize_gated")]
+    pub gated: bool,
+    #[serde(default, rename = "lastModified")]
+    pub last_modified: Option<String>,
+    #[serde(default)]
+    pub pipeline_tag: Option<String>,
 }
 
 /// A file entry in the repository. `lfs_sha256` is present for Git LFS objects.
@@ -109,6 +132,38 @@ impl HuggingFaceClient {
         Ok(Self { client })
     }
 
+    /// Search public model repositories by identifier text, returning at most
+    /// `limit` results sorted by Hub downloads. Every result requests an
+    /// explicit SHA field; callers must use that full commit when inspecting.
+    pub fn search_public_models(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<HubModelSummary>, String> {
+        let url = build_model_search_url(query, limit)?;
+        let response = self
+            .client
+            .get(url)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .map_err(|err| format!("Hugging Face model search failed: {err}"))?
+            .error_for_status()
+            .map_err(|err| format!("Hugging Face model search failed: {err}"))?;
+        let bytes = read_bounded(response, MAX_API_BYTES)?;
+        let mut models: Vec<HubModelSummary> = serde_json::from_slice(&bytes)
+            .map_err(|err| format!("invalid Hugging Face model-search response: {err}"))?;
+        if models.len() > limit {
+            models.truncate(limit);
+        }
+        for model in &models {
+            validate_repo_id(&model.id)?;
+            if let Some(sha) = &model.sha {
+                validate_commit_sha(sha)?;
+            }
+        }
+        Ok(models)
+    }
+
     /// Fetch current metadata and LFS hashes for one public model repository.
     /// If a revision is supplied it must be `main` or a full 40-hex commit SHA.
     pub fn inspect_public_model(
@@ -128,6 +183,7 @@ impl HuggingFaceClient {
         let response = self
             .client
             .get(url)
+            .timeout(Duration::from_secs(60))
             .send()
             .map_err(|err| format!("Hugging Face metadata request failed: {err}"))?
             .error_for_status()
@@ -135,6 +191,11 @@ impl HuggingFaceClient {
         let bytes = read_bounded(response, MAX_API_BYTES)?;
         let info: HubModelInfo = serde_json::from_slice(&bytes)
             .map_err(|err| format!("invalid Hugging Face model metadata: {err}"))?;
+        if info.siblings.len() > MAX_MODEL_FILES {
+            return Err(format!(
+                "Hub repository file inventory exceeds the {MAX_MODEL_FILES}-file limit"
+            ));
+        }
         if info.id != repo_id {
             return Err(format!(
                 "Hub returned repository '{}' for requested '{}'; refusing unexpected repository",
@@ -419,6 +480,58 @@ impl HuggingFaceClient {
     }
 }
 
+fn build_model_search_url(query: &str, limit: usize) -> Result<reqwest::Url, String> {
+    let query = query.trim();
+    if query.is_empty()
+        || query.chars().count() > MAX_SEARCH_QUERY_CHARS
+        || query.chars().any(char::is_control)
+    {
+        return Err(format!(
+            "model-search text must contain 1 to {MAX_SEARCH_QUERY_CHARS} printable characters"
+        ));
+    }
+    if !(1..=MAX_SEARCH_RESULTS).contains(&limit) {
+        return Err(format!(
+            "model-search result limit must be between 1 and {MAX_SEARCH_RESULTS}"
+        ));
+    }
+    let mut url = reqwest::Url::parse(API_ROOT)
+        .map_err(|err| format!("could not construct Hugging Face search URL: {err}"))?;
+    let limit = limit.to_string();
+    let mut query_pairs = url.query_pairs_mut();
+    query_pairs
+        .append_pair("search", query)
+        .append_pair("limit", &limit)
+        .append_pair("sort", "downloads");
+    for field in [
+        "sha",
+        "downloads",
+        "likes",
+        "gated",
+        "pipeline_tag",
+        "lastModified",
+    ] {
+        query_pairs.append_pair("expand", field);
+    }
+    drop(query_pairs);
+    Ok(url)
+}
+
+fn deserialize_gated<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    match value {
+        serde_json::Value::Null => Ok(false),
+        serde_json::Value::Bool(gated) => Ok(gated),
+        serde_json::Value::String(access_mode) => Ok(!access_mode.is_empty()),
+        _ => Err(serde::de::Error::custom(
+            "expected a boolean or access-mode string for gated metadata",
+        )),
+    }
+}
+
 fn read_bounded(response: Response, max_bytes: u64) -> Result<Vec<u8>, String> {
     if let Some(size) = response.content_length()
         && size > max_bytes
@@ -638,8 +751,8 @@ fn is_hugging_face_host(host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        HubModelInfo, HuggingFaceClient, select_bundle_files, validate_remote_filename,
-        validate_repo_id, validate_revision,
+        HubModelInfo, HubModelSummary, HuggingFaceClient, build_model_search_url,
+        select_bundle_files, validate_remote_filename, validate_repo_id, validate_revision,
     };
     use std::fs::File;
     use std::path::PathBuf;
@@ -654,6 +767,68 @@ mod tests {
         assert!(validate_revision("5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765").is_ok());
         assert!(validate_revision("main").is_ok());
         assert!(validate_revision("../../main").is_err());
+    }
+
+    #[test]
+    fn model_search_url_is_bounded_and_requests_an_immutable_revision() {
+        let url = build_model_search_url("  Qwen model  ", 3).unwrap();
+        let pairs: Vec<_> = url.query_pairs().collect();
+        assert!(
+            pairs
+                .iter()
+                .any(|(key, value)| key == "search" && value == "Qwen model")
+        );
+        assert!(
+            pairs
+                .iter()
+                .any(|(key, value)| key == "limit" && value == "3")
+        );
+        assert!(
+            pairs
+                .iter()
+                .any(|(key, value)| key == "sort" && value == "downloads")
+        );
+        assert!(
+            pairs
+                .iter()
+                .any(|(key, value)| key == "expand" && value == "sha")
+        );
+        assert!(
+            pairs
+                .iter()
+                .any(|(key, value)| key == "expand" && value == "gated")
+        );
+        assert_eq!(pairs.iter().filter(|(key, _)| key == "expand").count(), 6);
+        assert!(build_model_search_url(" ", 1).is_err());
+        assert!(build_model_search_url("bad\nquery", 1).is_err());
+        assert!(build_model_search_url(&"x".repeat(129), 1).is_err());
+        assert!(build_model_search_url("Qwen", 0).is_err());
+        assert!(build_model_search_url("Qwen", 51).is_err());
+    }
+
+    #[test]
+    fn hub_search_parses_boolean_and_string_gating_without_assuming_access() {
+        let gated: HubModelSummary = serde_json::from_str(
+            r#"{"id":"owner/model","sha":"5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765","gated":"auto","downloads":4,"likes":2}"#,
+        )
+        .unwrap();
+        assert!(gated.gated);
+        assert_eq!(
+            gated.sha.as_deref(),
+            Some("5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765")
+        );
+
+        let open: HubModelSummary = serde_json::from_str(
+            r#"{"id":"owner/open-model","sha":"5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765","gated":false}"#,
+        )
+        .unwrap();
+        assert!(!open.gated);
+
+        let absent: HubModelInfo = serde_json::from_str(
+            r#"{"id":"owner/open-model","sha":"5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765"}"#,
+        )
+        .unwrap();
+        assert!(!absent.gated);
     }
 
     #[test]
@@ -694,6 +869,32 @@ mod tests {
         assert!(names.contains(&"LICENSE"));
         assert!(!names.contains(&"int2.qmf"));
         assert!(!names.contains(&"int3.qmf"));
+    }
+
+    #[test]
+    #[ignore = "contacts public Hugging Face metadata only; does not download model weights"]
+    fn live_public_model_search_and_pinned_file_inventory_smoke() {
+        let client = HuggingFaceClient::new().unwrap();
+        let results = client.search_public_models("Qwen2.5-Coder", 3).unwrap();
+        assert!(!results.is_empty());
+        assert!(results.iter().any(|model| {
+            model.sha.as_deref().is_some_and(|sha| {
+                sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+        }));
+
+        let info = client
+            .inspect_public_model(
+                "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+                Some("5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765"),
+            )
+            .unwrap();
+        assert_eq!(info.sha, "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765");
+        assert!(
+            info.siblings
+                .iter()
+                .any(|file| file.rfilename == "qmr200.qmf")
+        );
     }
 
     #[test]

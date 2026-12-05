@@ -5,7 +5,8 @@ use eframe::egui::{self, Color32, RichText};
 use qml_runtime::QCoreBackend;
 use qml_serve::{
     ChatCompletionRequest, ChatMessage, CoreInferenceService, DownloadProgress,
-    DownloadedModelBundle, HuggingFaceClient, QmlServeClient, ServeHandle, start_loopback_server,
+    DownloadedModelBundle, HubFile, HubModelInfo, HubModelSummary, HuggingFaceClient,
+    QmlServeClient, ServeHandle, start_loopback_server,
 };
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const DEFAULT_REPOSITORY: &str = "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF";
 const DEFAULT_REVISION: &str = "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765";
 const DEFAULT_QMF: &str = "qmr200.qmf";
+const HUB_SEARCH_LIMIT: usize = 20;
 const MAX_HISTORY_FILE_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,8 @@ struct Conversation {
 }
 
 enum Event {
+    HubSearchFinished(Result<Vec<HubModelSummary>, String>),
+    HubInventoryFinished(Result<HubModelInfo, String>),
     DownloadProgress(DownloadProgress),
     Downloaded(Result<DownloadedModelBundle, String>),
     Loaded(Result<Arc<Mutex<CoreInferenceService>>, String>),
@@ -56,6 +60,9 @@ enum Event {
 /// Stateful native Q-Synapse workspace with local-only persistence and model residency.
 pub struct QSynapseState {
     mode: Mode,
+    hub_query: String,
+    hub_results: Vec<HubModelSummary>,
+    hub_inventory: Option<HubModelInfo>,
     repo_id: String,
     revision: String,
     qmf_filename: String,
@@ -99,6 +106,9 @@ impl Default for QSynapseState {
         let selected = conversations.len().saturating_sub(1);
         Self {
             mode: Mode::Chat,
+            hub_query: String::new(),
+            hub_results: Vec::new(),
+            hub_inventory: None,
             repo_id: DEFAULT_REPOSITORY.to_owned(),
             revision: DEFAULT_REVISION.to_owned(),
             qmf_filename: DEFAULT_QMF.to_owned(),
@@ -175,6 +185,40 @@ impl QSynapseState {
         }
         for event in events {
             match event {
+                Event::HubSearchFinished(Ok(results)) => {
+                    self.hub_results = results;
+                    self.hub_inventory = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = format!(
+                        "Hugging Face search returned {} bounded public result(s). Inspect a result to pin its commit and list files.",
+                        self.hub_results.len()
+                    );
+                }
+                Event::HubSearchFinished(Err(error)) => {
+                    self.hub_results.clear();
+                    self.hub_inventory = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = format!("Hugging Face search failed: {error}");
+                }
+                Event::HubInventoryFinished(Ok(mut info)) => {
+                    info.siblings
+                        .sort_by(|left, right| left.rfilename.cmp(&right.rfilename));
+                    self.repo_id = info.id.clone();
+                    self.revision = info.sha.clone();
+                    self.qmf_filename.clear();
+                    self.hub_inventory = Some(info);
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = "Repository files inspected at the immutable commit SHA. Select a root-level .qmf file before downloading.".to_owned();
+                }
+                Event::HubInventoryFinished(Err(error)) => {
+                    self.hub_inventory = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = format!("Pinned repository inspection failed: {error}");
+                }
                 Event::DownloadProgress(progress) => self.progress = Some(progress),
                 Event::Downloaded(Ok(bundle)) => {
                     self.qmf_path = bundle.qmf_path.display().to_string();
@@ -304,6 +348,63 @@ impl QSynapseState {
                 }
             }
         }
+    }
+
+    fn start_hub_search(&mut self, ctx: &egui::Context) {
+        if self.worker_active {
+            return;
+        }
+        let query = self.hub_query.trim().to_owned();
+        if query.is_empty() {
+            self.status = "Enter a repository or model search term first.".into();
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        self.receiver = Some(receiver);
+        self.worker_active = true;
+        self.hub_inventory = None;
+        self.status = format!("Searching public Hugging Face models for ‘{query}’…");
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let result = HuggingFaceClient::new()
+                .and_then(|client| client.search_public_models(&query, HUB_SEARCH_LIMIT));
+            let _ = sender.send(Event::HubSearchFinished(result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_hub_inspection(&mut self, index: usize, ctx: &egui::Context) {
+        if self.worker_active {
+            return;
+        }
+        let Some(summary) = self.hub_results.get(index).cloned() else {
+            self.status = "That search result is no longer available.".into();
+            return;
+        };
+        if summary.gated {
+            self.status = "This Hub repository is gated; Q-Synapse currently inspects public ungated models only.".into();
+            return;
+        }
+        let Some(revision) = summary.sha else {
+            self.status = "Hugging Face did not return an immutable commit SHA; refusing to inspect an unpinned revision.".into();
+            return;
+        };
+        self.repo_id = summary.id.clone();
+        self.revision = revision.clone();
+        self.qmf_filename.clear();
+        let repo = summary.id;
+        let (sender, receiver) = mpsc::channel();
+        self.receiver = Some(receiver);
+        self.worker_active = true;
+        self.hub_inventory = None;
+        self.status = format!("Inspecting {repo} at pinned commit {revision}…");
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let result = HuggingFaceClient::new()
+                .and_then(|client| client.inspect_public_model(&repo, Some(&revision)));
+            let _ = sender.send(Event::HubInventoryFinished(result));
+            ctx.request_repaint();
+        });
     }
 
     fn start_download(&mut self, ctx: &egui::Context) {
@@ -630,9 +731,145 @@ impl QSynapseState {
         self.save();
     }
 
+    fn draw_hub_discovery(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let busy = self.worker_active;
+        let mut search_clicked = false;
+        let mut inspect_index = None;
+        let mut selected_qmf = None;
+        egui::CollapsingHeader::new("Discover public Hugging Face models")
+            .default_open(!self.hub_results.is_empty() || self.hub_inventory.is_some())
+            .show(ui, |ui| {
+                ui.label("Public search sends only this query. Inspecting fetches bounded metadata at a full commit SHA; weights are not downloaded until you select a QMF and explicitly start import.");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.hub_query)
+                            .hint_text("model or repository name")
+                            .desired_width(240.0),
+                    );
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Search public models"))
+                        .clicked()
+                    {
+                        search_clicked = true;
+                    }
+                });
+                if busy {
+                    ui.label("Hub metadata request in progress…");
+                }
+                if !self.hub_results.is_empty() {
+                    ui.label(format!(
+                        "{} result(s), sorted by Hub downloads (maximum {} per search)",
+                        self.hub_results.len(),
+                        HUB_SEARCH_LIMIT
+                    ));
+                    egui::ScrollArea::vertical()
+                        .max_height(150.0)
+                        .show_rows(ui, 26.0, self.hub_results.len(), |ui, rows| {
+                            for index in rows {
+                                let model = &self.hub_results[index];
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.strong(&model.id);
+                                    let revision = model
+                                        .sha
+                                        .as_deref()
+                                        .filter(|sha| sha.len() == 40)
+                                        .map(|sha| &sha[..12])
+                                        .unwrap_or("SHA unavailable");
+                                    ui.monospace(format!("commit {revision}"));
+                                    ui.label(format!(
+                                        "{} downloads · {} likes",
+                                        model.downloads, model.likes
+                                    ));
+                                    if let Some(task) = &model.pipeline_tag {
+                                        ui.label(task);
+                                    }
+                                    if model.gated {
+                                        ui.label(RichText::new("GATED").color(Color32::YELLOW));
+                                    }
+                                    let enabled = !busy && !model.gated && model.sha.is_some();
+                                    if ui
+                                        .add_enabled(enabled, egui::Button::new("Inspect files"))
+                                        .clicked()
+                                    {
+                                        inspect_index = Some(index);
+                                    }
+                                });
+                            }
+                        });
+                }
+
+                if let Some(info) = &self.hub_inventory {
+                    ui.separator();
+                    ui.strong(format!("Pinned file inventory · {}", info.id));
+                    ui.monospace(format!("Commit SHA: {}", info.sha));
+                    if let Some(license) = info
+                        .card_data
+                        .as_ref()
+                        .and_then(|card| card.get("license"))
+                        .and_then(serde_json::Value::as_str)
+                    {
+                        ui.label(format!("Hub card license metadata: {license}"));
+                    }
+                    ui.label(format!(
+                        "{} file(s) at this revision. Only safe root-level .qmf files can be selected by the current importer.",
+                        info.siblings.len()
+                    ));
+                    if info.siblings.is_empty() {
+                        ui.label("The Hub returned no repository files at this commit.");
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .max_height(220.0)
+                            .show_rows(ui, 24.0, info.siblings.len(), |ui, rows| {
+                                for index in rows {
+                                    let file = &info.siblings[index];
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.monospace(&file.rfilename);
+                                        let size = file
+                                            .size
+                                            .or_else(|| file.lfs.as_ref().map(|lfs| lfs.size))
+                                            .map(|bytes| format!("{bytes} bytes"))
+                                            .unwrap_or_else(|| "size unavailable".into());
+                                        ui.label(size);
+                                        if let Some(lfs) = &file.lfs {
+                                            ui.monospace(format!("LFS SHA-256 {}…", &lfs.sha256[..12]))
+                                                .on_hover_text(&lfs.sha256);
+                                        }
+                                        if is_verified_importable_hub_qmf_file(file) {
+                                            let label = if self.qmf_filename == file.rfilename {
+                                                "Selected"
+                                            } else {
+                                                "Use this QMF"
+                                            };
+                                            if ui
+                                                .add_enabled(!busy, egui::Button::new(label))
+                                                .clicked()
+                                            {
+                                                selected_qmf = Some(file.rfilename.clone());
+                                            }
+                                        } else if is_importable_hub_qmf_filename(&file.rfilename) {
+                                            ui.weak("No LFS SHA-256; this QMF cannot be verified for import.");
+                                        }
+                                    });
+                                }
+                            });
+                    }
+                }
+            });
+        if search_clicked {
+            self.start_hub_search(ctx);
+        }
+        if let Some(index) = inspect_index {
+            self.start_hub_inspection(index, ctx);
+        }
+        if let Some(filename) = selected_qmf {
+            self.qmf_filename = filename;
+        }
+    }
+
     fn draw_model_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading(RichText::new("MODEL • Q-CORE").color(Color32::from_rgb(191, 157, 255)));
         ui.label("Download uses pinned public Hub metadata, LFS hashes and staged no-overwrite publication.");
+        self.draw_hub_discovery(ui, ctx);
         egui::CollapsingHeader::new("Public Hugging Face import")
             .default_open(self.service.is_none())
             .show(ui, |ui| {
@@ -1418,13 +1655,28 @@ fn load_conversations(path: &Path) -> Vec<Conversation> {
         .unwrap_or_default()
 }
 
+fn is_importable_hub_qmf_filename(filename: &str) -> bool {
+    !filename.is_empty()
+        && filename.len() <= 160
+        && filename.to_ascii_lowercase().ends_with(".qmf")
+        && !filename.contains(['/', '\\', ':'])
+        && filename
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+}
+
+fn is_verified_importable_hub_qmf_file(file: &HubFile) -> bool {
+    is_importable_hub_qmf_filename(&file.rfilename) && file.lfs.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Conversation, MAX_HISTORY_FILE_BYTES, highlight_code, inline_markdown, load_conversations,
+        Conversation, MAX_HISTORY_FILE_BYTES, highlight_code, inline_markdown,
+        is_importable_hub_qmf_filename, is_verified_importable_hub_qmf_file, load_conversations,
         now_unix,
     };
-    use qml_serve::ChatMessage;
+    use qml_serve::{ChatMessage, HubFile, LfsMetadata};
     use std::fs;
 
     #[test]
@@ -1459,6 +1711,38 @@ mod tests {
                 .any(|section| section.format.color
                     == eframe::egui::Color32::from_rgb(122, 204, 229))
         );
+    }
+
+    #[test]
+    fn hub_inventory_only_offers_safe_root_level_qmf_files() {
+        assert!(is_importable_hub_qmf_filename("qmr200.qmf"));
+        assert!(is_importable_hub_qmf_filename("INT4_model.QMF"));
+        let verified = HubFile {
+            rfilename: "qmr200.qmf".into(),
+            size: Some(42),
+            lfs: Some(LfsMetadata {
+                sha256: "a".repeat(64),
+                size: 42,
+            }),
+        };
+        let missing_lfs = HubFile {
+            rfilename: "qmr200.qmf".into(),
+            size: Some(42),
+            lfs: None,
+        };
+        assert!(is_verified_importable_hub_qmf_file(&verified));
+        assert!(!is_verified_importable_hub_qmf_file(&missing_lfs));
+        for name in [
+            "",
+            "../model.qmf",
+            "nested/model.qmf",
+            "C:\\model.qmf",
+            "model.qmf?download=1",
+            "model.qmf ",
+            &"x".repeat(161),
+        ] {
+            assert!(!is_importable_hub_qmf_filename(name), "accepted {name:?}");
+        }
     }
 
     #[test]

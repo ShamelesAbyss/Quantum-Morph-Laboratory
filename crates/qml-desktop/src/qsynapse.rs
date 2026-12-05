@@ -1,5 +1,9 @@
-//! Native Q-Synapse workspace orchestration. Chat and conservative emitted-marker
-//! Reasoning are executable; Agent and Comparison remain roadmap surfaces.
+//! Native Q-Synapse workspace orchestration. Chat, conservative emitted-marker
+//! Reasoning, and sequential local Comparison are executable; Agent remains a roadmap surface.
+
+mod comparison;
+
+use comparison::{ComparisonBundleInput, ComparisonRunReport};
 
 use eframe::egui::{self, Color32, RichText};
 use qml_runtime::QCoreBackend;
@@ -68,6 +72,8 @@ enum Event {
         conversation_id: u64,
         result: Result<String, String>,
     },
+    ComparisonProgress(String),
+    ComparisonFinished(Result<ComparisonRunReport, String>),
 }
 
 /// Stateful native Q-Synapse workspace with local-only persistence and model residency.
@@ -115,6 +121,10 @@ pub struct QSynapseState {
     worker_active: bool,
     latest_metrics: Option<(u64, String)>,
     imported_path: Option<PathBuf>,
+    comparison_prompt: String,
+    comparison_variants: Vec<ComparisonBundleInput>,
+    comparison_report: Option<ComparisonRunReport>,
+    comparison_cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Default for QSynapseState {
@@ -167,6 +177,10 @@ impl Default for QSynapseState {
             worker_active: false,
             latest_metrics: None,
             imported_path: None,
+            comparison_prompt: String::new(),
+            comparison_variants: Vec::new(),
+            comparison_report: None,
+            comparison_cancel: None,
         }
     }
 }
@@ -317,6 +331,31 @@ impl QSynapseState {
                         conversation.updated_unix = now_unix();
                     }
                     self.save();
+                }
+                Event::ComparisonProgress(message) => {
+                    self.status = message;
+                }
+                Event::ComparisonFinished(Ok(report)) => {
+                    let completed = report
+                        .variants
+                        .iter()
+                        .filter(|variant| variant.outcome == "completed")
+                        .count();
+                    let total = report.variants.len();
+                    let run_outcome = report.run_outcome.clone();
+                    self.comparison_report = Some(report);
+                    self.comparison_cancel = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = format!(
+                        "Comparison {run_outcome}: {completed}/{total} variant(s) completed; all outcomes are retained in the report."
+                    );
+                }
+                Event::ComparisonFinished(Err(error)) => {
+                    self.comparison_cancel = None;
+                    self.worker_active = false;
+                    self.receiver = None;
+                    self.status = format!("Comparison did not produce a report: {error}");
                 }
             }
         }
@@ -687,6 +726,66 @@ impl QSynapseState {
                 }
             }
         }
+    }
+
+    fn start_comparison(&mut self, ctx: &egui::Context) {
+        if self.worker_active {
+            return;
+        }
+        if self.service.is_some()
+            || self.serve_handle.is_some()
+            || self.standalone_child.is_some()
+            || self.standalone_addr.is_some()
+            || self.standalone_model.is_some()
+        {
+            self.status = "Unload the desktop model and stop or disconnect any standalone endpoint before running a sequential Comparison.".into();
+            return;
+        }
+        let prompt = self.comparison_prompt.trim().to_owned();
+        if prompt.is_empty() {
+            self.status = "Enter one prompt to send identically to every selected variant.".into();
+            return;
+        }
+        if !(2..=8).contains(&self.comparison_variants.len()) {
+            self.status = "Select between two and eight local QMF variants.".into();
+            return;
+        }
+        let request = ChatCompletionRequest {
+            model: None,
+            messages: vec![ChatMessage {
+                role: "user".into(),
+                content: prompt,
+            }],
+            prompt: None,
+            system_prompt: Some(self.system_prompt.clone()),
+            max_tokens: Some(self.max_tokens.clamp(1, 4096)),
+            temperature: Some(self.temperature.clamp(0.0, 2.0)),
+            seed: Some(0),
+            stream: Some(true),
+        };
+        let inputs = self.comparison_variants.clone();
+        let backend = if self.use_gpu {
+            QCoreBackend::GpuFull
+        } else {
+            QCoreBackend::Cpu
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.comparison_cancel = Some(Arc::clone(&cancel));
+        self.comparison_report = None;
+        self.status = "Comparison will hash each local QMF/sidecar, enforce shared checkpoint/config/tokenizer identity, then run variants sequentially.".into();
+        let (sender, receiver) = mpsc::channel();
+        self.receiver = Some(receiver);
+        self.worker_active = true;
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let result =
+                comparison::run_comparison(&inputs, request, backend, &cancel, |message| {
+                    let _ = sender.send(Event::ComparisonProgress(message));
+                    ctx.request_repaint();
+                });
+            let _ = sender.send(Event::ComparisonFinished(result));
+            ctx.request_repaint();
+        });
     }
 
     fn begin_chat(&mut self, ctx: &egui::Context, regenerate: bool) {
@@ -1313,6 +1412,228 @@ impl QSynapseState {
         ui.label(RichText::new(&self.server_message).color(Color32::from_rgb(96, 196, 227)));
     }
 
+    fn add_comparison_variant(&mut self) {
+        if self.comparison_variants.len() >= 8 {
+            self.status = "Comparison accepts at most eight variants per run.".into();
+            return;
+        }
+        let Some(qmf_path) = rfd::FileDialog::new()
+            .add_filter("QMF model", &["qmf"])
+            .pick_file()
+        else {
+            return;
+        };
+        let parent = qmf_path.parent().unwrap_or_else(|| Path::new("."));
+        let config_path = ["runtime-config-1024.json", "config.json"]
+            .iter()
+            .map(|name| parent.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_default();
+        let tokenizer_path = parent.join("tokenizer.json");
+        let label = qmf_path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or("variant")
+            .to_owned();
+        self.comparison_variants.push(ComparisonBundleInput {
+            label,
+            qmf_path,
+            config_path,
+            tokenizer_path,
+        });
+    }
+
+    fn draw_comparison(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Comparison laboratory");
+        ui.label("Local QMF bundles only. One immutable prompt/settings request is reused for every model; each artifact is hashed, loaded, run, and released sequentially.");
+        ui.weak("Admission requires the same declared model_id, byte-identical runtime config and tokenizer, plus distinct QMF hashes. QMF source declarations are metadata, not authenticated proof. Current Q-Core loader admits QMF files up to its configured default limit; this runner records the actual representation mix rather than guessing a label.");
+
+        let mut add_variant = false;
+        let mut remove_variant = None;
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    !self.worker_active,
+                    egui::Button::new("Add local QMF variant…"),
+                )
+                .clicked()
+            {
+                add_variant = true;
+            }
+            ui.checkbox(&mut self.use_gpu, "Q-Core GpuFull for every variant");
+            ui.label(format!("{}/8 variants", self.comparison_variants.len()));
+        });
+        for (index, variant) in self.comparison_variants.iter_mut().enumerate() {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Label");
+                    ui.text_edit_singleline(&mut variant.label);
+                    if ui
+                        .add_enabled(!self.worker_active, egui::Button::new("Remove"))
+                        .clicked()
+                    {
+                        remove_variant = Some(index);
+                    }
+                });
+                ui.monospace(format!("QMF: {}", variant.qmf_path.display()));
+                ui.horizontal(|ui| {
+                    ui.label(format!("Config: {}", variant.config_path.display()));
+                    if ui
+                        .add_enabled(!self.worker_active, egui::Button::new("Choose config…"))
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("JSON config", &["json"])
+                            .pick_file()
+                    {
+                        variant.config_path = path;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(format!("Tokenizer: {}", variant.tokenizer_path.display()));
+                    if ui
+                        .add_enabled(!self.worker_active, egui::Button::new("Choose tokenizer…"))
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Tokenizer", &["json"])
+                            .pick_file()
+                    {
+                        variant.tokenizer_path = path;
+                    }
+                });
+            });
+        }
+        if let Some(index) = remove_variant {
+            self.comparison_variants.remove(index);
+        }
+        if add_variant {
+            self.add_comparison_variant();
+        }
+
+        ui.separator();
+        ui.label("Shared system prompt");
+        ui.add_enabled(
+            !self.worker_active,
+            egui::TextEdit::multiline(&mut self.system_prompt).desired_rows(2),
+        );
+        ui.horizontal(|ui| {
+            ui.add_enabled(
+                !self.worker_active,
+                egui::Slider::new(&mut self.max_tokens, 1..=1024).text("Maximum new tokens"),
+            );
+            ui.add_enabled(
+                !self.worker_active,
+                egui::Slider::new(&mut self.temperature, 0.0..=2.0).text("Temperature"),
+            );
+        });
+        ui.label("One user prompt (no conversation history or attachments) is sent unchanged to every variant. Seed is fixed to 0; Q-Core backend selection is shared.");
+        ui.add_enabled(
+            !self.worker_active,
+            egui::TextEdit::multiline(&mut self.comparison_prompt)
+                .desired_rows(3)
+                .desired_width(f32::INFINITY)
+                .hint_text("Prompt to compare across the selected representations…"),
+        );
+        ui.weak("Resource preflight requires available RAM ≥ 2 × QMF file bytes + 4 GiB. This is a conservative heuristic, not a peak-memory guarantee; samples report system available RAM, not process RSS. Model loading itself is not interruptible.");
+
+        let endpoint_busy = self.service.is_some()
+            || self.serve_handle.is_some()
+            || self.standalone_child.is_some()
+            || self.standalone_addr.is_some()
+            || self.standalone_model.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    !self.worker_active
+                        && !endpoint_busy
+                        && (2..=8).contains(&self.comparison_variants.len())
+                        && !self.comparison_prompt.trim().is_empty(),
+                    egui::Button::new("Run sequential Comparison"),
+                )
+                .clicked()
+            {
+                self.start_comparison(ctx);
+            }
+            if let Some(cancel) = &self.comparison_cancel
+                && ui.button("Stop Comparison").clicked()
+            {
+                cancel.store(true, Ordering::SeqCst);
+                self.status = "Comparison cancellation requested; current model load may finish before cancellation is observed.".into();
+            }
+        });
+        ui.label(RichText::new(&self.status).color(Color32::from_rgb(105, 218, 187)));
+
+        if let Some(report) = &self.comparison_report {
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.heading("Reproducible run record");
+                if ui.button("Export complete JSON…").clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("JSON report", &["json"])
+                        .set_file_name("qsynapse-comparison.json")
+                        .save_file()
+                {
+                    match comparison::export_report(&path, report) {
+                        Ok(()) => {
+                            self.status = format!(
+                                "Complete comparison record exported to {}.",
+                                path.display()
+                            )
+                        }
+                        Err(error) => {
+                            self.status = format!("Comparison export failed safely: {error}")
+                        }
+                    }
+                }
+            });
+            ui.monospace(format!(
+                "Report schema {} · {} · created {} · requested backend {}",
+                report.schema_version,
+                report.run_outcome,
+                report.created_unix,
+                report.requested_backend
+            ));
+            ui.label(format!("Shared request: {} message(s), system prompt {} bytes, max tokens {:?}, temperature {:?}, seed {:?}", report.request.messages.len(), report.request.system_prompt.as_deref().unwrap_or("").len(), report.request.max_tokens, report.request.temperature, report.request.seed));
+            for result in &report.variants {
+                ui.collapsing(format!("{} · {}", result.label, result.outcome), |ui| {
+                    if let Some(artifact) = &result.artifact {
+                        ui.label(format!("Declared model: {} · architecture: {} · transform: {}", artifact.model_id, artifact.architecture, artifact.transformation));
+                        ui.label(format!("QMF {} bytes · {:.4} whole-file bits/parameter · {} parameters · load {}", artifact.qmf.bytes, artifact.effective_file_bits_per_parameter, artifact.parameter_count, result.load_micros.map(|value| format!("{:.3}s", value as f64 / 1e6)).unwrap_or_else(|| "n/a".into())));
+                        ui.monospace(format!("QMF SHA-256 {}", artifact.qmf.sha256));
+                        ui.monospace(format!("Config SHA-256 {} · tokenizer SHA-256 {}", artifact.runtime_config.sha256, artifact.tokenizer.sha256));
+                        ui.label(format!("Declared tensor representation mix: {}", artifact.representations.iter().map(|(name, count)| format!("{name}: {} tensors / {} params", count.tensors, count.parameters)).collect::<Vec<_>>().join(" · ")));
+                    } else {
+                        ui.weak("Artifact metadata and identity are unavailable because inspection did not complete.");
+                    }
+                    if let Some(tokens) = result.prompt_tokens {
+                        ui.label(format!("Prompt tokens {tokens} · context limit {} · generation wall {}", result.context_limit.map_or_else(|| "n/a".into(), |value| value.to_string()), result.generation_wall_micros.map(|value| format!("{:.3}s", value as f64 / 1e6)).unwrap_or_else(|| "n/a".into())));
+                    }
+                    if let Some(metrics) = &result.metrics {
+                        ui.monospace(format!("Measured Q-Core metrics: {metrics}"));
+                    }
+                    if let Some(backend) = &result.backend {
+                        ui.label(format!("Backend: {} · GPU-resident operators {} · CPU fallback operators {} · reported GPU weight bytes {}", backend.backend, backend.gpu_resident_operators, backend.cpu_fallback_operators, backend.vram_weight_bytes));
+                    }
+                    for sample in &result.memory_samples {
+                        ui.label(format!("RAM sample {}: {:.2}/{:.2} GiB available/total", sample.stage, sample.memory.available_ram_bytes as f64 / 1_073_741_824.0, sample.memory.total_ram_bytes as f64 / 1_073_741_824.0));
+                    }
+                    if let Some(note) = &result.note {
+                        ui.weak(note);
+                    }
+                    ui.strong("Unedited response");
+                    ui.horizontal(|ui| {
+                        if ui.small_button("Copy raw response").clicked() {
+                            ui.ctx().copy_text(result.raw_response.clone());
+                        }
+                    });
+                    show_markdown(ui, &result.raw_response);
+                });
+            }
+            for limitation in &report.limitations {
+                ui.weak(limitation);
+            }
+        }
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.poll();
         ui.heading(
@@ -1343,23 +1664,15 @@ impl QSynapseState {
         ui.add_space(6.0);
         self.draw_model_panel(ui, ctx);
         ui.separator();
-        if matches!(self.mode, Mode::Agent | Mode::Comparison) {
-            let (name, note) = match self.mode {
-                Mode::Agent => (
-                    "Agent mode",
-                    "No model-validated structured tool calling or sandboxed execution is enabled yet. No commands or files are executed from generated text.",
-                ),
-                Mode::Comparison => (
-                    "Comparison laboratory",
-                    "Synchronized multi-representation runs and reproducible report export are not yet wired to Q-Core.",
-                ),
-                Mode::Chat | Mode::Reasoning => unreachable!(),
-            };
+        if self.mode == Mode::Comparison {
+            self.draw_comparison(ui, ctx);
+            return;
+        }
+        if self.mode == Mode::Agent {
             ui.group(|ui| {
-                ui.heading(name);
-                ui.label(note);
+                ui.heading("Agent mode");
+                ui.label("No model-validated structured tool calling or sandboxed execution is enabled yet. No commands or files are executed from generated text.");
             });
-            ui.label("This mode is intentionally informational until the corresponding runtime behavior and safety gates are implemented.");
             ui.label(RichText::new(&self.status).color(Color32::from_rgb(105, 218, 187)));
             return;
         }

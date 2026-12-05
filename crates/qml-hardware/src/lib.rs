@@ -36,6 +36,13 @@ pub struct HardwareReport {
     pub recommended_backend: String,
 }
 
+/// Lightweight host RAM sample suitable for repeated experiment snapshots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemMemorySnapshot {
+    pub total_ram_bytes: u64,
+    pub available_ram_bytes: u64,
+}
+
 /// Metadata for a discovered WGPU graphics/compute adapter.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GpuAdapterInfo {
@@ -160,6 +167,16 @@ pub fn discover_gpu_adapters() -> Vec<GpuAdapterInfo> {
             .then_with(|| a.backend.cmp(&b.backend))
     });
     out
+}
+
+/// Sample host RAM without enumerating GPU adapters or collecting unrelated hardware metadata.
+pub fn sample_system_memory() -> SystemMemorySnapshot {
+    let mut sys = System::new();
+    sys.refresh_memory();
+    SystemMemorySnapshot {
+        total_ram_bytes: sys.total_memory(),
+        available_ram_bytes: sys.available_memory(),
+    }
 }
 
 /// Collect a complete host hardware and GPU telemetry snapshot.

@@ -1970,7 +1970,7 @@ pub fn show_qsynapse(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Con
             ui,
             ctx,
             "qsynapse_chamber",
-            Vec2::new(ui.available_width(), 155.0),
+            Vec2::new(ui.available_width(), 110.0),
             &mut app.cam_qsynapse,
             chamber,
             &app.persisted.graphics,

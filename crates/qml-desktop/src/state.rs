@@ -47,7 +47,7 @@ pub struct ModelEntry {
 }
 
 fn default_ui_font_scale() -> f32 {
-    1.0
+    1.08
 }
 
 /// Persistent user preferences and library entries stored under `%LOCALAPPDATA%`.

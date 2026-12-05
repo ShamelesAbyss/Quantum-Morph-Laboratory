@@ -1936,6 +1936,9 @@ struct LaunchOptions {
     window_size: Vec2,
     auto_genesis: bool,
     auto_scope: Option<String>,
+    qsynapse_mode: Option<String>,
+    qsynapse_drawer: Option<bool>,
+    no_autoload: bool,
 }
 
 fn parse_launch_options() -> LaunchOptions {
@@ -1945,6 +1948,9 @@ fn parse_launch_options() -> LaunchOptions {
         window_size: Vec2::new(1520.0, 940.0),
         auto_genesis: false,
         auto_scope: None,
+        qsynapse_mode: None,
+        qsynapse_drawer: None,
+        no_autoload: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -1989,6 +1995,23 @@ fn parse_launch_options() -> LaunchOptions {
                     opts.auto_scope = Some(val);
                 }
             }
+            "--qsynapse-mode" => {
+                if let Some(val) = args.next() {
+                    opts.qsynapse_mode = Some(val);
+                }
+            }
+            "--drawer" => {
+                if let Some(val) = args.next() {
+                    opts.qsynapse_drawer = match val.to_lowercase().as_str() {
+                        "open" | "true" | "1" => Some(true),
+                        "closed" | "false" | "0" => Some(false),
+                        _ => None,
+                    };
+                }
+            }
+            "--no-autoload" => {
+                opts.no_autoload = true;
+            }
             _ => {}
         }
     }
@@ -2032,14 +2055,14 @@ fn main() -> eframe::Result<()> {
     install_crash_logger();
     append_log_line(
         "INFO",
-        "Launching qml-desktop v0.7.0 (PROJECT NEXUS — The Independent Intelligence Ecosystem).",
+        "Launching qml-desktop (PROJECT TITAN — Intelligence Beyond Hardware).",
     );
     let launch = parse_launch_options();
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_title("Quantum Morph Laboratory — PROJECT NEXUS")
+            .with_title("Quantum Morph Laboratory — PROJECT TITAN")
             .with_inner_size(launch.window_size)
             .with_min_inner_size(Vec2::new(1024.0, 680.0))
             .with_icon(Arc::new(theme::generate_app_icon_data())),
@@ -2050,13 +2073,24 @@ fn main() -> eframe::Result<()> {
     let cap = launch.capture_png;
     let auto_gen = launch.auto_genesis;
     let auto_sc = launch.auto_scope;
+    let qsyn_mode = launch.qsynapse_mode;
+    let qsyn_drawer = launch.qsynapse_drawer;
+    let no_autoload = launch.no_autoload;
     eframe::run_native(
         "Quantum Morph Laboratory",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(QmlDesktopApp::new(
-                cc, tab, cap, auto_gen, auto_sc,
-            )))
+            let mut app = QmlDesktopApp::new(cc, tab, cap, auto_gen, auto_sc);
+            if no_autoload {
+                app.qsynapse.disable_startup_autoload();
+            }
+            if let Some(mode) = qsyn_mode.as_deref() {
+                app.qsynapse.set_mode_by_name(mode);
+            }
+            if let Some(open) = qsyn_drawer {
+                app.qsynapse.set_drawer_open(open);
+            }
+            Ok(Box::new(app))
         }),
     )
 }

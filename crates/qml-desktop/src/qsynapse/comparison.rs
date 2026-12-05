@@ -201,7 +201,7 @@ fn clean_label(label: &str) -> String {
     }
 }
 
-fn summarize_manifest(
+pub(super) fn summarize_manifest(
     manifest: &QmfManifest,
 ) -> Result<(u64, BTreeMap<String, RepresentationCount>), String> {
     let mut total = 0_u64;

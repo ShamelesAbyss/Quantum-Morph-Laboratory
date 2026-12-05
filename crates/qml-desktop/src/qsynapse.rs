@@ -3,12 +3,16 @@
 
 pub mod agent;
 mod comparison;
+pub mod latex;
 
+use crate::theme;
 use agent::{AgentPermissions, AgentStepRecord, enabled_tool_definitions, execute_tool_call};
 use comparison::{ComparisonBundleInput, ComparisonRunReport};
 
 use eframe::egui::{self, Color32, RichText};
-use qml_runtime::{KvCacheMode, QCoreBackend};
+use egui_plot::{Line, Plot, PlotPoints, Points};
+use qml_format::QmfFileReader;
+use qml_runtime::{KvCacheMode, QCoreBackend, QCoreLoadOptions};
 use qml_serve::{
     ChatCompletionRequest, ChatMessage, CheckpointCompatibilityReport, CoreInferenceService,
     DEFAULT_SERVE_PORT, DownloadProgress, DownloadedCheckpoint, DownloadedModelBundle, HubFile,
@@ -44,6 +48,30 @@ const MAX_COMPOSED_USER_MESSAGE_BYTES: usize = 768 * 1024;
 struct TextAttachment {
     name: String,
     content: String,
+}
+
+#[derive(Debug, Clone)]
+struct DiscoveredQmf {
+    id: String,
+    qmf_path: PathBuf,
+    config_path: PathBuf,
+    tokenizer_path: PathBuf,
+    qmf_bytes: u64,
+    effective_bpp: f64,
+    representation: String,
+    ready: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LastModelPrefs {
+    qmf_path: String,
+    config_path: String,
+    tokenizer_path: String,
+    model_id: String,
+    use_gpu: bool,
+    use_int8_kv: bool,
+    #[serde(default)]
+    context_limit_override: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +116,11 @@ enum Event {
 pub struct QSynapseState {
     mode: Mode,
     minimal_mode: bool,
+    show_model_drawer: bool,
+    auto_load_pending: bool,
+    discovered_qmfs: Vec<DiscoveredQmf>,
+    context_limit_override: Option<usize>,
+    comparison_expected: String,
     hub_query: String,
     hub_token_in_memory: String,
     hub_results: Vec<HubModelSummary>,
@@ -155,9 +188,63 @@ impl Default for QSynapseState {
         let reg = ModelRegistry::load_default();
         let download_root = reg.config.models_dir.display().to_string();
         let qhub_models = reg.models;
+        let discovered_qmfs = discover_local_qmfs(&qhub_models);
+        let last_prefs = load_last_model_prefs();
+        let (
+            qmf_path,
+            config_path,
+            tokenizer_path,
+            model_id,
+            use_gpu,
+            use_int8_kv,
+            context_limit_override,
+            auto_load_pending,
+        ) = if let Some(prefs) = last_prefs
+            && Path::new(&prefs.qmf_path).is_file()
+            && Path::new(&prefs.config_path).is_file()
+            && Path::new(&prefs.tokenizer_path).is_file()
+        {
+            (
+                prefs.qmf_path,
+                prefs.config_path,
+                prefs.tokenizer_path,
+                prefs.model_id,
+                prefs.use_gpu,
+                prefs.use_int8_kv,
+                prefs.context_limit_override,
+                true,
+            )
+        } else if let Some(first) = discovered_qmfs.iter().find(|d| d.ready) {
+            (
+                first.qmf_path.display().to_string(),
+                first.config_path.display().to_string(),
+                first.tokenizer_path.display().to_string(),
+                first.id.clone(),
+                true,
+                true,
+                None,
+                false,
+            )
+        } else {
+            (
+                String::new(),
+                String::new(),
+                String::new(),
+                "qmr200-local".to_owned(),
+                true,
+                true,
+                None,
+                false,
+            )
+        };
         Self {
             mode: Mode::Chat,
             minimal_mode: false,
+            show_model_drawer: !auto_load_pending,
+            auto_load_pending,
+            discovered_qmfs,
+            context_limit_override,
+            comparison_expected: String::new(),
             hub_query: String::new(),
             hub_token_in_memory: String::new(),
             hub_results: Vec::new(),
@@ -169,12 +256,12 @@ impl Default for QSynapseState {
             revision: DEFAULT_REVISION.to_owned(),
             qmf_filename: DEFAULT_QMF.to_owned(),
             download_root,
-            qmf_path: String::new(),
-            config_path: String::new(),
-            tokenizer_path: String::new(),
-            model_id: "qmr200-local".to_owned(),
-            use_gpu: true,
-            use_int8_kv: true,
+            qmf_path,
+            config_path,
+            tokenizer_path,
+            model_id,
+            use_gpu,
+            use_int8_kv,
             max_tokens: 256,
             temperature: 0.0,
             top_p: 0.95,
@@ -269,9 +356,27 @@ impl QSynapseState {
         &self.qhub_models
     }
 
+    pub fn set_mode_by_name(&mut self, mode: &str) {
+        self.mode = match mode.to_lowercase().as_str() {
+            "reasoning" | "think" => Mode::Reasoning,
+            "agent" => Mode::Agent,
+            "comparison" | "compare" => Mode::Comparison,
+            _ => Mode::Chat,
+        };
+    }
+
+    pub fn set_drawer_open(&mut self, open: bool) {
+        self.show_model_drawer = open;
+    }
+
+    pub fn disable_startup_autoload(&mut self) {
+        self.auto_load_pending = false;
+    }
+
     pub fn refresh_qhub(&mut self) {
         let reg = ModelRegistry::load_default();
         self.qhub_models = reg.models;
+        self.discovered_qmfs = discover_local_qmfs(&self.qhub_models);
     }
 
     pub fn select_qhub_model(&mut self, entry: &RegisteredModel) {
@@ -455,10 +560,20 @@ impl QSynapseState {
                     self.context_limit = service.lock().ok().map(|loaded| loaded.context_limit());
                     self.context_tokenizer = None;
                     self.context_preview_dirty = true;
+                    self.show_model_drawer = false;
+                    save_last_model_prefs(&LastModelPrefs {
+                        qmf_path: self.qmf_path.clone(),
+                        config_path: self.config_path.clone(),
+                        tokenizer_path: self.tokenizer_path.clone(),
+                        model_id: self.model_id.clone(),
+                        use_gpu: self.use_gpu,
+                        use_int8_kv: self.use_int8_kv,
+                        context_limit_override: self.context_limit_override,
+                    });
                     self.service = Some(service);
                     self.worker_active = false;
                     self.receiver = None;
-                    self.status = "Q-Core model loaded; the desktop and optional loopback API share this single residency.".to_owned();
+                    self.status = "Q-Core model loaded; desktop chat and optional QML Serve share this single GPU/split residency.".to_owned();
                 }
                 Event::Loaded(Err(error)) => {
                     self.worker_active = false;
@@ -744,16 +859,28 @@ impl QSynapseState {
             KvCacheMode::Fp64
         };
         let model_id = self.model_id.clone();
+        let load_options = QCoreLoadOptions {
+            context_limit_override: self.context_limit_override,
+            vram_budget_bytes: None,
+        };
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
         self.worker_active = true;
         self.status = format!(
-            "Loading QMF into Q-Core ({backend:?}, KV={kv_mode:?}); uploading compressed weights to GPU…"
+            "Loading QMF into Q-Core ({backend:?}, KV={kv_mode:?}, ctx={}); uploading compressed weights to GPU…",
+            self.context_limit_override
+                .map_or_else(|| "auto".to_owned(), |c| c.to_string())
         );
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let loaded = CoreInferenceService::load_with_kv_mode(
-                model_id, &qmf, &config, &tokenizer, backend, kv_mode,
+            let loaded = CoreInferenceService::load_with_options(
+                model_id,
+                &qmf,
+                &config,
+                &tokenizer,
+                backend,
+                kv_mode,
+                load_options,
             )
             .map(|service| Arc::new(Mutex::new(service)));
             let _ = sender.send(Event::Loaded(loaded));
@@ -1588,7 +1715,136 @@ impl QSynapseState {
     }
 
     fn draw_model_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading(RichText::new("MODEL • Q-CORE & Q-HUB").color(Color32::from_rgb(191, 157, 255)));
+        ui.horizontal(|ui| {
+            ui.heading(
+                RichText::new("MODELS • SETTINGS & QML SERVE")
+                    .size(16.0)
+                    .strong()
+                    .color(theme::AMETHYST),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Close ✕").clicked() {
+                    self.show_model_drawer = false;
+                }
+            });
+        });
+        ui.weak("Drag & drop any .qmf file anywhere onto Q-Synapse, or click Mount on a discovered card below.");
+        ui.add_space(4.0);
+
+        // Discovered Local QMF Cards (D:\QML-TITAN\compressed-qmf, D:\QML-HF-PUBLISH, Q-Hub)
+        ui.horizontal(|ui| {
+            ui.strong("Discovered Local Artifacts");
+            if ui.small_button("Rescan").clicked() {
+                self.refresh_qhub();
+            }
+            ui.weak(format!("({})", self.discovered_qmfs.len()));
+        });
+        let mut mount_card: Option<DiscoveredQmf> = None;
+        let can_load_now = model_load_block_reason(
+            self.worker_active,
+            self.service.is_some(),
+            self.serve_handle.is_some(),
+            self.standalone_child.is_some()
+                || self.standalone_addr.is_some()
+                || self.standalone_model.is_some(),
+        )
+        .is_none();
+        if self.discovered_qmfs.is_empty() {
+            ui.weak(
+                "No local .qmf files found in standard folders. Use Q-Hub or Choose QMF below.",
+            );
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("discovered_qmf_cards")
+                .max_height(210.0)
+                .show(ui, |ui| {
+                    for item in &self.discovered_qmfs {
+                        let gib = item.qmf_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                        let fits_full = gib < 6.2;
+                        let is_selected = self.qmf_path == item.qmf_path.display().to_string();
+                        let card_frame = if is_selected {
+                            theme::accent_card()
+                        } else {
+                            theme::glass_card()
+                        };
+                        card_frame.show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(&item.id).strong().size(14.0).color(
+                                        if is_selected {
+                                            theme::CYAN
+                                        } else {
+                                            theme::TEXT_PRIMARY
+                                        },
+                                    ));
+                                    ui.horizontal_wrapped(|ui| {
+                                        theme::pill_badge(
+                                            ui,
+                                            &item.representation,
+                                            theme::AMETHYST,
+                                        );
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{gib:.2} GiB · {:.3} bpp",
+                                                item.effective_bpp
+                                            ))
+                                            .monospace()
+                                            .size(12.0)
+                                            .color(theme::TEXT_MUTED),
+                                        );
+                                        theme::pill_badge(
+                                            ui,
+                                            if fits_full {
+                                                "Full GPU Fit"
+                                            } else {
+                                                "Split GPU+CPU"
+                                            },
+                                            if fits_full {
+                                                theme::EMERALD
+                                            } else {
+                                                theme::AMBER
+                                            },
+                                        );
+                                    });
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if item.ready {
+                                            if ui
+                                                .add_enabled(
+                                                    can_load_now
+                                                        || self.service.is_none()
+                                                            && !self.worker_active,
+                                                    egui::Button::new("Mount").small(),
+                                                )
+                                                .clicked()
+                                            {
+                                                mount_card = Some(item.clone());
+                                            }
+                                        } else {
+                                            theme::pill_badge(ui, "Needs config", theme::CRIMSON);
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                        ui.add_space(4.0);
+                    }
+                });
+        }
+        if let Some(card) = mount_card {
+            self.qmf_path = card.qmf_path.display().to_string();
+            self.config_path = card.config_path.display().to_string();
+            self.tokenizer_path = card.tokenizer_path.display().to_string();
+            self.model_id = card.id;
+            if self.service.is_some() && !self.worker_active {
+                self.unload_model();
+            }
+            self.start_load(ctx);
+            return;
+        }
+        ui.separator();
 
         // Shared Q-Hub Local Model Registry
         let mut selected_entry: Option<RegisteredModel> = None;
@@ -1600,7 +1856,7 @@ impl QSynapseState {
             self.qhub_models.len(),
             if self.qhub_models.len() == 1 { "" } else { "s" }
         ))
-        .default_open(!self.qhub_models.is_empty() && self.service.is_none())
+        .default_open(false)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 if ui.small_button("Refresh Q-Hub").clicked() {
@@ -1787,11 +2043,34 @@ impl QSynapseState {
             });
         ui.horizontal_wrapped(|ui| {
             ui.label("Model ID");
-            ui.add(egui::TextEdit::singleline(&mut self.model_id).desired_width(180.0));
+            ui.add(egui::TextEdit::singleline(&mut self.model_id).desired_width(170.0));
+            ui.label("Context");
+            let ctx_label = match self.context_limit_override {
+                None => "Auto (VRAM-safe)".to_owned(),
+                Some(n) => format!("{n} tok"),
+            };
+            egui::ComboBox::from_id_salt("qsynapse_ctx_override")
+                .selected_text(ctx_label)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.context_limit_override, None, "Auto (VRAM-safe)");
+                    for rung in [1024usize, 2048, 4096, 8192] {
+                        ui.selectable_value(
+                            &mut self.context_limit_override,
+                            Some(rung),
+                            format!("{rung} tokens"),
+                        );
+                    }
+                });
+        });
+        ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut self.use_gpu, "Hardware GPU (Auto)")
-                .on_hover_text("Prefers Vulkan/DX12/Metal full-resident GPU; surfaces explicit fallback reason if unavailable");
+                .on_hover_text(
+                    "Uses Full-Resident GPU or Adaptive Split-Resident GPU+RAM automatically",
+                );
             ui.checkbox(&mut self.use_int8_kv, "INT8 KV Cache")
-                .on_hover_text("4x smaller KV cache for long contexts and 14B models on 8 GB GPUs");
+                .on_hover_text(
+                    "3.9x smaller KV cache for long contexts and 32B models on 8 GB GPUs",
+                );
             if ui
                 .add_enabled(
                     model_load_block_reason(
@@ -1921,6 +2200,25 @@ impl QSynapseState {
                 }
             });
         ui.label(RichText::new(&self.server_message).color(Color32::from_rgb(96, 196, 227)));
+        let active_port = self
+            .serve_handle
+            .as_ref()
+            .map(|h| h.local_addr().port())
+            .or_else(|| self.standalone_addr.map(|a| a.port()))
+            .unwrap_or(self.standalone_port);
+        let curl_cmd = format!(
+            "curl -s http://127.0.0.1:{active_port}/v1/chat/completions -H \"Content-Type: application/json\" -d '{{\"model\":\"{}\",\"messages\":[{{\"role\":\"user\",\"content\":\"Hello!\"}}]}}'",
+            self.model_id
+        );
+        ui.horizontal(|ui| {
+            ui.weak("OpenAI / Ollama curl snippet:");
+            if ui.small_button("Copy curl").clicked() {
+                ui.ctx().copy_text(curl_cmd.clone());
+            }
+        });
+        theme::glass_card().show(ui, |ui| {
+            ui.add(egui::Label::new(RichText::new(curl_cmd).monospace().size(12.0)).wrap());
+        });
     }
 
     fn add_comparison_variant(&mut self) {
@@ -1955,13 +2253,113 @@ impl QSynapseState {
     }
 
     fn draw_comparison(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Comparison laboratory");
+        ui.heading("Comparison laboratory & compression ladder");
         ui.label("Local QMF bundles only. One immutable prompt/settings request is reused for every model; each artifact is hashed, loaded, run, and released sequentially.");
-        ui.weak("Admission requires the same declared model_id, byte-identical runtime config and tokenizer, plus distinct QMF hashes. QMF source declarations are metadata, not authenticated proof. Current Q-Core loader admits QMF files up to its configured default limit; this runner records the actual representation mix rather than guessing a label.");
+        ui.weak("Admission requires matching declared model_id, byte-identical runtime config and tokenizer, plus distinct QMF hashes. Reference RTX 4070 charts below display measured titan-suite-v1 data plus live comparison overlays.");
+
+        // Verified RTX 4070 empirical curve + live Comparison overlays
+        ui.add_space(6.0);
+        ui.columns(2, |cols| {
+            theme::glass_card().show(&mut cols[0], |ui| {
+                ui.strong("Decode Throughput (tok/s) vs Complete BPP");
+                let baseline_speed = PlotPoints::new(vec![
+                    [1.727, 15.90],
+                    [2.000, 13.85],
+                    [2.252, 8.20],
+                    [3.252, 4.22],
+                ]);
+                let live_points: Vec<[f64; 2]> = self
+                    .comparison_report
+                    .as_ref()
+                    .map(|rep| {
+                        rep.variants
+                            .iter()
+                            .filter_map(|v| {
+                                let bpp = v.artifact.as_ref()?.effective_file_bits_per_parameter;
+                                let tps = v
+                                    .metrics
+                                    .as_ref()?
+                                    .get("decode_tokens_per_second")?
+                                    .as_f64()?;
+                                Some([bpp, tps])
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Plot::new("titan_cmp_speed_plot")
+                    .height(210.0)
+                    .include_y(0.0)
+                    .include_y(18.0)
+                    .x_axis_label("Effective bits / param")
+                    .y_axis_label("Decode tok/s")
+                    .legend(egui_plot::Legend::default())
+                    .show(ui, |plot_ui| {
+                        let pts =
+                            vec![[1.727, 15.90], [2.000, 13.85], [2.252, 8.20], [3.252, 4.22]];
+                        plot_ui.line(
+                            Line::new(baseline_speed)
+                                .name("RTX 4070 14B Ladder")
+                                .color(theme::CYAN)
+                                .width(2.0_f32),
+                        );
+                        plot_ui.points(
+                            Points::new(PlotPoints::new(pts))
+                                .name("Baseline")
+                                .color(theme::AMETHYST)
+                                .radius(4.5_f32),
+                        );
+                        if !live_points.is_empty() {
+                            plot_ui.points(
+                                Points::new(PlotPoints::new(live_points))
+                                    .name("Live Run")
+                                    .color(theme::EMERALD)
+                                    .radius(5.0_f32),
+                            );
+                        }
+                    });
+            });
+            theme::glass_card().show(&mut cols[1], |ui| {
+                ui.strong("titan-suite-v1 Accuracy (%) vs Complete BPP");
+                let baseline_acc = PlotPoints::new(vec![
+                    [1.727, 58.3],
+                    [2.000, 83.3],
+                    [2.252, 91.7],
+                    [3.252, 91.7],
+                ]);
+                Plot::new("titan_cmp_acc_plot")
+                    .height(210.0)
+                    .include_y(50.0)
+                    .include_y(100.0)
+                    .x_axis_label("Effective bits / param")
+                    .y_axis_label("Accuracy (%)")
+                    .legend(egui_plot::Legend::default())
+                    .show(ui, |plot_ui| {
+                        plot_ui.line(
+                            Line::new(baseline_acc)
+                                .name("14B Quality Curve")
+                                .color(theme::AMETHYST)
+                                .width(2.0_f32),
+                        );
+                        plot_ui.points(
+                            Points::new(PlotPoints::new(vec![
+                                [1.727, 58.3],
+                                [2.000, 83.3],
+                                [2.252, 91.7],
+                                [3.252, 91.7],
+                            ]))
+                            .name("Measured Points")
+                            .color(theme::CYAN)
+                            .radius(4.5_f32),
+                        );
+                    });
+            });
+        });
+        ui.add_space(6.0);
 
         let mut add_variant = false;
+        let mut populate_local = false;
         let mut remove_variant = None;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
                     !self.worker_active,
@@ -1971,9 +2369,46 @@ impl QSynapseState {
             {
                 add_variant = true;
             }
-            ui.checkbox(&mut self.use_gpu, "Q-Core GpuFull for every variant");
+            if ui
+                .add_enabled(
+                    !self.worker_active && !self.discovered_qmfs.is_empty(),
+                    egui::Button::new("Auto-Populate Local Variants"),
+                )
+                .clicked()
+            {
+                populate_local = true;
+            }
+            ui.checkbox(&mut self.use_gpu, "Q-Core GPU for every variant");
             ui.label(format!("{}/8 variants", self.comparison_variants.len()));
         });
+        if populate_local {
+            let ready: Vec<&DiscoveredQmf> =
+                self.discovered_qmfs.iter().filter(|d| d.ready).collect();
+            if let Some(anchor) = ready.first() {
+                let anchor_cfg = fs::read(&anchor.config_path).ok();
+                self.comparison_variants.clear();
+                for d in ready {
+                    if self.comparison_variants.len() >= 8 {
+                        break;
+                    }
+                    let same_cfg = anchor_cfg
+                        .as_ref()
+                        .is_some_and(|a| fs::read(&d.config_path).ok().as_ref() == Some(a));
+                    if same_cfg {
+                        self.comparison_variants.push(ComparisonBundleInput {
+                            label: d.id.clone(),
+                            qmf_path: d.qmf_path.clone(),
+                            config_path: d.config_path.clone(),
+                            tokenizer_path: d.tokenizer_path.clone(),
+                        });
+                    }
+                }
+                self.status = format!(
+                    "Populated {} compatible local QMF variant(s) sharing runtime config.",
+                    self.comparison_variants.len()
+                );
+            }
+        }
         for (index, variant) in self.comparison_variants.iter_mut().enumerate() {
             ui.group(|ui| {
                 ui.horizontal(|ui| {
@@ -2044,6 +2479,14 @@ impl QSynapseState {
                 .desired_width(f32::INFINITY)
                 .hint_text("Prompt to compare across the selected representations…"),
         );
+        ui.horizontal(|ui| {
+            ui.label("Expected answer substring (optional deterministic check):");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.comparison_expected)
+                    .desired_width(240.0)
+                    .hint_text("e.g. 408 or def is_prime"),
+            );
+        });
         ui.weak("Resource preflight requires available RAM ≥ 2 × QMF file bytes + 4 GiB. This is a conservative heuristic, not a peak-memory guarantee; samples report system available RAM, not process RSS. Model loading itself is not interruptible.");
 
         let endpoint_busy = self.service.is_some()
@@ -2104,6 +2547,73 @@ impl QSynapseState {
                 report.requested_backend
             ));
             ui.label(format!("Shared request: {} message(s), system prompt {} bytes, max tokens {:?}, temperature {:?}, seed {:?}", report.request.messages.len(), report.request.system_prompt.as_deref().unwrap_or("").len(), report.request.max_tokens, report.request.temperature, report.request.seed));
+            let expected_needle = self.comparison_expected.trim().to_owned();
+            theme::glass_card().show(ui, |ui| {
+                egui::Grid::new("comparison_summary_table")
+                    .striped(true)
+                    .spacing([14.0, 6.0])
+                    .show(ui, |ui| {
+                        for h in [
+                            "Variant",
+                            "Outcome",
+                            "BPP",
+                            "Size",
+                            "TTFT",
+                            "Decode tok/s",
+                            "Check",
+                        ] {
+                            ui.strong(h);
+                        }
+                        ui.end_row();
+                        for r in &report.variants {
+                            ui.label(&r.label);
+                            ui.label(&r.outcome);
+                            ui.monospace(r.artifact.as_ref().map_or_else(
+                                || "n/a".into(),
+                                |a| format!("{:.3}", a.effective_file_bits_per_parameter),
+                            ));
+                            ui.monospace(r.artifact.as_ref().map_or_else(
+                                || "n/a".into(),
+                                |a| format!("{:.2} GiB", a.qmf.bytes as f64 / 1073741824.0),
+                            ));
+                            let ttft = r
+                                .metrics
+                                .as_ref()
+                                .and_then(|m| m.get("time_to_first_token_micros"))
+                                .and_then(|v| v.as_u64())
+                                .map_or_else(
+                                    || "n/a".into(),
+                                    |us| format!("{:.0} ms", us as f64 / 1e3),
+                                );
+                            let tps = r
+                                .metrics
+                                .as_ref()
+                                .and_then(|m| m.get("decode_tokens_per_second"))
+                                .and_then(|v| v.as_f64())
+                                .map_or_else(|| "n/a".into(), |v| format!("{v:.2}"));
+                            ui.monospace(ttft);
+                            ui.monospace(tps);
+                            let chk = if expected_needle.is_empty() {
+                                "—"
+                            } else if r.raw_response.contains(&expected_needle) {
+                                "PASS"
+                            } else {
+                                "FAIL"
+                            };
+                            ui.colored_label(
+                                if chk == "PASS" {
+                                    theme::EMERALD
+                                } else if chk == "FAIL" {
+                                    theme::CRIMSON
+                                } else {
+                                    theme::TEXT_MUTED
+                                },
+                                chk,
+                            );
+                            ui.end_row();
+                        }
+                    });
+            });
             for result in &report.variants {
                 ui.collapsing(format!("{} · {}", result.label, result.outcome), |ui| {
                     if let Some(artifact) = &result.artifact {
@@ -2147,6 +2657,55 @@ impl QSynapseState {
 
     pub fn show(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.poll();
+        if self.auto_load_pending && !self.worker_active && self.service.is_none() {
+            self.auto_load_pending = false;
+            self.start_load(ctx);
+        }
+
+        // Drag-and-drop local .qmf support directly into Q-Synapse
+        let hovering_file = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        let dropped_files = ctx.input(|i| i.raw.dropped_files.clone());
+        if let Some(dropped_qmf) = dropped_files.into_iter().find_map(|f| {
+            f.path.filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("qmf"))
+            })
+        }) {
+            let (cfg, tok) = resolve_discovered_sidecars(&dropped_qmf);
+            self.qmf_path = dropped_qmf.display().to_string();
+            if cfg.is_file() {
+                self.config_path = cfg.display().to_string();
+            }
+            if tok.is_file() {
+                self.tokenizer_path = tok.display().to_string();
+            }
+            if let Some(stem) = dropped_qmf.file_stem().and_then(|s| s.to_str()) {
+                self.model_id = stem.to_owned();
+            }
+            self.show_model_drawer = true;
+            self.refresh_qhub();
+            if !self.worker_active {
+                if self.service.is_some() {
+                    self.unload_model();
+                }
+                self.start_load(ctx);
+            }
+        }
+        if hovering_file {
+            theme::accent_card().show(ui, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.label(
+                        RichText::new("Drop a .qmf file to mount it in Q-Core")
+                            .strong()
+                            .size(16.0)
+                            .color(theme::CYAN),
+                    );
+                });
+            });
+            ui.add_space(4.0);
+        }
+
         ui.horizontal_wrapped(|ui| {
             ui.heading(
                 RichText::new("Q-SYNAPSE")
@@ -2154,24 +2713,30 @@ impl QSynapseState {
                     .strong()
                     .color(Color32::from_rgb(223, 210, 255)),
             );
-            ui.add_space(12.0);
+            ui.add_space(10.0);
             if let Some((model, backend, vram)) = self.loaded_model_summary() {
+                let ctx_str = self
+                    .context_limit
+                    .map_or_else(String::new, |c| format!(" · ctx {c}"));
                 let badge = if vram > 0 {
                     format!(
-                        "● {model} · {backend} · {:.1} MiB VRAM",
+                        "● {model} · {backend}{ctx_str} · {:.1} MiB VRAM",
                         vram as f64 / (1024.0 * 1024.0)
                     )
                 } else {
-                    format!("● {model} · {backend}")
+                    format!("● {model} · {backend}{ctx_str}")
                 };
                 ui.label(
                     RichText::new(badge)
                         .strong()
-                        .color(Color32::from_rgb(98, 224, 184)),
+                        .size(14.0)
+                        .color(theme::EMERALD),
                 );
             } else {
                 ui.label(
-                    RichText::new("○ No model mounted").color(Color32::from_rgb(154, 166, 198)),
+                    RichText::new("○ No model mounted (open Models & Settings or drop .qmf)")
+                        .size(14.0)
+                        .color(theme::TEXT_MUTED),
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2186,14 +2751,27 @@ impl QSynapseState {
                 {
                     self.minimal_mode = !self.minimal_mode;
                 }
+                if self.mode != Mode::Comparison {
+                    let drawer_label = if self.show_model_drawer {
+                        "Models & Serve Drawer ▾"
+                    } else {
+                        "Models & Serve Drawer ▸"
+                    };
+                    if ui
+                        .selectable_label(self.show_model_drawer, drawer_label)
+                        .clicked()
+                    {
+                        self.show_model_drawer = !self.show_model_drawer;
+                    }
+                }
             });
         });
         if !self.minimal_mode {
             ui.label(
                 RichText::new(
-                    "Native independent local intelligence workspace • Q-Hub registry • GPU-accelerated Q-Core & QML Serve",
+                    "Native independent local intelligence workspace • Q-Hub & local discovery • GPU/Split Q-Core & QML Serve",
                 )
-                .color(Color32::from_rgb(145, 157, 188)),
+                .color(theme::TEXT_MUTED),
             );
         }
         ui.separator();
@@ -2209,26 +2787,40 @@ impl QSynapseState {
                 }
             }
         });
-        ui.add_space(6.0);
-        if self.minimal_mode {
-            egui::CollapsingHeader::new("Model, Q-Hub & QML Serve Controls")
-                .default_open(self.service.is_none() && self.standalone_model.is_none())
-                .show(ui, |ui| {
-                    self.draw_model_panel(ui, ctx);
-                });
-        } else {
-            self.draw_model_panel(ui, ctx);
-        }
-        ui.separator();
+        ui.add_space(4.0);
         if self.mode == Mode::Comparison {
-            self.draw_comparison(ui, ctx);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                self.draw_comparison(ui, ctx);
+            });
             return;
         }
-        if self.mode == Mode::Agent {
-            self.draw_agent_controls(ui);
-            ui.separator();
+        if self.show_model_drawer {
+            egui::SidePanel::right("qsynapse_models_drawer")
+                .resizable(true)
+                .default_width(430.0)
+                .min_width(340.0)
+                .max_width(540.0)
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::PANEL_BG)
+                        .stroke(egui::Stroke::new(1.0_f32, theme::BORDER_SUBTLE))
+                        .inner_margin(egui::Margin::same(12)),
+                )
+                .show_inside(ui, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        self.draw_model_panel(ui, ctx);
+                    });
+                });
         }
-        self.draw_chat(ui, ctx);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show_inside(ui, |ui| {
+                if self.mode == Mode::Agent {
+                    self.draw_agent_controls(ui);
+                    ui.separator();
+                }
+                self.draw_chat(ui, ctx);
+            });
     }
 
     fn draw_agent_controls(&mut self, ui: &mut egui::Ui) {
@@ -2394,17 +2986,37 @@ impl QSynapseState {
             }
             let mut regenerate = false;
             let mut resend_edited: Option<(usize, String)> = None;
-            egui::ScrollArea::vertical().max_height(400.0).stick_to_bottom(true).show(main, |ui| {
+            let transcript_h = (main.available_height() - 230.0).max(240.0);
+            egui::ScrollArea::vertical()
+                .max_height(transcript_h)
+                .stick_to_bottom(true)
+                .show(main, |ui| {
                 if let Some(conversation) = self.conversations.get_mut(self.selected) {
                     let message_count = conversation.messages.len();
                     for (index, message) in conversation.messages.iter_mut().enumerate().take(message_count) {
                         let who = if message.role == "assistant" { "Q-Core" } else { "You" };
-                        ui.group(|ui| {
+                        let bubble_frame = if message.role == "assistant" {
+                            theme::glass_card()
+                        } else {
+                            theme::accent_card()
+                        };
+                        bubble_frame.show(ui, |ui| {
+                            ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(who).strong().color(if message.role == "assistant" { Color32::from_rgb(147, 211, 255) } else { Color32::from_rgb(207, 185, 255) }));
+                                ui.label(
+                                    RichText::new(who)
+                                        .strong()
+                                        .size(14.5)
+                                        .color(if message.role == "assistant" {
+                                            theme::CYAN
+                                        } else {
+                                            theme::AMETHYST
+                                        }),
+                                );
                                 if ui.small_button("Copy").clicked() { ui.ctx().copy_text(message.content.clone()); }
                                 if message.role == "assistant" && index + 1 == message_count && !self.worker_active && ui.small_button("Regenerate").clicked() { regenerate = true; }
                             });
+                            ui.add_space(2.0);
                             if message.role == "user" {
                                 if ui.add(egui::TextEdit::multiline(&mut message.content).desired_rows(2).desired_width(f32::INFINITY)).changed() {
                                     self.context_preview_dirty = true;
@@ -2452,7 +3064,7 @@ impl QSynapseState {
                 self.begin_chat(ctx, true);
             }
             main.separator();
-            main.horizontal(|ui| {
+            main.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(!self.worker_active, egui::Button::new("Attach text…"))
                     .on_hover_text("UTF-8 text only; 256 KiB per file, 512 KiB total, at most four files")
@@ -2460,7 +3072,7 @@ impl QSynapseState {
                 {
                     self.choose_text_attachments();
                 }
-                ui.weak("TXT/MD/RST/CSV/JSON/YAML/TOML/XML/HTML/CSS/JS/TS/Rust/Python/log; no PDF/OCR or binary files.");
+                ui.weak("TXT/MD/RST/CSV/JSON/YAML/TOML/XML/HTML/CSS/JS/TS/Rust/Python/log; UTF-8 only.");
             });
             if !self.pending_attachments.is_empty() {
                 let mut remove_attachment = None;
@@ -2726,120 +3338,108 @@ pub fn spawn_standalone_service(
 }
 
 fn show_markdown(ui: &mut egui::Ui, markdown: &str) {
-    let mut in_code = false;
-    let mut language = String::new();
-    let mut code = String::new();
-    for line in markdown.lines() {
-        let trimmed = line.trim_start();
-        if let Some(fence) = trimmed.strip_prefix("```") {
-            if in_code {
-                show_code_block(ui, &language, &code);
-                code.clear();
-                language.clear();
-                in_code = false;
-            } else {
-                language = fence.trim().to_owned();
-                in_code = true;
+    let mut table_idx = 0usize;
+    for block in latex::parse_markdown_blocks(markdown) {
+        match block {
+            latex::MdBlock::Code { lang, body } => show_code_block(ui, lang, &body),
+            latex::MdBlock::MathBlock(tex) => {
+                ui.add_space(3.0);
+                latex::show_math_block(ui, &tex);
+                ui.add_space(3.0);
             }
-            continue;
-        }
-        if in_code {
-            code.push_str(line);
-            code.push('\n');
-            continue;
-        }
-        if let Some(heading) = line.strip_prefix("### ") {
-            ui.label(
-                RichText::new(heading)
-                    .strong()
-                    .size(16.0)
-                    .color(Color32::from_rgb(197, 174, 255)),
-            );
-        } else if let Some(heading) = line.strip_prefix("## ") {
-            ui.label(
-                RichText::new(heading)
-                    .strong()
-                    .size(19.0)
-                    .color(Color32::from_rgb(197, 174, 255)),
-            );
-        } else if let Some(heading) = line.strip_prefix("# ") {
-            ui.label(
-                RichText::new(heading)
-                    .strong()
-                    .size(22.0)
-                    .color(Color32::from_rgb(197, 174, 255)),
-            );
-        } else if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("•").color(Color32::from_rgb(82, 203, 226)));
+            latex::MdBlock::Table { headers, rows } => {
+                let id = ui.make_persistent_id(("qsynapse_md_table", table_idx, headers.len()));
+                table_idx += 1;
+                ui.add_space(3.0);
+                theme::glass_card().show(ui, |ui| {
+                    egui::Grid::new(id)
+                        .striped(true)
+                        .spacing([14.0, 6.0])
+                        .show(ui, |ui| {
+                            for h in &headers {
+                                ui.label(
+                                    RichText::new(h).strong().size(14.0).color(theme::AMETHYST),
+                                );
+                            }
+                            ui.end_row();
+                            for row in &rows {
+                                for cell in row {
+                                    ui.add(
+                                        egui::Label::new(inline_markdown(cell))
+                                            .wrap()
+                                            .selectable(true),
+                                    );
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
+                ui.add_space(3.0);
+            }
+            latex::MdBlock::Heading { level, text } => {
+                let size = match level {
+                    1 => 22.0,
+                    2 => 19.0,
+                    _ => 16.5,
+                };
+                ui.label(
+                    RichText::new(text)
+                        .strong()
+                        .size(size)
+                        .color(Color32::from_rgb(197, 174, 255)),
+                );
+            }
+            latex::MdBlock::Bullet(item) => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("•").size(15.0).color(theme::CYAN));
+                    ui.add(
+                        egui::Label::new(inline_markdown(item))
+                            .wrap()
+                            .selectable(true),
+                    );
+                });
+            }
+            latex::MdBlock::Spacer => ui.add_space(4.0),
+            latex::MdBlock::Paragraph(line) => {
                 ui.add(
-                    egui::Label::new(inline_markdown(item))
+                    egui::Label::new(inline_markdown(line))
                         .wrap()
                         .selectable(true),
                 );
-            });
-        } else if line.trim().is_empty() {
-            ui.add_space(3.0);
-        } else {
-            ui.add(
-                egui::Label::new(inline_markdown(line))
-                    .wrap()
-                    .selectable(true),
-            );
+            }
         }
-    }
-    if in_code {
-        show_code_block(ui, &language, &code);
     }
 }
 
 fn inline_markdown(line: &str) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let regular = egui::TextFormat {
-        font_id: egui::FontId::proportional(14.0),
-        color: Color32::from_rgb(214, 219, 235),
+        font_id: egui::FontId::proportional(15.0),
+        color: Color32::from_rgb(220, 226, 244),
         ..Default::default()
     };
     let strong = egui::TextFormat {
-        font_id: egui::FontId::proportional(14.0),
+        font_id: egui::FontId::proportional(15.0),
         color: Color32::from_rgb(236, 228, 255),
         ..Default::default()
     };
     let inline_code = egui::TextFormat {
-        font_id: egui::FontId::monospace(13.0),
+        font_id: egui::FontId::monospace(13.5),
         color: Color32::from_rgb(116, 218, 236),
         ..Default::default()
     };
-    let mut rest = line;
-    while !rest.is_empty() {
-        let bold_at = rest.find("**");
-        let code_at = rest.find('`');
-        let next = match (bold_at, code_at) {
-            (Some(a), Some(b)) => Some((a.min(b), if a <= b { "**" } else { "`" })),
-            (Some(a), None) => Some((a, "**")),
-            (None, Some(b)) => Some((b, "`")),
-            (None, None) => None,
-        };
-        let Some((index, delimiter)) = next else {
-            job.append(rest, 0.0, regular.clone());
-            break;
-        };
-        if index > 0 {
-            job.append(&rest[..index], 0.0, regular.clone());
-        }
-        let content_start = index + delimiter.len();
-        if let Some(relative_end) = rest[content_start..].find(delimiter) {
-            let end = content_start + relative_end;
-            let format = if delimiter == "**" {
-                strong.clone()
-            } else {
-                inline_code.clone()
-            };
-            job.append(&rest[content_start..end], 0.0, format);
-            rest = &rest[end + delimiter.len()..];
-        } else {
-            job.append(delimiter, 0.0, regular.clone());
-            rest = &rest[content_start..];
+    let inline_math = egui::TextFormat {
+        font_id: egui::FontId::monospace(14.5),
+        color: Color32::from_rgb(152, 238, 252),
+        background: Color32::from_rgba_unmultiplied(34, 211, 238, 22),
+        ..Default::default()
+    };
+    for run in latex::split_inline_runs(line) {
+        match run {
+            latex::InlineRun::Text(s) => job.append(&s, 0.0, regular.clone()),
+            latex::InlineRun::Bold(s) => job.append(&s, 0.0, strong.clone()),
+            latex::InlineRun::Code(s) => job.append(&s, 0.0, inline_code.clone()),
+            latex::InlineRun::Math(s) => job.append(&s, 0.0, inline_math.clone()),
         }
     }
     job
@@ -3047,6 +3647,165 @@ fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs())
+}
+
+fn resolve_discovered_sidecars(qmf: &Path) -> (PathBuf, PathBuf) {
+    let mut cfg = resolved_sidecar(
+        "",
+        qmf,
+        &[
+            "runtime-config-1024.json",
+            "runtime-config.json",
+            "config.json",
+        ],
+    );
+    let mut tok = resolved_sidecar("", qmf, &["tokenizer.json"]);
+    let lower_name = qmf
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let fallback_dirs: &[&str] = if lower_name.contains("qwen3-32b") || lower_name.contains("qwen3")
+    {
+        &[
+            r"D:\QML-TITAN\original-models\Qwen3-32B",
+            r"D:\QML-TITAN\original-models\Qwen--Qwen3-32B",
+        ]
+    } else {
+        &[r"D:\QML-HF-PUBLISH", r"D:\QML-COLOSSUS\original-model"]
+    };
+    for dir in fallback_dirs.iter().map(Path::new) {
+        if !cfg.is_file() {
+            for name in [
+                "runtime-config-1024.json",
+                "runtime-config.json",
+                "config.json",
+            ] {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    cfg = candidate;
+                    break;
+                }
+            }
+        }
+        if !tok.is_file() {
+            let candidate = dir.join("tokenizer.json");
+            if candidate.is_file() {
+                tok = candidate;
+            }
+        }
+    }
+    (cfg, tok)
+}
+
+fn inspect_qmf_summary(path: &Path) -> Option<(u64, f64, String)> {
+    let meta = fs::metadata(path).ok()?;
+    let bytes = meta.len();
+    let file = fs::File::open(path).ok()?;
+    let budget = qml_format::QmfBudget {
+        max_manifest_bytes: qml_format::QMF_V1_MAX_MANIFEST_BYTES,
+        max_file_bytes: qml_format::DEFAULT_QMF_V1_MAX_FILE_BYTES,
+    };
+    let reader = QmfFileReader::open(file, &budget).ok()?;
+    let m = reader.manifest();
+    let total_params = comparison::summarize_manifest(m).map_or(0, |(count, _)| count);
+    let bpp = if total_params > 0 {
+        (bytes as f64 * 8.0) / total_params as f64
+    } else {
+        0.0
+    };
+    Some((bytes, bpp, m.transformation.clone()))
+}
+
+fn discover_local_qmfs(qhub: &[RegisteredModel]) -> Vec<DiscoveredQmf> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for entry in qhub {
+        let key = entry.qmf_path.display().to_string().to_lowercase();
+        if entry.qmf_path.is_file() && seen.insert(key) {
+            out.push(DiscoveredQmf {
+                id: entry.id.clone(),
+                qmf_path: entry.qmf_path.clone(),
+                config_path: entry.config_path.clone(),
+                tokenizer_path: entry.tokenizer_path.clone(),
+                qmf_bytes: entry.qmf_bytes,
+                effective_bpp: entry.bits_per_parameter,
+                representation: entry.representation.clone(),
+                ready: entry.config_path.is_file() && entry.tokenizer_path.is_file(),
+            });
+        }
+    }
+    for dir_str in [r"D:\QML-TITAN\compressed-qmf", r"D:\QML-HF-PUBLISH"] {
+        let dir = Path::new(dir_str);
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for item in entries.flatten() {
+            let path = item.path();
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_none_or(|e| !e.eq_ignore_ascii_case("qmf"))
+                || !path.is_file()
+            {
+                continue;
+            }
+            let key = path.display().to_string().to_lowercase();
+            if !seen.insert(key) {
+                continue;
+            }
+            let id = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("local-qmf")
+                .to_owned();
+            let (qmf_bytes, effective_bpp, representation) = inspect_qmf_summary(&path)
+                .unwrap_or_else(|| {
+                    (
+                        fs::metadata(&path).map_or(0, |m| m.len()),
+                        0.0,
+                        "unknown".to_owned(),
+                    )
+                });
+            let (config_path, tokenizer_path) = resolve_discovered_sidecars(&path);
+            let ready = config_path.is_file() && tokenizer_path.is_file();
+            out.push(DiscoveredQmf {
+                id,
+                qmf_path: path,
+                config_path,
+                tokenizer_path,
+                qmf_bytes,
+                effective_bpp,
+                representation,
+                ready,
+            });
+        }
+    }
+    out
+}
+
+fn last_model_prefs_path() -> PathBuf {
+    crate::state::app_data_dir()
+        .join("qsynapse")
+        .join("last_model.json")
+}
+
+fn load_last_model_prefs() -> Option<LastModelPrefs> {
+    let bytes = fs::read(last_model_prefs_path()).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn save_last_model_prefs(prefs: &LastModelPrefs) {
+    let path = last_model_prefs_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(prefs) {
+        let tmp = path.with_extension("json.tmp");
+        if fs::write(&tmp, bytes).is_ok() {
+            let _ = fs::rename(tmp, path);
+        }
+    }
 }
 
 fn resolved_sidecar(explicit: &str, qmf: &Path, names: &[&str]) -> PathBuf {

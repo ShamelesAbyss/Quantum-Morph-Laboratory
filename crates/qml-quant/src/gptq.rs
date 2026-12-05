@@ -220,8 +220,52 @@ impl ModelCalibrationProfile {
         })
     }
     pub fn load_verified(path: &std::path::Path, identity: &str) -> std::io::Result<Self> {
+        let r = qml_core::cache::read(path, identity)?;
+        Self::parse_reader(r)
+    }
+    /// Load one SHA-256 self-verified `.qcal` cache file regardless of precomputed pipeline identity.
+    pub fn load_self_verified(path: &std::path::Path) -> std::io::Result<Self> {
+        let (_identity, r) = qml_core::cache::read_self_verified(path)?;
+        Self::parse_reader(r)
+    }
+    /// Merge a directory of SHA-256 self-verified per-tensor `.qcal` shards (e.g. Colossus 14B shards).
+    pub fn load_sharded_dir(dir: &std::path::Path) -> std::io::Result<Self> {
         use qml_core::cache::invalid;
-        let mut r = qml_core::cache::read(path, identity)?;
+        let mut shard_paths: Vec<std::path::PathBuf> = std::fs::read_dir(dir)?
+            .filter_map(|e| e.ok().map(|v| v.path()))
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("qcal"))
+            })
+            .collect();
+        shard_paths.sort();
+        if shard_paths.is_empty() {
+            return Err(invalid("calibration directory contains no .qcal files"));
+        }
+        let mut merged: Option<Self> = None;
+        for shard_path in shard_paths {
+            let shard = Self::load_self_verified(&shard_path)?;
+            match &mut merged {
+                None => merged = Some(shard),
+                Some(acc) => {
+                    if acc.block_size != shard.block_size {
+                        return Err(invalid("inconsistent calibration shard block_size"));
+                    }
+                    acc.calibration_tokens = acc.calibration_tokens.max(shard.calibration_tokens);
+                    for (name, stats) in shard.layers {
+                        acc.layers.insert(name, stats);
+                    }
+                }
+            }
+        }
+        let out = merged.ok_or_else(|| invalid("empty calibration shard set"))?;
+        out.validate_cache()?;
+        Ok(out)
+    }
+    fn parse_reader(mut r: qml_core::cache::Reader) -> std::io::Result<Self> {
+        use qml_core::cache::invalid;
         if r.bytes(6)? != b"QCAL2\0" {
             return Err(invalid("invalid calibration cache"));
         }
@@ -1689,5 +1733,37 @@ mod aegis_calibration_tests {
         p.layers.get_mut("w").unwrap().hessian_blocks[0].pop();
         assert!(p.validate_cache().is_err());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn sharded_calibration_directory_merges_and_validates() {
+        let dir = std::env::temp_dir().join("qml_test_cal_shards");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let s1 =
+            LayerCalibrationStats::from_samples("layer0.q", &[vec![1.0, 2.0, 3.0]], 2).unwrap();
+        let s2 =
+            LayerCalibrationStats::from_samples("layer1.k", &[vec![4.0, 5.0, 6.0]], 2).unwrap();
+        let p1 = ModelCalibrationProfile {
+            model_id: "synth".into(),
+            calibration_tokens: 1,
+            block_size: 2,
+            layers: BTreeMap::from([("layer0.q".into(), s1)]),
+        };
+        let p2 = ModelCalibrationProfile {
+            model_id: "synth".into(),
+            calibration_tokens: 2,
+            block_size: 2,
+            layers: BTreeMap::from([("layer1.k".into(), s2)]),
+        };
+        let id = qml_core::sha256_hex(b"shard-test");
+        p1.save_verified(&dir.join("a.qcal"), &id).unwrap();
+        p2.save_verified(&dir.join("b.qcal"), &id).unwrap();
+        let merged = ModelCalibrationProfile::load_sharded_dir(&dir).unwrap();
+        assert_eq!(merged.calibration_tokens, 2);
+        assert_eq!(merged.layers.len(), 2);
+        assert!(merged.get("layer0.q").is_some());
+        assert!(merged.get("layer1.k").is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

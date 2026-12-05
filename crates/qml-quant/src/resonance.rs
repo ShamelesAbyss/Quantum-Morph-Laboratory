@@ -690,12 +690,14 @@ impl LinearOperator for Int2AsymGroupMatrix {
             match self.group_size {
                 64 => "INT2_HADAMARD_G64",
                 128 => "INT2_HADAMARD_G128",
+                256 => "INT2_HADAMARD_G256",
                 _ => "INT2_HADAMARD",
             }
         } else {
             match self.group_size {
                 64 => "INT2_ASYM_G64",
                 128 => "INT2_ASYM_G128",
+                256 => "INT2_ASYM_G256",
                 _ => "INT2_ASYM",
             }
         }
@@ -1765,6 +1767,18 @@ pub enum ResonanceProfile {
     Qmr200,
     Qmr175,
     Qmr150,
+    /// PROJECT TITAN role-protected & calibrated 2.00 bpp profile (preserves QMR-200 control intact).
+    Qmr200V2,
+    /// PROJECT TITAN sub-2-bit research ladder: 1.90 bpp.
+    Qmr190,
+    /// PROJECT TITAN sub-2-bit research ladder: 1.80 bpp.
+    Qmr180,
+    /// PROJECT TITAN role-protected & calibrated 1.75 bpp profile.
+    Qmr175V2,
+    /// PROJECT TITAN sub-2-bit research ladder: 1.65 bpp.
+    Qmr165,
+    /// PROJECT TITAN role-protected & calibrated 1.50 bpp profile.
+    Qmr150V2,
 }
 
 impl ResonanceProfile {
@@ -1778,6 +1792,15 @@ impl ResonanceProfile {
         Self::Qmr150,
     ];
 
+    pub const TITAN_LADDER: [Self; 6] = [
+        Self::Qmr200V2,
+        Self::Qmr190,
+        Self::Qmr180,
+        Self::Qmr175V2,
+        Self::Qmr165,
+        Self::Qmr150V2,
+    ];
+
     pub fn code(self) -> &'static str {
         match self {
             Self::Qmr300 => "QMR-300",
@@ -1787,6 +1810,12 @@ impl ResonanceProfile {
             Self::Qmr200 => "QMR-200",
             Self::Qmr175 => "QMR-175",
             Self::Qmr150 => "QMR-150",
+            Self::Qmr200V2 => "QMR-200-v2",
+            Self::Qmr190 => "QMR-190",
+            Self::Qmr180 => "QMR-180",
+            Self::Qmr175V2 => "QMR-175-v2",
+            Self::Qmr165 => "QMR-165",
+            Self::Qmr150V2 => "QMR-150-v2",
         }
     }
 
@@ -1799,7 +1828,25 @@ impl ResonanceProfile {
             Self::Qmr200 => 2.00,
             Self::Qmr175 => 1.75,
             Self::Qmr150 => 1.50,
+            Self::Qmr200V2 => 2.00,
+            Self::Qmr190 => 1.90,
+            Self::Qmr180 => 1.80,
+            Self::Qmr175V2 => 1.75,
+            Self::Qmr165 => 1.65,
+            Self::Qmr150V2 => 1.50,
         }
+    }
+
+    pub fn is_v2(self) -> bool {
+        matches!(
+            self,
+            Self::Qmr200V2
+                | Self::Qmr190
+                | Self::Qmr180
+                | Self::Qmr175V2
+                | Self::Qmr165
+                | Self::Qmr150V2
+        )
     }
 
     pub fn from_code(s: &str) -> Option<Self> {
@@ -1811,6 +1858,12 @@ impl ResonanceProfile {
             "qmr-200" | "qmr200" | "2.00" => Some(Self::Qmr200),
             "qmr-175" | "qmr175" | "1.75" => Some(Self::Qmr175),
             "qmr-150" | "qmr150" | "1.50" => Some(Self::Qmr150),
+            "qmr-200-v2" | "qmr200-v2" | "qmr200v2" => Some(Self::Qmr200V2),
+            "qmr-190" | "qmr190" | "1.90" => Some(Self::Qmr190),
+            "qmr-180" | "qmr180" | "1.80" => Some(Self::Qmr180),
+            "qmr-175-v2" | "qmr175-v2" | "qmr175v2" => Some(Self::Qmr175V2),
+            "qmr-165" | "qmr165" | "1.65" => Some(Self::Qmr165),
+            "qmr-150-v2" | "qmr150-v2" | "qmr150v2" => Some(Self::Qmr150V2),
             _ => None,
         }
     }
@@ -1828,6 +1881,8 @@ pub enum ResonanceCandidateKind {
     TernaryHadamardG64,
     /// ~2.05-2.20 bpp (Ternary g=128 + rank-8 INT8 Echo adapter)
     TernaryEchoR8,
+    /// ~2.125 bpp (2-bit packed, g=256, Hadamard — smooth bridge for role-protected sub-2-bit packs)
+    Int2HadamardG256,
     /// ~2.25 bpp (2-bit packed, g=128, Hadamard)
     Int2HadamardG128,
     /// ~2.50 bpp (2-bit packed, g=64, Hadamard)
@@ -1851,6 +1906,7 @@ impl ResonanceCandidateKind {
             Self::TernaryHadamardG128 => "TERNARY_HADAMARD_G128",
             Self::TernaryHadamardG64 => "TERNARY_HADAMARD_G64",
             Self::TernaryEchoR8 => "TERNARY_ECHO_R8",
+            Self::Int2HadamardG256 => "INT2_HADAMARD_G256",
             Self::Int2HadamardG128 => "INT2_HADAMARD_G128",
             Self::Int2HadamardG64 => "INT2_HADAMARD_G64",
             Self::Int2EchoR8 => "INT2_ECHO_R8",
@@ -1858,6 +1914,23 @@ impl ResonanceCandidateKind {
             Self::Int3HadamardG64 => "INT3_HADAMARD_G64",
             Self::Int4SymG32 => "INT4_SYM_G32",
             Self::Int8SymG64 => "INT8_SYM_G64",
+        }
+    }
+
+    pub fn quality_tier(self) -> u8 {
+        match self {
+            Self::VqD8Hadamard => 0,
+            Self::TernaryHadamardG128 => 1,
+            Self::TernaryHadamardG64 => 2,
+            Self::TernaryEchoR8 => 3,
+            Self::Int2HadamardG256 => 4,
+            Self::Int2HadamardG128 => 5,
+            Self::Int2HadamardG64 => 6,
+            Self::Int2EchoR8 => 7,
+            Self::Int3HadamardG128 => 8,
+            Self::Int3HadamardG64 => 9,
+            Self::Int4SymG32 => 10,
+            Self::Int8SymG64 => 11,
         }
     }
 }
@@ -2083,7 +2156,9 @@ pub fn profile_tensor_for_resonance_calibrated(
         push_eval!(ResonanceCandidateKind::TernaryEchoR8, echo_t);
     }
 
-    // 2. 2-bit Hadamard + optional Echo recovery (~2.25 - 2.85 bpp)
+    // 2. 2-bit Hadamard (`g=256/128/64`) + optional Echo recovery (~2.125 - 2.85 bpp)
+    let q2_256 = Int2AsymGroupMatrix::quantize(mat, 256, had)?;
+    push_eval!(ResonanceCandidateKind::Int2HadamardG256, q2_256);
     let q2_128 = Int2AsymGroupMatrix::quantize(mat, 128, had)?;
     push_eval!(ResonanceCandidateKind::Int2HadamardG128, q2_128.clone());
     let q2_64 = Int2AsymGroupMatrix::quantize(mat, 64, had)?;
@@ -2146,6 +2221,148 @@ pub fn allocate_resonance_map_b(
     let mut chosen: Vec<usize> = vec![0; profiles.len()];
     let mut current_bytes: usize = profiles.iter().map(|p| p.candidates[0].total_bytes).sum();
 
+    // PROJECT TITAN V2: role-protected minimum representation floors + sensitivity boosting.
+    // Legacy QMR-300..QMR-150 profiles keep exact historical behavior unmodified.
+    let mut eff_weights: Vec<f64> = profiles.iter().map(|p| p.behavioral_weight).collect();
+    if profile.is_v2() {
+        fn extract_layer_idx(name: &str) -> Option<usize> {
+            for pat in ["layers.", "layer."] {
+                if let Some(rest) = name.split(pat).nth(1)
+                    && let Some(num) = rest.split('.').next()
+                    && let Ok(v) = num.parse::<usize>()
+                {
+                    return Some(v);
+                }
+            }
+            None
+        }
+        let max_layer = profiles
+            .iter()
+            .filter_map(|p| extract_layer_idx(&p.tensor_name))
+            .max()
+            .map_or(1, |m| m + 1);
+
+        let mut floor_reqs: Vec<(u8, usize, usize)> = Vec::new();
+        for (i, prof) in profiles.iter().enumerate() {
+            let lower = prof.tensor_name.to_ascii_lowercase();
+            let layer_idx = extract_layer_idx(&lower);
+            let is_embed = lower.contains("embed");
+            let is_head = lower.contains("lm_head");
+            let is_kv = lower.contains("k_proj") || lower.contains("v_proj");
+            let is_qo = lower.contains("q_proj") || lower.contains("o_proj");
+            let is_down = lower.contains("down_proj");
+            let is_first = layer_idx == Some(0);
+            let is_last = max_layer > 1 && layer_idx.is_some_and(|l| l + 1 >= max_layer);
+            let is_second_last = max_layer > 2 && layer_idx.is_some_and(|l| l + 2 >= max_layer);
+
+            let role_boost = if is_head {
+                3.5
+            } else if is_kv {
+                2.8
+            } else if is_embed || is_first || is_last {
+                2.4
+            } else if is_qo || is_second_last {
+                2.0
+            } else if is_down {
+                1.6
+            } else {
+                1.0
+            };
+            eff_weights[i] *= role_boost;
+
+            let floor_spec: Option<(u8, ResonanceCandidateKind)> = match profile {
+                ResonanceProfile::Qmr200V2 => {
+                    if is_embed || is_head {
+                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                    } else if is_kv || is_first || is_last {
+                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                    } else if is_qo {
+                        Some((8, ResonanceCandidateKind::Int2HadamardG128))
+                    } else {
+                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    }
+                }
+                ResonanceProfile::Qmr190 => {
+                    if is_embed || is_head {
+                        Some((10, ResonanceCandidateKind::Int2HadamardG128))
+                    } else if is_kv || is_first || is_last {
+                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                    } else if is_qo {
+                        Some((7, ResonanceCandidateKind::Int2HadamardG256))
+                    } else {
+                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    }
+                }
+                ResonanceProfile::Qmr180 => {
+                    if is_embed || is_head {
+                        Some((10, ResonanceCandidateKind::Int2HadamardG128))
+                    } else if is_kv || is_first || is_last {
+                        Some((9, ResonanceCandidateKind::Int2HadamardG256))
+                    } else if is_qo {
+                        Some((6, ResonanceCandidateKind::TernaryHadamardG64))
+                    } else {
+                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    }
+                }
+                ResonanceProfile::Qmr175V2 => {
+                    if is_kv || is_head {
+                        Some((10, ResonanceCandidateKind::Int2HadamardG128))
+                    } else if is_embed || is_first || is_last || is_qo {
+                        Some((6, ResonanceCandidateKind::TernaryHadamardG128))
+                    } else {
+                        Some((3, ResonanceCandidateKind::TernaryHadamardG128))
+                    }
+                }
+                ResonanceProfile::Qmr165 | ResonanceProfile::Qmr150V2 => {
+                    if is_kv || is_head {
+                        Some((10, ResonanceCandidateKind::TernaryHadamardG64))
+                    } else if is_first || is_last || is_embed || is_qo {
+                        Some((7, ResonanceCandidateKind::TernaryHadamardG128))
+                    } else if is_down {
+                        Some((5, ResonanceCandidateKind::TernaryHadamardG128))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+
+            if let Some((prio, min_kind)) = floor_spec
+                && let Some(cand_idx) = prof
+                    .candidates
+                    .iter()
+                    .position(|c| c.kind.quality_tier() >= min_kind.quality_tier())
+            {
+                floor_reqs.push((prio, i, cand_idx));
+            }
+        }
+
+        // Apply highest-priority floors first, respecting budget strictly (smallest first within same tier).
+        floor_reqs.sort_by(|a, b| {
+            b.0.cmp(&a.0).then_with(|| {
+                let da = profiles[a.1].candidates[a.2]
+                    .total_bytes
+                    .saturating_sub(profiles[a.1].candidates[chosen[a.1]].total_bytes);
+                let db = profiles[b.1].candidates[b.2]
+                    .total_bytes
+                    .saturating_sub(profiles[b.1].candidates[chosen[b.1]].total_bytes);
+                da.cmp(&db)
+            })
+        });
+        for (_prio, idx, target_c) in floor_reqs {
+            if target_c <= chosen[idx] {
+                continue;
+            }
+            let old_b = profiles[idx].candidates[chosen[idx]].total_bytes;
+            let new_b = profiles[idx].candidates[target_c].total_bytes;
+            let delta = new_b.saturating_sub(old_b);
+            if current_bytes.saturating_add(delta) <= tensor_budget {
+                current_bytes = current_bytes.saturating_sub(old_b).saturating_add(new_b);
+                chosen[idx] = target_c;
+            }
+        }
+    }
+
     // Greedy marginal behavioral-distortion-reduction per byte
     loop {
         let mut best: Option<(usize, usize, f64)> = None;
@@ -2167,8 +2384,7 @@ pub fn allocate_resonance_map_b(
                 let score = if delta_bytes == 0 {
                     f64::INFINITY
                 } else {
-                    (prof.behavioral_weight * (prof.param_count as f64) * err_gain)
-                        / (delta_bytes as f64)
+                    (eff_weights[i] * (prof.param_count as f64) * err_gain) / (delta_bytes as f64)
                 };
                 if best.is_none_or(|(_, _, bs)| score > bs) {
                     best = Some((i, cand_idx, score));
@@ -2409,6 +2625,79 @@ mod tests {
             fit_32b_150.fits_8gb_vram,
             "32B QMR-150 total VRAM = {:.2} GiB",
             fit_32b_150.total_vram_gib
+        );
+    }
+
+    #[test]
+    fn qmr200_v2_protects_attention_over_middle_mlp_within_2bpp_budget() {
+        let m_kv = heavy_tailed_test_matrix(64, 256, 10);
+        let m_attn = heavy_tailed_test_matrix(128, 256, 11);
+        let m_gate = heavy_tailed_test_matrix(256, 256, 12);
+        let m_head = heavy_tailed_test_matrix(128, 256, 13);
+
+        let profiles = vec![
+            profile_tensor_for_resonance(
+                "model.layers.0.self_attn.k_proj.weight",
+                0,
+                &m_kv,
+                2.5,
+                false,
+                true,
+                7,
+            )
+            .unwrap(),
+            profile_tensor_for_resonance(
+                "model.layers.1.self_attn.q_proj.weight",
+                1,
+                &m_attn,
+                1.0,
+                false,
+                true,
+                7,
+            )
+            .unwrap(),
+            profile_tensor_for_resonance(
+                "model.layers.1.mlp.gate_proj.weight",
+                2,
+                &m_gate,
+                1.0,
+                false,
+                true,
+                7,
+            )
+            .unwrap(),
+            profile_tensor_for_resonance(
+                "model.layers.1.mlp.up_proj.weight",
+                3,
+                &m_gate,
+                1.0,
+                false,
+                true,
+                7,
+            )
+            .unwrap(),
+            profile_tensor_for_resonance("lm_head.weight", 4, &m_head, 2.5, false, true, 7)
+                .unwrap(),
+        ];
+        let total_params: usize = profiles.iter().map(|p| p.param_count).sum();
+        let plan =
+            allocate_resonance_map_b(&profiles, ResonanceProfile::Qmr200V2, 512, total_params)
+                .unwrap();
+        assert!(plan.budget_satisfied);
+        assert!(
+            plan.projected_complete_bpp <= 2.00 + 1e-6,
+            "Qmr200V2 exceeded 2.00 bpp: {:.4}",
+            plan.projected_complete_bpp
+        );
+        let k_alloc = &plan.allocations[0].selected.kind;
+        let q_alloc = &plan.allocations[1].selected.kind;
+        assert!(
+            k_alloc.quality_tier() >= ResonanceCandidateKind::Int2HadamardG256.quality_tier(),
+            "layer 0 k_proj dropped below INT2_G256: {k_alloc:?}"
+        );
+        assert!(
+            q_alloc.quality_tier() >= ResonanceCandidateKind::TernaryHadamardG128.quality_tier(),
+            "q_proj dropped unreasonably: {q_alloc:?}"
         );
     }
 }

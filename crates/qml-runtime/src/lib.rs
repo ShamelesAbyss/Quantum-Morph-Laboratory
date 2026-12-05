@@ -2849,4 +2849,110 @@ mod aegis_projection_tests {
         .unwrap();
         assert!(error.to_string().contains("non-finite"));
     }
+
+    #[test]
+    fn session_prefix_reuse_matches_fresh_cpu_and_gpu_full_for_fp32_and_int8_kv() {
+        use qml_forge::{TransformStrategy, forge_safetensors_to_qmf};
+        use qml_model::PayloadBudget;
+        use std::io::Cursor;
+
+        let cfg = TransformerConfig {
+            vocab_size: 48,
+            hidden_size: 64,
+            intermediate_size: 128,
+            num_layers: 2,
+            num_heads: 4,
+            num_kv_heads: 2,
+            rms_norm_eps: 1e-5,
+            rope_theta: 10_000.0,
+            max_seq_len: 32,
+            tie_word_embeddings: false,
+        };
+        let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 2026).unwrap();
+        let (int2_archive, _) = forge_safetensors_to_qmf(
+            Cursor::new(&model_bytes),
+            "mini-prefix-parity",
+            "synthetic",
+            "llama",
+            &TransformStrategy::Int2Hadamard {
+                group_size: 64,
+                hadamard_block: 64,
+            },
+            &PayloadBudget::default(),
+            17,
+        )
+        .unwrap();
+
+        let cpu = QCoreModel::from_qmf(&int2_archive, cfg.clone()).unwrap();
+        let gpu =
+            QCoreModel::from_qmf_with_backend(&int2_archive, cfg.clone(), QCoreBackend::GpuFull)
+                .unwrap();
+
+        let turn1 = [1, 4, 9, 12];
+        let turn2_extended = [1, 4, 9, 12, 7, 19];
+        let turn3_diverged = [1, 4, 15, 22];
+
+        for mode in [KvCacheMode::Fp64, KvCacheMode::Int8] {
+            let mut cpu_session = SessionKvCache::new(cfg.num_layers, mode);
+            let mut gpu_session = SessionKvCache::new(cfg.num_layers, mode);
+
+            for (step, prompt) in [
+                turn1.as_slice(),
+                turn2_extended.as_slice(),
+                turn3_diverged.as_slice(),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let sampling = SamplingParams {
+                    temperature: 0.0,
+                    seed: 42 + step as u64,
+                    ..SamplingParams::default()
+                };
+                let cpu_reused = cpu
+                    .generate_with_session(
+                        prompt,
+                        4,
+                        sampling,
+                        None,
+                        &mut cpu_session,
+                        || false,
+                        |_| true,
+                    )
+                    .unwrap();
+                let gpu_reused = gpu
+                    .generate_with_session(
+                        prompt,
+                        4,
+                        sampling,
+                        None,
+                        &mut gpu_session,
+                        || false,
+                        |_| true,
+                    )
+                    .unwrap();
+                let mut fresh_gpu = SessionKvCache::new(cfg.num_layers, mode);
+                let gpu_fresh = gpu
+                    .generate_with_session(
+                        prompt,
+                        4,
+                        sampling,
+                        None,
+                        &mut fresh_gpu,
+                        || false,
+                        |_| true,
+                    )
+                    .unwrap();
+
+                assert_eq!(
+                    cpu_reused.generated_tokens, gpu_reused.generated_tokens,
+                    "CPU vs GpuFull prefix-reuse tokens differed at turn {step} ({mode:?})"
+                );
+                assert_eq!(
+                    gpu_reused.generated_tokens, gpu_fresh.generated_tokens,
+                    "GpuFull prefix-reuse vs fresh tokens differed at turn {step} ({mode:?})"
+                );
+            }
+        }
+    }
 }

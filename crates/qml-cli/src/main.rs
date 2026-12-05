@@ -70,6 +70,7 @@ COMMANDS (SCIENTIFIC LABORATORY):
 MORPH METHODS (--method):
     fp16 | bf16 | int8 | int4 | int4-asym | int3 | int2 | int2-echo | ternary | vq |
     qmr-300 | qmr-275 | qmr-250 | qmr-225 | qmr-200 | qmr-175 | qmr-150 |
+    qmr-200-v2 | qmr-190 | qmr-180 | qmr-175-v2 | qmr-165 | qmr-150-v2 |
     svd | rmq | rmq-core | rmq-gated | map
 
 Imported model files are always opened read-only and never modified. QMF v0/v1,
@@ -928,6 +929,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
     let mut target_bpp = 5.5_f64;
     let mut sparse_pct = 1.0_f64;
     let mut protect_layers: Vec<usize> = Vec::new();
+    let mut calibration_path: Option<PathBuf> = None;
     let mut seed = 42_u64;
     let mut json = false;
     let mut construction = qml_format::DiskBuildOptions::default();
@@ -1019,6 +1021,13 @@ fn run_morph(args: Vec<String>) -> ExitCode {
                         protect_layers.push(l);
                     }
                 }
+                i += 2;
+            }
+            "--calibration" => {
+                let Some(p) = args.get(i + 1) else {
+                    return ExitCode::from(2);
+                };
+                calibration_path = Some(PathBuf::from(p));
                 i += 2;
             }
             "--seed" => {
@@ -1119,8 +1128,14 @@ fn run_morph(args: Vec<String>) -> ExitCode {
             }
             TransformStrategy::ResonanceMapB {
                 profile,
-                include_vq: matches!(profile, ResonanceProfile::Qmr175 | ResonanceProfile::Qmr150),
-                include_echo: true,
+                include_vq: matches!(
+                    profile,
+                    ResonanceProfile::Qmr175
+                        | ResonanceProfile::Qmr150
+                        | ResonanceProfile::Qmr165
+                        | ResonanceProfile::Qmr150V2
+                ),
+                include_echo: !profile.is_v2(),
                 behavior_weights: bw,
             }
         }
@@ -1138,6 +1153,33 @@ fn run_morph(args: Vec<String>) -> ExitCode {
         max_tensor_bytes: construction.limits.max_tensor_bytes,
         ..Default::default()
     };
+    let loaded_cal = match calibration_path {
+        Some(ref cal_p) => {
+            let res = if cal_p.is_dir() {
+                qml_quant::ModelCalibrationProfile::load_sharded_dir(cal_p)
+            } else {
+                qml_quant::ModelCalibrationProfile::load_self_verified(cal_p)
+            };
+            match res {
+                Ok(cal) => {
+                    if !json {
+                        eprintln!(
+                            "Loaded verified calibration profile from {} ({} layers, {} tokens)",
+                            cal_p.display(),
+                            cal.layers.len(),
+                            cal.calibration_tokens
+                        );
+                    }
+                    Some(cal)
+                }
+                Err(e) => {
+                    eprintln!("failed loading calibration from {}: {e}", cal_p.display());
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        None => None,
+    };
     let report = match forge_path_to_file_atomic_with_options(
         &source,
         &output,
@@ -1147,7 +1189,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
         &strategy,
         &budget,
         seed,
-        None,
+        loaded_cal.as_ref(),
         &ForgeControl::default(),
         &construction,
         overwrite,
@@ -2242,18 +2284,138 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         i += 1;
     }
 
-    let ladder_specs: Vec<(String, Option<f64>, TransformStrategy)> = if let Some(list) =
-        profiles_arg
-    {
-        let mut v = Vec::new();
-        for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            let (lbl, tbpp, strat) = match item.to_lowercase().as_str() {
-                "int4" | "q4_0" => (
+    let ladder_specs: Vec<(String, Option<f64>, TransformStrategy)> =
+        if let Some(list) = profiles_arg {
+            let mut v = Vec::new();
+            for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                let (lbl, tbpp, strat) = match item.to_lowercase().as_str() {
+                    "int4" | "q4_0" => (
+                        "INT4_Q4_0".to_owned(),
+                        Some(4.51),
+                        TransformStrategy::Int4Sym { group_size: 32 },
+                    ),
+                    "int3" => (
+                        "INT3_HADAMARD".to_owned(),
+                        Some(3.25),
+                        TransformStrategy::Int3Hadamard {
+                            group_size: 128,
+                            hadamard_block: 64,
+                        },
+                    ),
+                    "int2" => (
+                        "INT2_HADAMARD".to_owned(),
+                        Some(2.25),
+                        TransformStrategy::Int2Hadamard {
+                            group_size: 128,
+                            hadamard_block: 64,
+                        },
+                    ),
+                    "int2-plain" => (
+                        "INT2_PLAIN".to_owned(),
+                        Some(2.25),
+                        TransformStrategy::Int2Hadamard {
+                            group_size: 128,
+                            hadamard_block: 0,
+                        },
+                    ),
+                    "int2-echo" => (
+                        "INT2_ECHO_R8".to_owned(),
+                        Some(2.60),
+                        TransformStrategy::Int2Echo {
+                            group_size: 128,
+                            hadamard_block: 64,
+                            echo_rank: 8,
+                            sparse_fraction: 0.0,
+                        },
+                    ),
+                    "ternary" => (
+                        "TERNARY_HADAMARD".to_owned(),
+                        Some(1.73),
+                        TransformStrategy::TernaryHadamard {
+                            group_size: 128,
+                            hadamard_block: 64,
+                        },
+                    ),
+                    "vq" => (
+                        "VQ_D8_HADAMARD".to_owned(),
+                        Some(1.25),
+                        TransformStrategy::VectorQuant {
+                            subvec_dim: 8,
+                            codebook_size: 256,
+                            num_stages: 1,
+                            group_size: 64,
+                            hadamard_block: 64,
+                        },
+                    ),
+                    "rvq-200" => (
+                        "RVQ2_D8_G128".to_owned(),
+                        Some(2.13),
+                        TransformStrategy::VectorQuant {
+                            subvec_dim: 8,
+                            codebook_size: 256,
+                            num_stages: 2,
+                            group_size: 128,
+                            hadamard_block: 64,
+                        },
+                    ),
+                    "rvq-175" => (
+                        "RVQ2_D10_G128".to_owned(),
+                        Some(1.73),
+                        TransformStrategy::VectorQuant {
+                            subvec_dim: 10,
+                            codebook_size: 256,
+                            num_stages: 2,
+                            group_size: 128,
+                            hadamard_block: 64,
+                        },
+                    ),
+                    "rvq-150" => (
+                        "RVQ2_D12_G128".to_owned(),
+                        Some(1.46),
+                        TransformStrategy::VectorQuant {
+                            subvec_dim: 12,
+                            codebook_size: 256,
+                            num_stages: 2,
+                            group_size: 128,
+                            hadamard_block: 64,
+                        },
+                    ),
+                    code if ResonanceProfile::from_code(code).is_some() => {
+                        let p = ResonanceProfile::from_code(code).unwrap();
+                        (
+                            p.code().to_owned(),
+                            Some(p.target_bpp()),
+                            TransformStrategy::ResonanceMapB {
+                                profile: p,
+                                include_vq: include_vq
+                                    || matches!(
+                                        p,
+                                        ResonanceProfile::Qmr175
+                                            | ResonanceProfile::Qmr150
+                                            | ResonanceProfile::Qmr165
+                                            | ResonanceProfile::Qmr150V2
+                                    ),
+                                include_echo: include_echo && !p.is_v2(),
+                                behavior_weights: BehaviorImportanceMap::default_priors(),
+                            },
+                        )
+                    }
+                    other => {
+                        eprintln!("unknown ladder item: {other}");
+                        return ExitCode::from(2);
+                    }
+                };
+                v.push((lbl, tbpp, strat));
+            }
+            v
+        } else {
+            let mut v = vec![
+                (
                     "INT4_Q4_0".to_owned(),
                     Some(4.51),
                     TransformStrategy::Int4Sym { group_size: 32 },
                 ),
-                "int3" => (
+                (
                     "INT3_HADAMARD".to_owned(),
                     Some(3.25),
                     TransformStrategy::Int3Hadamard {
@@ -2261,137 +2423,22 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                         hadamard_block: 64,
                     },
                 ),
-                "int2" => (
-                    "INT2_HADAMARD".to_owned(),
-                    Some(2.25),
-                    TransformStrategy::Int2Hadamard {
-                        group_size: 128,
-                        hadamard_block: 64,
+            ];
+            for p in ResonanceProfile::ALL {
+                v.push((
+                    p.code().to_owned(),
+                    Some(p.target_bpp()),
+                    TransformStrategy::ResonanceMapB {
+                        profile: p,
+                        include_vq: include_vq
+                            || matches!(p, ResonanceProfile::Qmr175 | ResonanceProfile::Qmr150),
+                        include_echo,
+                        behavior_weights: BehaviorImportanceMap::default_priors(),
                     },
-                ),
-                "int2-plain" => (
-                    "INT2_PLAIN".to_owned(),
-                    Some(2.25),
-                    TransformStrategy::Int2Hadamard {
-                        group_size: 128,
-                        hadamard_block: 0,
-                    },
-                ),
-                "int2-echo" => (
-                    "INT2_ECHO_R8".to_owned(),
-                    Some(2.60),
-                    TransformStrategy::Int2Echo {
-                        group_size: 128,
-                        hadamard_block: 64,
-                        echo_rank: 8,
-                        sparse_fraction: 0.0,
-                    },
-                ),
-                "ternary" => (
-                    "TERNARY_HADAMARD".to_owned(),
-                    Some(1.73),
-                    TransformStrategy::TernaryHadamard {
-                        group_size: 128,
-                        hadamard_block: 64,
-                    },
-                ),
-                "vq" => (
-                    "VQ_D8_HADAMARD".to_owned(),
-                    Some(1.25),
-                    TransformStrategy::VectorQuant {
-                        subvec_dim: 8,
-                        codebook_size: 256,
-                        num_stages: 1,
-                        group_size: 64,
-                        hadamard_block: 64,
-                    },
-                ),
-                "rvq-200" => (
-                    "RVQ2_D8_G128".to_owned(),
-                    Some(2.13),
-                    TransformStrategy::VectorQuant {
-                        subvec_dim: 8,
-                        codebook_size: 256,
-                        num_stages: 2,
-                        group_size: 128,
-                        hadamard_block: 64,
-                    },
-                ),
-                "rvq-175" => (
-                    "RVQ2_D10_G128".to_owned(),
-                    Some(1.73),
-                    TransformStrategy::VectorQuant {
-                        subvec_dim: 10,
-                        codebook_size: 256,
-                        num_stages: 2,
-                        group_size: 128,
-                        hadamard_block: 64,
-                    },
-                ),
-                "rvq-150" => (
-                    "RVQ2_D12_G128".to_owned(),
-                    Some(1.46),
-                    TransformStrategy::VectorQuant {
-                        subvec_dim: 12,
-                        codebook_size: 256,
-                        num_stages: 2,
-                        group_size: 128,
-                        hadamard_block: 64,
-                    },
-                ),
-                code if ResonanceProfile::from_code(code).is_some() => {
-                    let p = ResonanceProfile::from_code(code).unwrap();
-                    (
-                        p.code().to_owned(),
-                        Some(p.target_bpp()),
-                        TransformStrategy::ResonanceMapB {
-                            profile: p,
-                            include_vq: include_vq
-                                || matches!(p, ResonanceProfile::Qmr175 | ResonanceProfile::Qmr150),
-                            include_echo,
-                            behavior_weights: BehaviorImportanceMap::default_priors(),
-                        },
-                    )
-                }
-                other => {
-                    eprintln!("unknown ladder item: {other}");
-                    return ExitCode::from(2);
-                }
-            };
-            v.push((lbl, tbpp, strat));
-        }
-        v
-    } else {
-        let mut v = vec![
-            (
-                "INT4_Q4_0".to_owned(),
-                Some(4.51),
-                TransformStrategy::Int4Sym { group_size: 32 },
-            ),
-            (
-                "INT3_HADAMARD".to_owned(),
-                Some(3.25),
-                TransformStrategy::Int3Hadamard {
-                    group_size: 128,
-                    hadamard_block: 64,
-                },
-            ),
-        ];
-        for p in ResonanceProfile::ALL {
-            v.push((
-                p.code().to_owned(),
-                Some(p.target_bpp()),
-                TransformStrategy::ResonanceMapB {
-                    profile: p,
-                    include_vq: include_vq
-                        || matches!(p, ResonanceProfile::Qmr175 | ResonanceProfile::Qmr150),
-                    include_echo,
-                    behavior_weights: BehaviorImportanceMap::default_priors(),
-                },
-            ));
-        }
-        v
-    };
+                ));
+            }
+            v
+        };
 
     if synthetic || model_path.is_none() {
         let cfg = TransformerConfig {

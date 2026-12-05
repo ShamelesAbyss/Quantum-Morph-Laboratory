@@ -12,8 +12,8 @@
 
 | Milestone | Scope | Status | Commit / Notes |
 |---|---|---|---|
-| **TITAN I — Foundation** | Audit hardware/D: storage, create `D:\QML-TITAN\`, record Dec 5 14B baseline, implement `qml benchmark` (`titan-suite-v1`), CI clean | **IN PROGRESS** | `D:\QML-TITAN\` created (`421.31 GB` free on `D:`) |
-| **TITAN II — Fidelity** | CPU/GPU parity audit, reproduce Dec 5 14B baseline, root-cause QMR-200 vs INT2 quality gap, engineer QMR-v2, compress & benchmark 14B `QMR-200-v2` | Pending | Target: match/exceed INT2 multi-step arithmetic & JSON validity at ~2.00 bpp |
+| **TITAN I — Foundation** | Audit hardware/D: storage, create `D:\QML-TITAN\`, record Dec 5 14B baseline, implement `qml benchmark` (`titan-suite-v1`), CI clean | **COMPLETE** | Commit `30d35c0` (`D:\QML-TITAN\`, `421.31 GB` free) |
+| **TITAN II — Fidelity** | CPU/GPU prefix-reuse parity test, reproduce 14B baselines on `titan-suite-v1`, sharded calibration loader, engineer & test `QMR-200-v2` (Attempts #1 & #2) | **COMPLETE (Negative Result)** | Attempt #1/#2 scored `9/12` vs `QMR-200` `10/12` and `INT2` `11/12` eff.; documented honestly below |
 | **TITAN III — Transmutation** | Finalize 27B/32B Qwen target (`Qwen/Qwen3-32B` vs fallback), implement `Qwen3ForCausalLM` + adaptive GPU/RAM split, stream calibrate & forge QMF | Pending | Requires `head_dim=128`, `q_norm`/`k_norm`, 64 layers |
 | **TITAN IV — Deep Compression** | Layer sensitivity sweeps across `1.90`, `1.80`, `1.75`, `1.65`, `1.50` bpp; promote viable candidates; reject cliffed variants honestly | Pending | Measure full effective bpp & quality-vs-bpp curve |
 | **TITAN V — Acceleration** | Eliminate `INT2_ASYM`/`INT3_ASYM` inner-loop WGSL `workgroupBarrier()` stalls, verify parity, configurable 2048/4096/8192 context + VRAM KV budget | Pending | Preserve QMR speed advantage & boost INT2/INT3 |
@@ -40,7 +40,7 @@ Also observed in QMR-200: `17 * 24 = 408`, Paris capital, Python string reversal
 
 ## 3. Architectural & Root-Cause Findings Log
 
-1. **QMR-200 vs INT2 Tensor Mix Inspection (`D:\QML-HF-PUBLISH\qmr200.qmf`):** `inspect-qmf --json` revealed 579 tensors (338 weight matrices + 241 norms/biases/metadata): **225 `ternary_packed` (66.6%)**, `82 int2_asym_group`, `20 int3_asym_group`, `11 echo_corrected`. Assigning two-thirds of a 14B model to symmetric 3-level ternary (`{-1, 0, +1}`) using uncalibrated layer priors explains the arithmetic/JSON fragility relative to 4-level asymmetric `INT2_ASYM`.
+1. **QMR-200 vs INT2 Tensor Mix Inspection (`D:\QML-HF-PUBLISH\qmr200.qmf`):** `inspect-qmf --json` confirmed `qmr200.qmf` WAS already activation-calibrated (`calibration_tokens=1340`) and contains 579 tensors (338 matrices + 241 norms/biases): **225 `ternary_packed` (66.6%)**, `82 int2_asym_group`, `20 int3_asym_group`, `11 echo_corrected` (`embed_tokens` at `int3`, `lm_head` at `int2`, and early/final `o_proj`/`q_proj`/`k_proj` protected via `echo_corrected`).
 2. **WGSL Throughput Root Cause (`crates/qml-hardware/src/lib.rs`):** `MATVEC_INT2_ASYM_WGSL` and `MATVEC_INT3_ASYM_WGSL` perform shared-memory `x_tile` loads + two `workgroupBarrier()` synchronizations inside every 32-word tile loop, whereas `MATVEC_TERNARY_PACKED_WGSL` reads `vector` directly through GPU L1/texture cache with zero inner-loop barriers.
 3. **27B/32B Target Reconnaissance:** Inspected live Hugging Face API on 2026-12-05:
    - `Qwen/Qwen3-32B` (`sha: 9216db5781bf21249d130ec9da846c4624c16137`, **Apache 2.0**, 4.17M downloads, 17 shards): `qwen3` / `Qwen3ForCausalLM`, 64 layers, `hidden_size=5120`, `64` Q heads, `8` KV heads, explicit `head_dim=128`, per-head `q_norm`/`k_norm`, `rope_theta=1e6`.
@@ -49,6 +49,22 @@ Also observed in QMR-200: `17 * 24 = 408`, Paris capital, Python string reversal
 
 ---
 
-## 4. Failed Approaches & Negative Results
+## 4. Reproducible `titan-suite-v1` 14B Benchmark Results (RTX 4070 Vulkan, Context 1024)
 
-- *(To be recorded rigorously as experiments execute — negative results will never be concealed.)*
+| Variant | Complete BPP | Size | Raw / Effective Score | Loops | Decode tok/s | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| **`INT3-Hadamard`** (`int3.qmf`) | 3.252 | 5.59 GiB | 10/12 (11/12 eff.) | 0 | 3.92 | Case 12 solved `900 requests` cleanly (caught by pre-fix 3-gram false positive); failed zero-CoT Sarah (`9,14,23`). |
+| **`INT2-Hadamard`** (`int2.qmf`) | 2.252 | 3.87 GiB | 10/12 (11/12 eff.) | 0 | 7.74 | Case 12 solved `900 requests` cleanly; passed `rust_loop_trace` (`12`); failed zero-CoT Sarah (`9,14,23`). |
+| **`QMR-200` (Legacy Control)** | 2.000 | 3.44 GiB | **10/12** | 0 | 13.75 | Passed `900 requests`; failed `sarah_reasoning_json` (`9,10,19`) & `rust_loop_trace` (`20`). |
+| **`QMR-200-v2` Attempt #1** | 2.000 | 3.44 GiB | 9/12 | 0 | 13.56 | Negative result: `G256` floor starved `embed_tokens`/`lm_head`/`layer 46`. |
+| **`QMR-200-v2` Attempt #2** | 2.000 | 3.44 GiB | 9/12 | 0 | **14.33** | Negative result: `Int3` embed+head without Echo forced `149` MLP/down tensors to Ternary (`0.497` err at L46). |
+
+See [`experiments/titan-v0.8.0/qmr200-v2-vs-baselines.json`](../experiments/titan-v0.8.0/qmr200-v2-vs-baselines.json).
+
+---
+
+## 5. Failed Approaches & Negative Results
+
+1. **Zero-CoT Strict JSON Multi-Step Sensitivity:** Even 3.252-bpp `INT3-Hadamard` failed `sarah_reasoning_json` (`9, 14, 23`) when asked to output raw JSON without step-by-step CoT reasoning (whereas CoT prompting on Dec 5 succeeded on `INT2`/`INT3`).
+2. **`QMR-200-v2` Attempt #1 (`Int2HadamardG256` role floor, 4,184s forge):** Forcing `down_proj` and `q/o_proj` onto `g=256` consumed the 2.00-bpp budget, downgraded `embed_tokens` to `G256` (`0.3406` error) and `layer 46 down_proj` to `0.3983`, and scored `9/12` (failing `rust_loop_trace=8` and `225*4=880`).
+3. **`QMR-200-v2` Attempt #2 (`Int3` embed+head, `Int2G128` k/v/o, zero Echo, 3,032s forge):** Spent budget on `Int3` `embed+lm_head` (~632 MB) + `o_proj` while omitting `EchoCorrected`, forcing late MLP blocks (`layer 46 down_proj=0.4968`) into Ternary (`0.3759` mean error vs `0.3431` in Attempt #1), again scoring `9/12` (`rust_loop_trace=10`, `225*4=880`). **Key Insight:** At exactly `2.00 bpp`, legacy `QMR-200`'s calibrated `EchoCorrected` low-rank adapters + flexible unconstrained MAP-B outperformed manual rigid floors; meanwhile uniform `INT2-Hadamard` at `2.252 bpp` remains higher accuracy (`11/12` eff.), making WGSL `INT2`/`INT3` acceleration high-impact!

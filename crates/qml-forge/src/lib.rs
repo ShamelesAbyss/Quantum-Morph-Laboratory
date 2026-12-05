@@ -1531,6 +1531,15 @@ fn forge_source_internal<S: TensorStreamSource>(
                             builder.add_echo_corrected(name.clone(), &op)?;
                             op.method_name().to_owned()
                         }
+                        ResonanceCandidateKind::Int2HadamardG256 => {
+                            let op = if let Some(s) = cal_stats {
+                                quantize_int2_gptq(&mat, 256, had, s, 0.01)?
+                            } else {
+                                Int2AsymGroupMatrix::quantize(&mat, 256, had)?
+                            };
+                            builder.add_int2_asym(name.clone(), &op)?;
+                            op.method_name().to_owned()
+                        }
                         ResonanceCandidateKind::Int2HadamardG128 => {
                             let op = if let Some(s) = cal_stats {
                                 quantize_int2_gptq(&mat, 128, had, s, 0.01)?

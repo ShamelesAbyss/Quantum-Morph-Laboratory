@@ -1,0 +1,89 @@
+{
+  "experiment": "titan-v0.8.0-qmr200-v2-vs-baselines",
+  "suite": "titan-suite-v1",
+  "hardware": "NVIDIA GeForce RTX 4070 Laptop GPU (8 GB VRAM, Vulkan), Intel Core i9-14900HX, 32 GB RAM",
+  "model": "Qwen/Qwen2.5-Coder-14B-Instruct (14,770,033,664 parameters)",
+  "notes": [
+    "Pre-fix baseline-int2 and baseline-int3 failed case 12 under the initial strict 3-gram detector ('requests per minute' repeated non-consecutively across prose); inspected responses proved both models computed '900 requests' coherently with zero real token loops (effective score 11/12).",
+    "Both QMR-200-v2 Attempt #1 and Attempt #2 failed to improve over legacy QMR-200 (10/12) and are recorded honestly as negative results."
+  ],
+  "runs": [
+    {
+      "id": "qwen25-14b-int3",
+      "representation": "int3_hadamard",
+      "complete_effective_bpp": 3.252,
+      "qmf_gib": 5.59,
+      "passed_raw": 10,
+      "passed_effective": 11,
+      "total": 12,
+      "real_loops": 0,
+      "mean_decode_tok_s": 3.92,
+      "mean_ttft_ms": 10088.5,
+      "cold_load_ms": 35541.6,
+      "failed_cases_effective": ["sarah_reasoning_json (9, 14, 23)"]
+    },
+    {
+      "id": "qwen25-14b-int2",
+      "representation": "int2_hadamard",
+      "complete_effective_bpp": 2.252,
+      "qmf_gib": 3.87,
+      "passed_raw": 10,
+      "passed_effective": 11,
+      "total": 12,
+      "real_loops": 0,
+      "mean_decode_tok_s": 7.74,
+      "mean_ttft_ms": 4933.7,
+      "cold_load_ms": 22659.3,
+      "failed_cases_effective": ["sarah_reasoning_json (9, 14, 23)"]
+    },
+    {
+      "id": "qwen25-14b-qmr200",
+      "representation": "QMR-200 (legacy)",
+      "complete_effective_bpp": 2.000,
+      "qmf_gib": 3.44,
+      "passed_raw": 10,
+      "passed_effective": 10,
+      "total": 12,
+      "real_loops": 0,
+      "mean_decode_tok_s": 13.75,
+      "mean_ttft_ms": 3556.6,
+      "cold_load_ms": 19635.9,
+      "tensor_mix": { "ternary_packed": 225, "int2_asym_group": 82, "int3_asym_group": 20, "echo_corrected": 11 },
+      "failed_cases_effective": ["sarah_reasoning_json (9, 10, 19)", "rust_loop_trace (20)"]
+    },
+    {
+      "id": "qwen25-14b-qmr200-v2-attempt1-g256",
+      "representation": "QMR-200-v2 (Attempt #1, G256 + Echo)",
+      "complete_effective_bpp": 2.000,
+      "qmf_gib": 3.44,
+      "passed_raw": 9,
+      "passed_effective": 9,
+      "total": 12,
+      "real_loops": 0,
+      "mean_decode_tok_s": 13.56,
+      "mean_ttft_ms": 3728.4,
+      "cold_load_ms": 17407.9,
+      "mean_rel_frobenius_error": 0.3431,
+      "forge_elapsed_s": 4184.4,
+      "tensor_mix": { "int2_asym_group": 221, "int3_asym_group": 31, "ternary_packed": 86, "echo_corrected": 0 },
+      "failed_cases_effective": ["sarah_reasoning_json (9, 14, 23)", "rust_loop_trace (8)", "multi_step_throughput (880)"]
+    },
+    {
+      "id": "qwen25-14b-qmr200-v2-attempt2-int3head",
+      "representation": "QMR-200-v2 (Attempt #2, Int3-embed/head without Echo)",
+      "complete_effective_bpp": 2.000,
+      "qmf_gib": 3.44,
+      "passed_raw": 9,
+      "passed_effective": 9,
+      "total": 12,
+      "real_loops": 0,
+      "mean_decode_tok_s": 14.33,
+      "mean_ttft_ms": 3458.7,
+      "cold_load_ms": 18772.0,
+      "mean_rel_frobenius_error": 0.3759,
+      "forge_elapsed_s": 3032.3,
+      "tensor_mix": { "int3_asym_group": 2, "int2_asym_group": 187, "ternary_packed": 149, "echo_corrected": 0 },
+      "failed_cases_effective": ["sarah_reasoning_json (9, 14, 23)", "rust_loop_trace (10)", "multi_step_throughput (880)"]
+    }
+  ]
+}

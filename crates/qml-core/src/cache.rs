@@ -58,6 +58,37 @@ pub fn read(path: &Path, identity: &str) -> io::Result<Reader> {
     bytes.truncate(end);
     Ok(Reader { bytes, offset: 74 })
 }
+/// Verify magic, embedded 64-hex identity, and SHA-256 trailer checksum without requiring
+/// the caller to pre-supply the embedded identity (used for reusable standalone calibration caches).
+pub fn read_self_verified(path: &Path) -> io::Result<(String, Reader)> {
+    let file = File::open(path)?;
+    let size = file.metadata()?.len();
+    if !(138..=MAX_CACHE_BYTES).contains(&size) {
+        return Err(invalid(
+            "unverified or oversized cache; regenerate in a new directory",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_CACHE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != size {
+        return Err(invalid("cache changed while reading"));
+    }
+    let end = bytes.len() - 64;
+    let mut sha = Sha256::new();
+    sha.update(&bytes[..end]);
+    if sha.finalize_hex().as_bytes() != &bytes[end..] {
+        return Err(invalid("cache checksum mismatch"));
+    }
+    if &bytes[..10] != b"QMLCACHE2\0" || !bytes[10..74].iter().all(|v| v.is_ascii_hexdigit()) {
+        return Err(invalid(
+            "unverified cache provenance; regenerate in a new directory",
+        ));
+    }
+    let identity = String::from_utf8(bytes[10..74].to_vec())
+        .map_err(|_| invalid("invalid cache identity bytes"))?;
+    bytes.truncate(end);
+    Ok((identity, Reader { bytes, offset: 74 }))
+}
 pub struct Reader {
     bytes: Vec<u8>,
     offset: usize,

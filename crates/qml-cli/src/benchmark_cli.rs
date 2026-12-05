@@ -301,16 +301,34 @@ fn has_repeated_3gram_loop(text: &str) -> bool {
         })
         .filter(|w| !w.is_empty())
         .collect();
-    if words.len() < 12 {
-        return false;
-    }
-    let mut counts: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
-    for win in words.windows(3) {
-        let key = (win[0].as_str(), win[1].as_str(), win[2].as_str());
-        let entry = counts.entry(key).or_insert(0);
-        *entry += 1;
-        if *entry >= 4 {
-            return true;
+    if words.len() >= 12 {
+        // 1. Detect immediate consecutive period-k cycle repeats (k = 1..=6 repeated >= 3 times).
+        for k in 1..=6 {
+            if words.len() < k * 3 {
+                continue;
+            }
+            for start in 0..=words.len() - k * 3 {
+                if words[start..start + k] == words[start + k..start + 2 * k]
+                    && words[start..start + k] == words[start + 2 * k..start + 3 * k]
+                {
+                    return true;
+                }
+            }
+        }
+        // 2. Detect heavy global 4-gram degeneracy (>= 6 identical 4-grams).
+        let mut counts: BTreeMap<(&str, &str, &str, &str), usize> = BTreeMap::new();
+        for win in words.windows(4) {
+            let key = (
+                win[0].as_str(),
+                win[1].as_str(),
+                win[2].as_str(),
+                win[3].as_str(),
+            );
+            let entry = counts.entry(key).or_insert(0);
+            *entry += 1;
+            if *entry >= 6 {
+                return true;
+            }
         }
     }
     false
@@ -1136,6 +1154,9 @@ mod tests {
             )
             .is_ok()
         );
+        // Coherent math prose repeating a unit phrase non-consecutively should NOT false-positive.
+        let coherent = "The original throughput is 180 requests per minute. A 25% increase gives 225 requests per minute. Over 4 minutes the server handles 900 requests total, or 225 requests per minute times 4 minutes equals 900 requests.";
+        assert!(!has_repeated_3gram_loop(coherent));
     }
 
     #[test]

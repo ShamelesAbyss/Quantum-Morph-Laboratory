@@ -2403,6 +2403,26 @@ mod tests {
     }
 
     #[test]
+    fn recorded_qmr200_response_uses_reasoning_ordinary_fallback() {
+        let run: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../experiments/qsynapse/2026-12-05-qmr200-standalone-chat/run.json"
+        ))
+        .expect("captured QMR-200 run record must remain valid JSON");
+        assert_eq!(run["result"].as_str(), Some("passed"));
+        assert_eq!(
+            run["lifecycle"]["streamed_chat_completed_after_launcher_exit"].as_bool(),
+            Some(true)
+        );
+        let raw = run["response"]["unedited_assistant_text"]
+            .as_str()
+            .expect("real model response must be preserved");
+        let parsed = parse_emitted_reasoning(raw);
+        assert!(!parsed.detected);
+        assert!(parsed.reasoning.is_empty());
+        assert_eq!(parsed.answer, raw);
+    }
+
+    #[test]
     fn reasoning_mode_separates_only_complete_emitted_think_spans() {
         let raw = "preamble<think>emitted trace</think>answer";
         let parsed = parse_emitted_reasoning(raw);

@@ -489,10 +489,15 @@ impl QSynapseState {
         if self.worker_active {
             return;
         }
-        if self.standalone_model.is_some() || self.standalone_child.is_some() {
-            self.status =
-                "Stop the standalone service before loading a second model into the desktop."
-                    .into();
+        if let Some(reason) = model_load_block_reason(
+            self.worker_active,
+            self.service.is_some(),
+            self.serve_handle.is_some(),
+            self.standalone_child.is_some()
+                || self.standalone_addr.is_some()
+                || self.standalone_model.is_some(),
+        ) {
+            self.status = reason.to_owned();
             return;
         }
         let qmf = PathBuf::from(self.qmf_path.trim());
@@ -524,6 +529,29 @@ impl QSynapseState {
             let _ = sender.send(Event::Loaded(loaded));
             ctx.request_repaint();
         });
+    }
+
+    fn unload_model(&mut self) {
+        if self.worker_active {
+            self.status = "Wait for the active operation to finish before unloading Q-Core.".into();
+            return;
+        }
+        if self.service.is_none() {
+            self.status = "No desktop-resident Q-Core model is loaded.".into();
+            return;
+        }
+        if let Some(handle) = self.serve_handle.take() {
+            handle.shutdown();
+        }
+        self.service = None;
+        self.context_limit = None;
+        self.context_tokenizer = None;
+        self.context_preview = None;
+        self.context_preview_dirty = true;
+        self.latest_metrics = None;
+        self.server_message =
+            "Desktop Q-Core model unloaded; its in-process loopback listener is stopped.".into();
+        self.status = "Q-Core model unloaded. Select another local bundle when ready.".into();
     }
 
     fn start_standalone_service(&mut self) {
@@ -616,6 +644,17 @@ impl QSynapseState {
     }
 
     fn stop_standalone_service(&mut self) {
+        if self.standalone_child.is_none() {
+            if self.standalone_addr.take().is_some() {
+                self.standalone_model = None;
+                self.server_message =
+                    "Disconnected from the existing loopback endpoint; its process was left running.".into();
+            } else {
+                self.server_message =
+                    "No managed child or connected loopback endpoint to stop.".into();
+            }
+            return;
+        }
         let address = self
             .standalone_addr
             .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], self.standalone_port)));
@@ -1162,12 +1201,24 @@ impl QSynapseState {
             ui.text_edit_singleline(&mut self.model_id);
             ui.checkbox(&mut self.use_gpu, "Q-Core GpuFull");
             if ui
-                .add_enabled(!self.worker_active, egui::Button::new("Load model"))
+                .add_enabled(
+                    model_load_block_reason(
+                        self.worker_active,
+                        self.service.is_some(),
+                        self.serve_handle.is_some(),
+                        self.standalone_child.is_some()
+                            || self.standalone_addr.is_some()
+                            || self.standalone_model.is_some(),
+                    )
+                    .is_none(),
+                    egui::Button::new("Load model"),
+                )
                 .clicked()
             {
                 self.start_load(ctx);
             }
         });
+        let mut unload_requested = false;
         if let Some(service) = &self.service {
             let model = service
                 .lock()
@@ -1204,13 +1255,23 @@ impl QSynapseState {
                     }
                     self.server_message = "QML Serve stopped.".into();
                 }
+                if ui
+                    .add_enabled(!self.worker_active, egui::Button::new("Unload model"))
+                    .clicked()
+                {
+                    unload_requested = true;
+                }
             });
+        }
+        if unload_requested {
+            self.unload_model();
+            return;
         }
         ui.separator();
         egui::CollapsingHeader::new("Standalone QML Serve lifecycle")
             .default_open(self.standalone_child.is_some() || self.standalone_model.is_some())
             .show(ui, |ui| {
-                ui.label("Detached child binds only to 127.0.0.1. Its process and model remain alive when this desktop closes; use Stop for graceful shutdown.");
+                ui.label("Detached child binds only to 127.0.0.1. Stop shuts down only a child created here; disconnecting an existing endpoint leaves its process running.");
                 ui.horizontal(|ui| {
                     ui.label("Loopback port");
                     ui.add(egui::DragValue::new(&mut self.standalone_port).range(1024..=u16::MAX));
@@ -1218,6 +1279,7 @@ impl QSynapseState {
                         .add_enabled(
                             !self.worker_active
                                 && self.service.is_some()
+                                && self.serve_handle.is_none()
                                 && self.standalone_child.is_none()
                                 && self.standalone_addr.is_none(),
                             egui::Button::new("Start detached service"),
@@ -1226,14 +1288,18 @@ impl QSynapseState {
                     {
                         self.start_standalone_service();
                     }
-                    if ui
-                        .add_enabled(
-                            !self.worker_active
-                                && (self.standalone_child.is_some()
-                                    || self.standalone_addr.is_some()),
-                            egui::Button::new("Stop standalone service"),
-                        )
-                        .clicked()
+                    if self.standalone_child.is_some() {
+                        if ui
+                            .add_enabled(
+                                !self.worker_active,
+                                egui::Button::new("Stop managed child service"),
+                            )
+                            .clicked()
+                        {
+                            self.stop_standalone_service();
+                        }
+                    } else if self.standalone_addr.is_some()
+                        && ui.button("Disconnect existing endpoint").clicked()
                     {
                         self.stop_standalone_service();
                     }
@@ -2059,6 +2125,26 @@ fn build_user_message(prompt: &str, attachments: &[TextAttachment]) -> Result<St
     Ok(message)
 }
 
+/// Return a user-facing reason when loading would overlap active work or residency.
+fn model_load_block_reason(
+    worker_active: bool,
+    local_model_loaded: bool,
+    local_server_active: bool,
+    standalone_endpoint_active: bool,
+) -> Option<&'static str> {
+    if worker_active {
+        Some("Wait for the active operation to finish before loading a model.")
+    } else if local_model_loaded || local_server_active {
+        Some("Unload the current Q-Core model before loading another bundle.")
+    } else if standalone_endpoint_active {
+        Some(
+            "Stop the managed child or disconnect from the existing loopback endpoint before loading a model.",
+        )
+    } else {
+        None
+    }
+}
+
 /// Select the current user turn plus at most `prior_turns` recent user turns.
 /// The input slice is never modified; callers retain the full persisted history.
 fn select_recent_turns(messages: &[ChatMessage], prior_turns: usize) -> Vec<ChatMessage> {
@@ -2186,14 +2272,60 @@ fn metrics_for_conversation(
 mod tests {
     use super::{
         Conversation, MAX_COMPOSED_USER_MESSAGE_BYTES, MAX_HISTORY_FILE_BYTES,
-        MAX_TEXT_ATTACHMENT_BYTES, MAX_TEXT_ATTACHMENT_TOTAL_BYTES, TextAttachment,
+        MAX_TEXT_ATTACHMENT_BYTES, MAX_TEXT_ATTACHMENT_TOTAL_BYTES, QSynapseState, TextAttachment,
         build_user_message, context_usage_label, highlight_code, inline_markdown,
         is_importable_hub_qmf_filename, is_verified_importable_hub_qmf_file, load_conversations,
-        metrics_for_conversation, now_unix, parse_emitted_reasoning, prepare_context_messages,
-        read_text_attachment, select_recent_turns,
+        metrics_for_conversation, model_load_block_reason, now_unix, parse_emitted_reasoning,
+        prepare_context_messages, read_text_attachment, select_recent_turns,
     };
     use qml_serve::{ChatMessage, HubFile, LfsMetadata};
     use std::fs;
+    use std::io::ErrorKind;
+    use std::net::{SocketAddr, TcpListener};
+
+    #[test]
+    fn model_loading_requires_an_idle_single_residency_state() {
+        assert_eq!(model_load_block_reason(false, false, false, false), None);
+        assert!(
+            model_load_block_reason(true, false, false, false)
+                .unwrap()
+                .contains("active operation")
+        );
+        assert!(
+            model_load_block_reason(false, true, false, false)
+                .unwrap()
+                .contains("Unload")
+        );
+        assert!(
+            model_load_block_reason(false, false, true, false)
+                .unwrap()
+                .contains("Unload")
+        );
+        assert!(
+            model_load_block_reason(false, false, false, true)
+                .unwrap()
+                .contains("disconnect")
+        );
+    }
+
+    #[test]
+    fn disconnecting_an_existing_loopback_endpoint_never_sends_shutdown() {
+        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut state = QSynapseState {
+            standalone_addr: Some(address),
+            standalone_model: Some("externally managed".into()),
+            ..QSynapseState::default()
+        };
+
+        state.stop_standalone_service();
+
+        assert_eq!(state.standalone_addr, None);
+        assert_eq!(state.standalone_model, None);
+        assert!(state.server_message.contains("process was left running"));
+        assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    }
 
     #[test]
     fn markdown_inline_and_code_highlighter_emit_formatted_runs() {

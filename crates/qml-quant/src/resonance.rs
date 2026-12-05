@@ -1424,8 +1424,12 @@ impl LinearOperator for VectorQuantMatrix {
                     for k in 0..self.codebook_size {
                         let cb_off = stage * cb_stage_stride + k * self.subvec_dim;
                         let mut dot = 0.0_f64;
-                        for i in 0..len {
-                            dot += f64::from(f16_to_f32(self.codebooks_f16[cb_off + i])) * x_blk[i];
+                        for (&codebook_value, &input_value) in self.codebooks_f16
+                            [cb_off..cb_off + len]
+                            .iter()
+                            .zip(x_blk.iter())
+                        {
+                            dot += f64::from(f16_to_f32(codebook_value)) * input_value;
                         }
                         lut[lut_base + k] = dot;
                     }

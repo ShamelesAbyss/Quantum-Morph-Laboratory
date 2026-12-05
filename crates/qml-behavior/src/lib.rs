@@ -516,10 +516,9 @@ pub fn evaluate_capability_suite_with_cache(
         let mut top1 = 0usize;
         let eval_steps = ex.tokens.len() - 1;
 
-        for pos in 0..eval_steps {
+        for (pos, r_logits) in ref_seq_logits.iter().enumerate().take(eval_steps) {
             let tok = ex.tokens[pos];
             let next_tok = ex.tokens[pos + 1];
-            let r_logits = &ref_seq_logits[pos];
             let c_logits = candidate.forward_token(tok, pos, &mut c_cache)?;
             let r_probs = softmax(r_logits);
             let c_probs = softmax(&c_logits);

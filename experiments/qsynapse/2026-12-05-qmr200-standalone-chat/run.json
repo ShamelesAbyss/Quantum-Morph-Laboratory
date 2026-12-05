@@ -1,0 +1,86 @@
+{
+  "schema": "qml-qmr200-detached-chat-e2e-v1",
+  "date_utc": "2026-12-05",
+  "platform": "Windows",
+  "application_base_commit": "f5badcd3308d1fc7d8effe75395d224403dcb857",
+  "test": "standalone_qmr200_survives_launcher_exit_and_stops_gracefully",
+  "result": "passed",
+  "preflight": {
+    "free_physical_ram_gib": 14.03,
+    "minimum_required_gib": 12.0,
+    "active_qml_model_processes": 0
+  },
+  "source": {
+    "repository": "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+    "revision": "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765",
+    "qmf_variant": "qmr200.qmf",
+    "qmf_bytes": 3692505269,
+    "qmf_sha256_previously_verified": "5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1",
+    "config_file": "runtime-config-1024.json",
+    "config_bytes": 661,
+    "config_sha256": "a588753edb612d7eb4a9c4b9bffd34483d4714f01de389ac77ea5b746af9ba90",
+    "tokenizer_file": "tokenizer.json",
+    "tokenizer_bytes": 7031645,
+    "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+    "runtime_context_tokens": 1024,
+    "backend": "cpu"
+  },
+  "lifecycle": {
+    "bind_address": "127.0.0.1",
+    "port": 2110,
+    "model_id": "qmr200-standalone-lifecycle",
+    "launcher_exit_code": 0,
+    "child_pid": 51492,
+    "health_succeeded_after_hidden_launcher_exit": true,
+    "streamed_chat_completed_after_launcher_exit": true,
+    "shutdown_request": "POST /shutdown from loopback",
+    "shutdown_client_succeeded": true,
+    "child_exited_after_shutdown": true,
+    "shutdown_deadline_seconds": 20
+  },
+  "request": {
+    "model": "qmr200-standalone-lifecycle",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Reply with a short greeting."
+      }
+    ],
+    "system_prompt": null,
+    "max_tokens": 8,
+    "temperature": 0.0,
+    "seed": null,
+    "stream": true
+  },
+  "response": {
+    "unedited_assistant_text": "Hello!",
+    "streamed_text_matches_assembled_content": true,
+    "prompt_tokens": 14,
+    "completion_tokens": 3,
+    "finish_reason": "eos_token"
+  },
+  "metrics": {
+    "prefill_seconds": 816.007725,
+    "time_to_first_token_seconds": 816.012838,
+    "decode_seconds": 111.847327,
+    "decode_tokens_per_second": 0.026822277120668248,
+    "end_to_end_generation_seconds": 927.855052,
+    "end_to_end_tokens_per_second": 0.0032332636369586743,
+    "client_chat_elapsed_seconds": 927.883
+  },
+  "timing": {
+    "whole_test_seconds": 1474.42,
+    "model_load_seconds_measured_separately": null
+  },
+  "resources": {
+    "peak_process_ram_sampled": false
+  },
+  "limitations": [
+    "The test proves detached-child health and streamed chat after the hidden launcher exits; it does not automate closing the graphical desktop window.",
+    "Peak process RAM was not sampled.",
+    "The whole-test duration includes model loading, chat, and shutdown; model-load duration was not measured separately.",
+    "This single short greeting is not a model-quality, general-capability, or throughput-superiority claim.",
+    "The QMF SHA-256 was previously verified against the pinned Hub LFS identity and was not recomputed during this inference run."
+  ],
+  "raw_test_log": "standalone-chat-test.log"
+}

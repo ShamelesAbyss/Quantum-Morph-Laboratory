@@ -1,0 +1,14 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.09s
+     Running tests\qmr200_standalone_lifecycle.rs (target\debug\deps\qmr200_standalone_lifecycle-98728dbbe166e862.exe)
+
+running 1 test
+Detached child PID 51492; launcher exited with exit code: 0; QMF=3692505269 bytes; config=661 bytes; tokenizer=7031645 bytes; port=2110.
+test standalone_qmr200_survives_launcher_exit_and_stops_gracefully has been running for over 60 seconds
+Standalone /health succeeded after launcher exit: model=qmr200-standalone-lifecycle.
+Detached-child chat elapsed seconds: 927.883.
+Unedited detached-child assistant text: "Hello!"
+Unedited detached-child Q-Core metrics: {"completion_tokens":3,"decode_micros":111847327,"decode_tokens_per_second":0.026822277120668248,"end_to_end_micros":927855052,"end_to_end_tokens_per_second":0.0032332636369586743,"finish_reason":"eos_token","prefill_micros":816007725,"prompt_tokens":14,"time_to_first_token_micros":816012838}
+Standalone child exited cleanly after loopback /shutdown.
+test standalone_qmr200_survives_launcher_exit_and_stops_gracefully ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1474.42s

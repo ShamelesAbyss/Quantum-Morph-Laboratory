@@ -1,8 +1,9 @@
-use qml_serve::QmlServeClient;
+use qml_serve::{ChatCompletionRequest, ChatMessage, QmlServeClient};
 use std::fs::{self, File};
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -93,10 +94,11 @@ fn standalone_qmr200_survives_launcher_exit_and_stops_gracefully() {
 
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let client = QmlServeClient::new(address).expect("loopback-only client should initialize");
+    let mut child_service = ChildServiceGuard::new(client, pid);
     let load_deadline = Instant::now() + Duration::from_secs(30 * 60);
     let mut health = Err("service did not become ready before the 30-minute deadline".to_owned());
     while Instant::now() < load_deadline {
-        match client.health() {
+        match child_service.client().health() {
             Ok(model) => {
                 health = Ok(model);
                 break;
@@ -119,23 +121,103 @@ fn standalone_qmr200_survives_launcher_exit_and_stops_gracefully() {
     assert_eq!(model, "qmr200-standalone-lifecycle");
     eprintln!("Standalone /health succeeded after launcher exit: model={model}.");
 
-    client
-        .shutdown()
-        .expect("loopback graceful shutdown should return HTTP 202");
-    let stop_deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < stop_deadline && (client.health().is_ok() || process_exists(pid)) {
-        thread::sleep(Duration::from_millis(250));
-    }
+    let request = ChatCompletionRequest {
+        model: Some("qmr200-standalone-lifecycle".into()),
+        messages: vec![ChatMessage {
+            role: "user".into(),
+            content: "Reply with a short greeting.".into(),
+        }],
+        prompt: None,
+        system_prompt: None,
+        max_tokens: Some(8),
+        temperature: Some(0.0),
+        seed: None,
+        stream: Some(true),
+    };
+    let chat_started = Instant::now();
+    let mut streamed_text = String::new();
+    let chat = child_service
+        .client()
+        .stream_chat(&request, &AtomicBool::new(false), |chunk| {
+            streamed_text.push_str(chunk);
+            true
+        })
+        .unwrap_or_else(|error| panic!("detached-child streamed chat failed: {error}"));
+    let chat_seconds = chat_started.elapsed().as_secs_f64();
     assert!(
-        client.health().is_err(),
-        "health must stop after graceful shutdown"
+        !chat.content.trim().is_empty(),
+        "detached-child chat returned no text"
+    );
+    assert_eq!(
+        chat.content, streamed_text,
+        "streamed and assembled text differ"
     );
     assert!(
-        !process_exists(pid),
-        "service child PID {pid} remained alive after graceful shutdown"
+        chat.metrics.is_object(),
+        "native Q-Core metrics were not returned"
     );
+    eprintln!("Detached-child chat elapsed seconds: {chat_seconds:.3}.");
+    eprintln!("Unedited detached-child assistant text: {:?}", chat.content);
+    eprintln!("Unedited detached-child Q-Core metrics: {}", chat.metrics);
+
+    child_service
+        .shutdown_and_wait()
+        .expect("loopback graceful shutdown should stop the child within 20 seconds");
     eprintln!("Standalone child exited cleanly after loopback /shutdown.");
     let _ = fs::remove_file(stderr_path);
+}
+
+struct ChildServiceGuard {
+    client: QmlServeClient,
+    pid: u32,
+    stopped: bool,
+}
+
+impl ChildServiceGuard {
+    fn new(client: QmlServeClient, pid: u32) -> Self {
+        Self {
+            client,
+            pid,
+            stopped: false,
+        }
+    }
+
+    fn client(&self) -> &QmlServeClient {
+        &self.client
+    }
+
+    fn shutdown_and_wait(&mut self) -> Result<(), String> {
+        self.client.shutdown()?;
+        let stop_deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < stop_deadline
+            && (self.client.health().is_ok() || process_exists(self.pid))
+        {
+            thread::sleep(Duration::from_millis(250));
+        }
+        if self.client.health().is_ok() || process_exists(self.pid) {
+            return Err(format!(
+                "service child PID {} remained alive after graceful shutdown",
+                self.pid
+            ));
+        }
+        self.stopped = true;
+        Ok(())
+    }
+}
+
+impl Drop for ChildServiceGuard {
+    fn drop(&mut self) {
+        if self.stopped {
+            return;
+        }
+        let _ = self.client.shutdown();
+        let stop_deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < stop_deadline
+            && (self.client.health().is_ok() || process_exists(self.pid))
+        {
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
 }
 
 fn required_path(name: &str) -> PathBuf {

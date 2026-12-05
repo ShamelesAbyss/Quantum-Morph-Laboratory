@@ -16,7 +16,7 @@
 | **TITAN II — Fidelity** | CPU/GPU prefix-reuse parity test, reproduce 14B baselines on `titan-suite-v1`, sharded calibration loader, engineer & test `QMR-200-v2` (Attempts #1 & #2) | **COMPLETE (Negative Result)** | Attempt #1/#2 scored `9/12` vs `QMR-200` `10/12` and `INT2` `11/12` eff.; documented honestly below |
 | **TITAN III — Transmutation** | Finalize 27B/32B Qwen target (`Qwen/Qwen3-32B` vs fallback), implement `Qwen3ForCausalLM` + adaptive GPU/RAM split, stream calibrate & forge QMF | Pending | Requires `head_dim=128`, `q_norm`/`k_norm`, 64 layers |
 | **TITAN IV — Deep Compression** | Layer sensitivity sweeps across `1.90`, `1.80`, `1.75`, `1.65`, `1.50` bpp; promote viable candidates; reject cliffed variants honestly | Pending | Measure full effective bpp & quality-vs-bpp curve |
-| **TITAN V — Acceleration** | Eliminate `INT2_ASYM`/`INT3_ASYM` inner-loop WGSL `workgroupBarrier()` stalls, verify parity, configurable 2048/4096/8192 context + VRAM KV budget | Pending | Preserve QMR speed advantage & boost INT2/INT3 |
+| **TITAN V — Acceleration** | Eliminate `INT2_ASYM`/`INT3_ASYM` inner-loop WGSL `workgroupBarrier()` stalls, verify parity, configurable 2048/4096/8192 context + VRAM KV budget | **COMPLETE** | `INT2` +5.9% (`8.20 tok/s`), `INT3` +7.4% (`4.22 tok/s`), TTFT `-9.2%/-9.4%`; `QMR-200` validated at `ctx=4096` (`396 MiB` KV, `13.85 tok/s`) |
 | **TITAN VI — Q-Synapse UX** | Spacious chat-first layout, Settings/Models drawer, native LaTeX math + table rendering, auto Q-Hub discovery/drag-drop/model cards, expanded Comparison charts, screenshots | Pending | Target 2560×1440 readability & accessibility |
 | **TITAN VII — Verification** | Controlled benchmark campaigns, Linux/Windows CI green, strict Clippy & `cargo deny check`, `docs/PROJECT_TITAN_RESEARCH.md` | Pending | Reproducible JSON/CSV + unedited outputs |
 | **TITAN VIII — Publication** | Bump `0.8.0`, README/RELEASE_NOTES/CHANGELOG, tagged release CI + all 6 mandatory assets + unauthenticated verification | Pending | Preserve Ashlan's exact memorial verbatim |
@@ -68,3 +68,19 @@ See [`experiments/titan-v0.8.0/qmr200-v2-vs-baselines.json`](../experiments/tita
 1. **Zero-CoT Strict JSON Multi-Step Sensitivity:** Even 3.252-bpp `INT3-Hadamard` failed `sarah_reasoning_json` (`9, 14, 23`) when asked to output raw JSON without step-by-step CoT reasoning (whereas CoT prompting on Dec 5 succeeded on `INT2`/`INT3`).
 2. **`QMR-200-v2` Attempt #1 (`Int2HadamardG256` role floor, 4,184s forge):** Forcing `down_proj` and `q/o_proj` onto `g=256` consumed the 2.00-bpp budget, downgraded `embed_tokens` to `G256` (`0.3406` error) and `layer 46 down_proj` to `0.3983`, and scored `9/12` (failing `rust_loop_trace=8` and `225*4=880`).
 3. **`QMR-200-v2` Attempt #2 (`Int3` embed+head, `Int2G128` k/v/o, zero Echo, 3,032s forge):** Spent budget on `Int3` `embed+lm_head` (~632 MB) + `o_proj` while omitting `EchoCorrected`, forcing late MLP blocks (`layer 46 down_proj=0.4968`) into Ternary (`0.3759` mean error vs `0.3431` in Attempt #1), again scoring `9/12` (`rust_loop_trace=10`, `225*4=880`). **Key Insight:** At exactly `2.00 bpp`, legacy `QMR-200`'s calibrated `EchoCorrected` low-rank adapters + flexible unconstrained MAP-B outperformed manual rigid floors; meanwhile uniform `INT2-Hadamard` at `2.252 bpp` remains higher accuracy (`11/12` eff.), making WGSL `INT2`/`INT3` acceleration high-impact!
+
+---
+
+## 6. TITAN V Acceleration & Full 14B Quality-vs-BPP Empirical Curve (`titan-suite-v1`)
+
+Removed shared-memory `x_tile` staging and inner-loop `workgroupBarrier()` calls from `MATVEC_INT2_ASYM_WGSL` and `MATVEC_INT3_ASYM_WGSL` (`crates/qml-hardware/src/lib.rs`, L1 unrolled `vector[c]` reads, verified CPU/GPU `< 1e-4`), and replaced the hardcoded `.min(4096)` cap with configurable `--context-limit` + `QCoreLoadOptions` VRAM KV budget tracking.
+
+| Variant | Complete BPP | Size | Context | KV VRAM | Score | Decode tok/s | TTFT (ms) | Notes |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **`INT3-Hadamard`** (`int3.qmf`) | 3.252 | 5.59 GiB | 2048 | 198 MiB | **11/12 (91.7%)** | **4.22** (+7.4%) | **9,145.7** (-9.3%) | Baseline `3.92 tok/s` @ `10,088.5 ms` TTFT (`ctx=1024`) |
+| **`INT2-Hadamard`** (`int2.qmf`) | 2.252 | 3.87 GiB | 2048 | 198 MiB | **11/12 (91.7%)** | **8.20** (+5.9%) | **4,479.0** (-9.2%) | Baseline `7.74 tok/s` @ `4,933.7 ms` TTFT (`ctx=1024`) |
+| **`QMR-200`** (`qmr200.qmf`) | 2.000 | 3.44 GiB | **4096** | 396 MiB | **10/12 (83.3%)** | **13.85** | **3,530.6** | Zero loops at 4096 context (`18.1 s` cold load) |
+| **`14B-Ternary`** (`ternary_hadamard`) | 1.727 | 2.97 GiB | 2048 | 198 MiB | **7/12 (58.3%)** | **15.90** | **3,099.4** | **Observed sub-2-bpp cliff**: lost syllogism, Maya comprehension, `900 requests` |
+
+See [`experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json`](../experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json).
+

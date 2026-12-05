@@ -33,6 +33,14 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QCoreLoadOptions {
+    /// Explicit context window override (`None` = `auto` VRAM-safe budgeting).
+    pub context_limit_override: Option<usize>,
+    /// Optional explicit VRAM budget in bytes (`None` = automatic budget heuristic).
+    pub vram_budget_bytes: Option<u64>,
+}
+
 /// Architecture hyperparameters for a Llama-style decoder-only transformer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransformerConfig {
@@ -171,6 +179,40 @@ impl TransformerConfig {
 
     pub fn head_dim(&self) -> usize {
         self.hidden_size / self.num_heads
+    }
+
+    /// Estimate exact INT8 GPU KV-cache bytes required per context position across all layers.
+    pub fn int8_kv_bytes_per_token(&self) -> u64 {
+        let kv_dim = self.num_kv_heads * self.head_dim();
+        let data_bytes = (kv_dim as u64).saturating_mul(2);
+        let scale_bytes = (self.num_kv_heads as u64).saturating_mul(8);
+        (self.num_layers as u64).saturating_mul(data_bytes + scale_bytes)
+    }
+
+    /// Select effective context window length honoring an explicit override or VRAM-safe auto rung.
+    pub fn resolve_context_limit(
+        &self,
+        vram_weight_bytes: u64,
+        options: QCoreLoadOptions,
+    ) -> usize {
+        if let Some(explicit) = options.context_limit_override {
+            return explicit.max(1);
+        }
+        if self.max_seq_len <= 4096 {
+            return self.max_seq_len;
+        }
+        let budget_bytes = options.vram_budget_bytes.unwrap_or(7_247_757_312);
+        let overhead_bytes: u64 = 550 * 1024 * 1024;
+        let kv_avail =
+            budget_bytes.saturating_sub(vram_weight_bytes.saturating_add(overhead_bytes));
+        let bpt = self.int8_kv_bytes_per_token().max(1);
+        let max_affordable = (kv_avail / bpt) as usize;
+        for &rung in &[8192usize, 4096, 2048, 1024, 512] {
+            if rung <= self.max_seq_len && rung <= max_affordable {
+                return rung;
+            }
+        }
+        self.max_seq_len.min(1024)
     }
 
     /// Admit the supported unscaled Llama/Qwen2 subset of Hugging Face configurations.
@@ -831,7 +873,7 @@ fn try_build_gpu_full(
         num_kv_heads: config.num_kv_heads,
         rms_norm_eps: config.rms_norm_eps,
         rope_theta: config.rope_theta,
-        max_kv_len: config.max_seq_len.min(4096),
+        max_kv_len: config.max_seq_len,
     };
     GpuFullModel::new(engine, full_cfg, specs, final_norm.to_vec(), lm_full)
         .map(Arc::new)
@@ -929,9 +971,20 @@ impl QCoreModel {
         config: TransformerConfig,
         backend: QCoreBackend,
     ) -> Result<Self, RuntimeError> {
+        Self::from_qmf_with_options(archive, config, backend, QCoreLoadOptions::default())
+    }
+
+    /// Load an executable model from a validated QMF v1 archive with explicit backend and load options.
+    pub fn from_qmf_with_options(
+        archive: &QmfArchiveV1,
+        config: TransformerConfig,
+        backend: QCoreBackend,
+        options: QCoreLoadOptions,
+    ) -> Result<Self, RuntimeError> {
         Self::build_model(
             config,
             backend,
+            options,
             |name, cache| archive.load_operator_cached(name, cache),
             |name| archive.load_vector_f64(name),
             |name, expected| {
@@ -962,7 +1015,20 @@ impl QCoreModel {
         config: TransformerConfig,
         backend: QCoreBackend,
     ) -> Result<Self, RuntimeError> {
+        Self::from_qmf_reader_with_options(reader, config, backend, QCoreLoadOptions::default())
+    }
+
+    /// Load an executable model lazily from a file-backed [`QmfFileReader`] with explicit load options.
+    pub fn from_qmf_reader_with_options<R: std::io::Read + std::io::Seek>(
+        reader: &mut QmfFileReader<R>,
+        mut config: TransformerConfig,
+        backend: QCoreBackend,
+        options: QCoreLoadOptions,
+    ) -> Result<Self, RuntimeError> {
         let mut latent_cache = QmfLatentCache::new();
+        if let Some(ctx_override) = options.context_limit_override {
+            config.max_seq_len = ctx_override.max(1);
+        }
         config.validate()?;
         let (mut gpu_ctx, gpu_init_err) = match backend {
             QCoreBackend::Cpu => (None, None),
@@ -1068,6 +1134,9 @@ impl QCoreModel {
             ))
         };
 
+        config.max_seq_len = config
+            .resolve_context_limit(gpu_ctx.as_ref().map_or(0, |c| c.vram_weight_bytes), options);
+
         let wants_full = matches!(backend, QCoreBackend::Auto | QCoreBackend::GpuFull);
         let (gpu_full, full_fallback_reason) = if wants_full {
             if let Some(ctx) = gpu_ctx.as_ref() {
@@ -1139,8 +1208,9 @@ impl QCoreModel {
     }
 
     fn build_model<FOp, FVec>(
-        config: TransformerConfig,
+        mut config: TransformerConfig,
         backend: QCoreBackend,
+        options: QCoreLoadOptions,
         load_op: FOp,
         load_vec: FVec,
         load_bias: impl Fn(&str, usize) -> Result<Option<Vec<f64>>, RuntimeError>,
@@ -1149,6 +1219,9 @@ impl QCoreModel {
         FOp: Fn(&str, &mut QmfLatentCache) -> Result<QmfOperator, QmfError>,
         FVec: Fn(&str) -> Result<Vec<f64>, QmfError>,
     {
+        if let Some(ctx_override) = options.context_limit_override {
+            config.max_seq_len = ctx_override.max(1);
+        }
         config.validate()?;
         let mut latent_cache = QmfLatentCache::new();
         let (mut gpu_ctx, gpu_init_err) = match backend {
@@ -1245,6 +1318,9 @@ impl QCoreModel {
         } else {
             Arc::new(wrap_op(load_op("lm_head.weight", &mut latent_cache)?))
         };
+
+        config.max_seq_len = config
+            .resolve_context_limit(gpu_ctx.as_ref().map_or(0, |c| c.vram_weight_bytes), options);
 
         let wants_full = matches!(backend, QCoreBackend::Auto | QCoreBackend::GpuFull);
         let (gpu_full, full_fallback_reason) = if wants_full {
@@ -1355,7 +1431,7 @@ impl QCoreModel {
                 KvCacheMode::Int8 => GpuKvMode::Int8,
             };
             let gkv = cache.gpu_kv.get_or_insert_with(|| {
-                full.create_kv_cache_with_mode(self.config.max_seq_len.min(4096), gpu_kv_mode)
+                full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
             });
             return full
                 .forward_embedding(&embed, position, gkv)
@@ -2954,5 +3030,36 @@ mod aegis_projection_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn context_limit_override_and_vram_auto_budgeting_work_for_8gb_gpu() {
+        let cfg = TransformerConfig {
+            vocab_size: 152_064,
+            hidden_size: 5120,
+            intermediate_size: 13_824,
+            num_layers: 48,
+            num_heads: 40,
+            num_kv_heads: 8,
+            rms_norm_eps: 1e-6,
+            rope_theta: 1_000_000.0,
+            max_seq_len: 32_768,
+            tie_word_embeddings: false,
+        };
+        // 3.14 GiB weights -> plenty of headroom for 8192 INT8 KV (~790 MiB) in 6.75 GiB budget.
+        let ctx_3g = cfg.resolve_context_limit(3_376_000_000, QCoreLoadOptions::default());
+        assert_eq!(ctx_3g, 8192);
+        // 5.85 GiB weights -> only fits 2048 INT8 KV safely within 6.75 GiB budget.
+        let ctx_6g = cfg.resolve_context_limit(6_280_000_000, QCoreLoadOptions::default());
+        assert_eq!(ctx_6g, 2048);
+        // Explicit override always honored verbatim.
+        let ctx_explicit = cfg.resolve_context_limit(
+            3_376_000_000,
+            QCoreLoadOptions {
+                context_limit_override: Some(4096),
+                vram_budget_bytes: None,
+            },
+        );
+        assert_eq!(ctx_explicit, 4096);
     }
 }

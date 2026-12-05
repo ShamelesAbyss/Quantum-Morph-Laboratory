@@ -94,6 +94,8 @@ pub struct QHubConfig {
     pub prefer_int8_kv: bool,
     #[serde(default)]
     pub idle_unload_secs: Option<u64>,
+    #[serde(default)]
+    pub context_limit_override: Option<usize>,
 }
 
 fn default_serve_port() -> u16 {
@@ -113,6 +115,7 @@ impl Default for QHubConfig {
             prefer_gpu: true,
             prefer_int8_kv: true,
             idle_unload_secs: Some(900),
+            context_limit_override: None,
         }
     }
 }

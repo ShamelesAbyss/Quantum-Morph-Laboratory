@@ -1,7 +1,7 @@
 //! Public NEXUS CLI commands for QML Serve daemon & Q-Hub model ecosystem:
 //! `serve`, `status`, `ps`, `stop`, `pull`, `import`, `list`, `show`, `rm`, `run`.
 
-use qml_runtime::{KvCacheMode, QCoreBackend};
+use qml_runtime::{KvCacheMode, QCoreBackend, QCoreLoadOptions};
 use qml_serve::{
     ChatCompletionRequest, ChatMessage, CoreInferenceService, DEFAULT_SERVE_PORT, DaemonOptions,
     HuggingFaceClient, ModelRegistry, QmlServeClient, default_app_data_dir, read_daemon_discovery,
@@ -45,6 +45,7 @@ pub fn run_serve(args: Vec<String>) -> ExitCode {
     let mut backend = QCoreBackend::Auto;
     let mut kv_mode = KvCacheMode::Int8;
     let mut idle_unload_secs: Option<u64> = Some(900);
+    let mut context_limit: Option<usize> = None;
     let mut require_auth = true;
 
     let mut i = 0;
@@ -133,6 +134,23 @@ pub fn run_serve(args: Vec<String>) -> ExitCode {
                     }
                 }
             }
+            "--context-limit" => {
+                i += 1;
+                match args.get(i).map(String::as_str) {
+                    Some("auto") => context_limit = None,
+                    Some(v) => match v.parse::<usize>() {
+                        Ok(n) if (256..=131_072).contains(&n) => context_limit = Some(n),
+                        _ => {
+                            eprintln!("--context-limit expects 'auto' or 256..131072");
+                            return ExitCode::from(2);
+                        }
+                    },
+                    None => {
+                        eprintln!("--context-limit requires a value");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             "--no-auth" => require_auth = false,
             other => {
                 eprintln!("unknown option for serve: {other}");
@@ -177,7 +195,13 @@ pub fn run_serve(args: Vec<String>) -> ExitCode {
         });
         println!("Loading '{id}' into Q-Core ({backend:?}, kv={kv_mode:?})...");
         let t0 = Instant::now();
-        match CoreInferenceService::load_with_kv_mode(id, &qmf, &cfg, &tok, backend, kv_mode) {
+        let load_opts = QCoreLoadOptions {
+            context_limit_override: context_limit.or(reg.config.context_limit_override),
+            vram_budget_bytes: None,
+        };
+        match CoreInferenceService::load_with_options(
+            id, &qmf, &cfg, &tok, backend, kv_mode, load_opts,
+        ) {
             Ok(svc) => {
                 println!(
                     "Loaded '{}' in {:.2}s on {} (VRAM {:.1} MiB)",
@@ -208,13 +232,18 @@ pub fn run_serve(args: Vec<String>) -> ExitCode {
             entry.id
         );
         let t0 = Instant::now();
-        match CoreInferenceService::load_with_kv_mode(
+        let load_opts = QCoreLoadOptions {
+            context_limit_override: context_limit.or(reg.config.context_limit_override),
+            vram_budget_bytes: None,
+        };
+        match CoreInferenceService::load_with_options(
             entry.id.clone(),
             &entry.qmf_path,
             &entry.config_path,
             &entry.tokenizer_path,
             backend,
             kv_mode,
+            load_opts,
         ) {
             Ok(svc) => {
                 println!(
@@ -954,6 +983,7 @@ pub fn run_chat_session(args: Vec<String>) -> ExitCode {
     let mut port: Option<u16> = None;
     let mut backend = QCoreBackend::Auto;
     let mut kv_mode = KvCacheMode::Int8;
+    let mut context_limit: Option<usize> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -1006,6 +1036,23 @@ pub fn run_chat_session(args: Vec<String>) -> ExitCode {
                     }
                 }
             }
+            "--context-limit" => {
+                i += 1;
+                match args.get(i).map(String::as_str) {
+                    Some("auto") => context_limit = None,
+                    Some(v) => match v.parse::<usize>() {
+                        Ok(n) if (256..=131_072).contains(&n) => context_limit = Some(n),
+                        _ => {
+                            eprintln!("--context-limit expects 'auto' or 256..131072");
+                            return ExitCode::from(2);
+                        }
+                    },
+                    None => {
+                        eprintln!("--context-limit requires a value");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             s if !s.starts_with("--") && model.is_none() => model = Some(s.to_owned()),
             other => {
                 eprintln!("unknown option for run: {other}");
@@ -1046,13 +1093,18 @@ pub fn run_chat_session(args: Vec<String>) -> ExitCode {
     };
     println!("Loading '{}' ({backend:?}, kv={kv_mode:?})...", entry.id);
     let t0 = Instant::now();
-    let svc = match CoreInferenceService::load_with_kv_mode(
+    let load_opts = QCoreLoadOptions {
+        context_limit_override: context_limit.or(reg.config.context_limit_override),
+        vram_budget_bytes: None,
+    };
+    let svc = match CoreInferenceService::load_with_options(
         entry.id.clone(),
         &entry.qmf_path,
         &entry.config_path,
         &entry.tokenizer_path,
         backend,
         kv_mode,
+        load_opts,
     ) {
         Ok(s) => s,
         Err(err) => {

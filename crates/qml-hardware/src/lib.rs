@@ -760,8 +760,8 @@ fn pack_u16_u32(vals: &[u16]) -> Vec<u32> {
     out
 }
 
-/// Warp-cooperative coalesced tiled division-free 2-bit asymmetric (`INT2_ASYM`) WGSL shader.
-/// Cooperatively caches 512 input floats in shared memory (`x_tile`) across all 8 rows/workgroup.
+/// Warp-cooperative barrier-free 2-bit asymmetric (`INT2_ASYM`) WGSL shader.
+/// Reads input vector elements directly through GPU L1/constant cache with zero inner-loop barriers.
 const MATVEC_INT2_ASYM_WGSL: &str = r#"
 struct Dims {
     rows: u32,
@@ -777,7 +777,6 @@ struct Dims {
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
 var<workgroup> sh: array<f32, 256>;
-var<workgroup> x_tile: array<f32, 512>;
 
 @compute @workgroup_size(32, 8)
 fn main(
@@ -785,65 +784,74 @@ fn main(
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
     let lane = lid.x;
-    let tid = lid.y * 32u + lane;
     let row = wid.x * 8u + lid.y;
-    let cols = dims.cols;
-    let gsize = dims.group_size;
-    let gshift = dims.group_shift;
     var acc: f32 = 0.0;
-    if (gshift >= 4u && (cols & 15u) == 0u) {
-        let gpr = (cols + gsize - 1u) >> gshift;
-        let row_g = row * gpr;
-        let wpr = cols >> 4u;
-        let row_w = row * wpr;
-        let w_shift = gshift - 4u;
-        var tile_w: u32 = 0u;
-        while (tile_w < wpr) {
-            let tile_c = tile_w << 4u;
-            let c0 = tile_c + tid;
-            let c1 = c0 + 256u;
-            if (c0 < cols) { x_tile[tid] = vector[c0]; } else { x_tile[tid] = 0.0; }
-            if (c1 < cols) { x_tile[tid + 256u] = vector[c1]; } else { x_tile[tid + 256u] = 0.0; }
-            workgroupBarrier();
-            let w = tile_w + lane;
-            if (row < dims.rows && w < wpr) {
+    if (row < dims.rows) {
+        let cols = dims.cols;
+        let gsize = dims.group_size;
+        let gshift = dims.group_shift;
+        if (gshift >= 4u && (cols & 15u) == 0u) {
+            let gpr = (cols + gsize - 1u) >> gshift;
+            let row_g = row * gpr;
+            let wpr = cols >> 4u;
+            let row_w = row * wpr;
+            let w_shift = gshift - 4u;
+            var w = lane;
+            while (w < wpr) {
                 let word = packed_codes[row_w + w];
                 let sm = unpack2x16float(scale_mins[row_g + (w >> w_shift)]);
-                let xb = lane << 4u;
+                let c0 = w << 4u;
                 var qx: f32 = 0.0;
                 var xsum: f32 = 0.0;
-                var b = word;
-                for (var k: u32 = 0u; k < 16u; k = k + 1u) {
-                    let xv = x_tile[xb + k];
-                    qx = qx + f32(b & 3u) * xv;
-                    xsum = xsum + xv;
-                    b = b >> 2u;
-                }
+
+                let x0 = vector[c0];       let x1 = vector[c0 + 1u];
+                let x2 = vector[c0 + 2u];  let x3 = vector[c0 + 3u];
+                qx = qx + f32(word & 3u) * x0 + f32((word >> 2u) & 3u) * x1
+                    + f32((word >> 4u) & 3u) * x2 + f32((word >> 6u) & 3u) * x3;
+                xsum = xsum + x0 + x1 + x2 + x3;
+
+                let x4 = vector[c0 + 4u];  let x5 = vector[c0 + 5u];
+                let x6 = vector[c0 + 6u];  let x7 = vector[c0 + 7u];
+                qx = qx + f32((word >> 8u) & 3u) * x4 + f32((word >> 10u) & 3u) * x5
+                    + f32((word >> 12u) & 3u) * x6 + f32((word >> 14u) & 3u) * x7;
+                xsum = xsum + x4 + x5 + x6 + x7;
+
+                let x8 = vector[c0 + 8u];  let x9 = vector[c0 + 9u];
+                let x10 = vector[c0 + 10u]; let x11 = vector[c0 + 11u];
+                qx = qx + f32((word >> 16u) & 3u) * x8 + f32((word >> 18u) & 3u) * x9
+                    + f32((word >> 20u) & 3u) * x10 + f32((word >> 22u) & 3u) * x11;
+                xsum = xsum + x8 + x9 + x10 + x11;
+
+                let x12 = vector[c0 + 12u]; let x13 = vector[c0 + 13u];
+                let x14 = vector[c0 + 14u]; let x15 = vector[c0 + 15u];
+                qx = qx + f32((word >> 24u) & 3u) * x12 + f32((word >> 26u) & 3u) * x13
+                    + f32((word >> 28u) & 3u) * x14 + f32((word >> 30u) & 3u) * x15;
+                xsum = xsum + x12 + x13 + x14 + x15;
+
                 acc = acc + sm.x * qx + sm.y * xsum;
+                w = w + 32u;
             }
-            workgroupBarrier();
-            tile_w = tile_w + 32u;
-        }
-    } else if (row < dims.rows) {
-        let gpr = (cols + gsize - 1u) / gsize;
-        let row_g = row * gpr;
-        let prb = (cols + 3u) / 4u;
-        let row_byte_base = row * prb;
-        var b = lane;
-        while (b < prb) {
-            let b_idx = row_byte_base + b;
-            let word = packed_codes[b_idx >> 2u];
-            let bval = (word >> ((b_idx & 3u) * 8u)) & 0xFFu;
-            let c0 = b << 2u;
-            for (var k: u32 = 0u; k < 4u; k = k + 1u) {
-                let c = c0 + k;
-                if (c < cols) {
-                    let sm = unpack2x16float(scale_mins[row_g + (c / gsize)]);
-                    let q = f32((bval >> (k * 2u)) & 3u);
-                    acc = acc + (sm.x * q + sm.y) * vector[c];
+        } else {
+            let gpr = (cols + gsize - 1u) / gsize;
+            let row_g = row * gpr;
+            let prb = (cols + 3u) / 4u;
+            let row_byte_base = row * prb;
+            var b = lane;
+            while (b < prb) {
+                let b_idx = row_byte_base + b;
+                let word = packed_codes[b_idx >> 2u];
+                let bval = (word >> ((b_idx & 3u) * 8u)) & 0xFFu;
+                let c0 = b << 2u;
+                for (var k: u32 = 0u; k < 4u; k = k + 1u) {
+                    let c = c0 + k;
+                    if (c < cols) {
+                        let sm = unpack2x16float(scale_mins[row_g + (c / gsize)]);
+                        let q = f32((bval >> (k * 2u)) & 3u);
+                        acc = acc + (sm.x * q + sm.y) * vector[c];
+                    }
                 }
+                b = b + 32u;
             }
-            b = b + 32u;
         }
     }
     let sb = lid.y * 32u;
@@ -863,8 +871,8 @@ fn main(
 }
 "#;
 
-/// Warp-cooperative coalesced tiled division-free 3-bit asymmetric (`INT3_ASYM`) WGSL shader.
-/// Cooperatively caches 256 input floats in shared memory (`x_tile`) across all 8 rows/workgroup.
+/// Warp-cooperative barrier-free 3-bit asymmetric (`INT3_ASYM`) WGSL shader.
+/// Reads input vector elements directly through GPU L1/constant cache with zero inner-loop barriers.
 const MATVEC_INT3_ASYM_WGSL: &str = r#"
 struct Dims {
     rows: u32,
@@ -880,7 +888,6 @@ struct Dims {
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 
 var<workgroup> sh: array<f32, 256>;
-var<workgroup> x_tile: array<f32, 256>;
 
 @compute @workgroup_size(32, 8)
 fn main(
@@ -888,26 +895,21 @@ fn main(
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
     let lane = lid.x;
-    let tid = lid.y * 32u + lane;
     let row = wid.x * 8u + lid.y;
-    let cols = dims.cols;
-    let gsize = dims.group_size;
-    let gshift = dims.group_shift;
-    let num_blks = (cols + 7u) / 8u;
-    let prb = num_blks * 3u;
-    let row_byte_base = row * prb;
     var acc: f32 = 0.0;
-    if (gshift >= 3u && (cols & 7u) == 0u) {
-        let gpr = (cols + gsize - 1u) >> gshift;
-        let row_g = row * gpr;
-        let b_shift = gshift - 3u;
-        var tile_b: u32 = 0u;
-        while (tile_b < num_blks) {
-            let ci = (tile_b << 3u) + tid;
-            if (ci < cols) { x_tile[tid] = vector[ci]; } else { x_tile[tid] = 0.0; }
-            workgroupBarrier();
-            let blk = tile_b + lane;
-            if (row < dims.rows && blk < num_blks) {
+    if (row < dims.rows) {
+        let cols = dims.cols;
+        let gsize = dims.group_size;
+        let gshift = dims.group_shift;
+        let num_blks = (cols + 7u) / 8u;
+        let prb = num_blks * 3u;
+        let row_byte_base = row * prb;
+        if (gshift >= 3u && (cols & 7u) == 0u) {
+            let gpr = (cols + gsize - 1u) >> gshift;
+            let row_g = row * gpr;
+            let b_shift = gshift - 3u;
+            var blk = lane;
+            while (blk < num_blks) {
                 let b0 = row_byte_base + blk * 3u;
                 let wi = b0 >> 2u;
                 let rem = b0 & 3u;
@@ -922,48 +924,54 @@ fn main(
                     bits = (packed_codes[wi] >> 24u) | (packed_codes[wi + 1u] << 8u);
                 }
                 let sm = unpack2x16float(scale_mins[row_g + (blk >> b_shift)]);
-                let xb = lane << 3u;
-                var qx: f32 = 0.0;
-                var xsum: f32 = 0.0;
+                let c0 = blk << 3u;
+
+                let x0 = vector[c0];      let x1 = vector[c0 + 1u];
+                let x2 = vector[c0 + 2u]; let x3 = vector[c0 + 3u];
+                let x4 = vector[c0 + 4u]; let x5 = vector[c0 + 5u];
+                let x6 = vector[c0 + 6u]; let x7 = vector[c0 + 7u];
+
+                let qx = f32(bits & 7u) * x0
+                    + f32((bits >> 3u) & 7u) * x1
+                    + f32((bits >> 6u) & 7u) * x2
+                    + f32((bits >> 9u) & 7u) * x3
+                    + f32((bits >> 12u) & 7u) * x4
+                    + f32((bits >> 15u) & 7u) * x5
+                    + f32((bits >> 18u) & 7u) * x6
+                    + f32((bits >> 21u) & 7u) * x7;
+                let xsum = x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7;
+                acc = acc + sm.x * qx + sm.y * xsum;
+                blk = blk + 32u;
+            }
+        } else {
+            let gpr = (cols + gsize - 1u) / gsize;
+            let row_g = row * gpr;
+            var blk = lane;
+            while (blk < num_blks) {
+                let b0 = row_byte_base + blk * 3u;
+                let wi = b0 >> 2u;
+                let rem = b0 & 3u;
+                var bits: u32 = 0u;
+                if (rem == 0u) {
+                    bits = packed_codes[wi];
+                } else if (rem == 1u) {
+                    bits = packed_codes[wi] >> 8u;
+                } else if (rem == 2u) {
+                    bits = (packed_codes[wi] >> 16u) | (packed_codes[wi + 1u] << 16u);
+                } else {
+                    bits = (packed_codes[wi] >> 24u) | (packed_codes[wi + 1u] << 8u);
+                }
+                let c0 = blk << 3u;
                 for (var k: u32 = 0u; k < 8u; k = k + 1u) {
-                    let xv = x_tile[xb + k];
-                    qx = qx + f32(bits & 7u) * xv;
-                    xsum = xsum + xv;
+                    let c = c0 + k;
+                    if (c < cols) {
+                        let sm = unpack2x16float(scale_mins[row_g + (c / gsize)]);
+                        acc = acc + (sm.x * f32(bits & 7u) + sm.y) * vector[c];
+                    }
                     bits = bits >> 3u;
                 }
-                acc = acc + sm.x * qx + sm.y * xsum;
+                blk = blk + 32u;
             }
-            workgroupBarrier();
-            tile_b = tile_b + 32u;
-        }
-    } else if (row < dims.rows) {
-        let gpr = (cols + gsize - 1u) / gsize;
-        let row_g = row * gpr;
-        var blk = lane;
-        while (blk < num_blks) {
-            let b0 = row_byte_base + blk * 3u;
-            let wi = b0 >> 2u;
-            let rem = b0 & 3u;
-            var bits: u32 = 0u;
-            if (rem == 0u) {
-                bits = packed_codes[wi];
-            } else if (rem == 1u) {
-                bits = packed_codes[wi] >> 8u;
-            } else if (rem == 2u) {
-                bits = (packed_codes[wi] >> 16u) | (packed_codes[wi + 1u] << 16u);
-            } else {
-                bits = (packed_codes[wi] >> 24u) | (packed_codes[wi + 1u] << 8u);
-            }
-            let c0 = blk << 3u;
-            for (var k: u32 = 0u; k < 8u; k = k + 1u) {
-                let c = c0 + k;
-                if (c < cols) {
-                    let sm = unpack2x16float(scale_mins[row_g + (c / gsize)]);
-                    acc = acc + (sm.x * f32(bits & 7u) + sm.y) * vector[c];
-                }
-                bits = bits >> 3u;
-            }
-            blk = blk + 32u;
         }
     }
     let sb = lid.y * 32u;

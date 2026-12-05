@@ -586,13 +586,19 @@ fn run_inference_worker(
                 if let Ok(mut g) = control.loaded.write() {
                     *g = None;
                 }
-                match CoreInferenceService::load_with_kv_mode(
+                let reg = ModelRegistry::load_default();
+                let opts = qml_runtime::QCoreLoadOptions {
+                    context_limit_override: reg.config.context_limit_override,
+                    vram_budget_bytes: None,
+                };
+                match CoreInferenceService::load_with_options(
                     model_id,
                     qmf_path,
                     config_path,
                     tokenizer_path,
                     backend,
                     kv_mode,
+                    opts,
                 ) {
                     Ok(svc) => {
                         let snap = snapshot_from_service(&svc);

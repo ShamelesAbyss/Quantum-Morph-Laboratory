@@ -1,5 +1,5 @@
 use qml_format::{QmfBudget, QmfRepresentation, inspect_qmf_v1_header};
-use qml_runtime::{GenerationFinishReason, KvCacheMode, QCoreBackend};
+use qml_runtime::{GenerationFinishReason, KvCacheMode, QCoreBackend, QCoreLoadOptions};
 use qml_serve::{
     ChatCompletionRequest, ChatMessage, CoreInferenceService, ModelRegistry, default_app_data_dir,
 };
@@ -22,6 +22,7 @@ Options:
   --suite NAME         Evaluation suite (default: titan-suite-v1)
   --backend MODE       auto | gpu | gpu-hybrid | cpu (default: auto)
   --kv-cache MODE      int8 | fp32 (default: int8 for gpu, fp64 for cpu)
+  --context-limit N    Override context length (e.g. 2048, 4096, 8192, or auto)
   --max-tokens N       Max tokens per benchmark prompt (default: 256)
   --temperature F      Sampling temperature (default: 0.0 greedy deterministic)
   --json               Print full JSON report to stdout
@@ -696,6 +697,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     let mut backend = QCoreBackend::Auto;
     let mut backend_label = "auto".to_owned();
     let mut kv_override: Option<KvCacheMode> = None;
+    let mut context_limit: Option<usize> = None;
     let mut max_tokens: usize = 256;
     let mut temperature: f64 = 0.0;
     let mut print_json = false;
@@ -750,6 +752,23 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
                     }
                     other => {
                         eprintln!("invalid --kv-cache {other:?} (expected int8 or fp32)");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            "--context-limit" => {
+                i += 1;
+                match args.get(i).map(String::as_str) {
+                    Some("auto") => context_limit = None,
+                    Some(v) => match v.parse::<usize>() {
+                        Ok(n) if (256..=131_072).contains(&n) => context_limit = Some(n),
+                        _ => {
+                            eprintln!("--context-limit expects 'auto' or 256..131072");
+                            return ExitCode::from(2);
+                        }
+                    },
+                    None => {
+                        eprintln!("--context-limit requires a value");
                         return ExitCode::from(2);
                     }
                 }
@@ -836,13 +855,18 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     }
 
     let load_start = Instant::now();
-    let service = match CoreInferenceService::load_with_kv_mode(
+    let load_opts = QCoreLoadOptions {
+        context_limit_override: context_limit,
+        vram_budget_bytes: None,
+    };
+    let service = match CoreInferenceService::load_with_options(
         &model_id,
         &qmf_path,
         &config_path,
         &tokenizer_path,
         backend,
         kv_mode,
+        load_opts,
     ) {
         Ok(s) => s,
         Err(err) => {

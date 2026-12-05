@@ -1,7 +1,7 @@
 use qml_format::{QmfBudget, QmfFileReader};
 use qml_runtime::{
     GenerationFinishReason, GenerationResult, KvCacheMode, QCoreBackend, QCoreBackendStats,
-    QCoreModel, SamplingParams, SessionKvCache, TransformerConfig,
+    QCoreLoadOptions, QCoreModel, SamplingParams, SessionKvCache, TransformerConfig,
 };
 use qml_tokenizer::BpeTokenizer;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -277,6 +277,27 @@ impl CoreInferenceService {
         backend: QCoreBackend,
         kv_mode: KvCacheMode,
     ) -> Result<Self, String> {
+        Self::load_with_options(
+            model_id,
+            qmf_path,
+            config_path,
+            tokenizer_path,
+            backend,
+            kv_mode,
+            QCoreLoadOptions::default(),
+        )
+    }
+
+    /// Load a local model bundle with an explicit [`QCoreBackend`], [`KvCacheMode`], and [`QCoreLoadOptions`].
+    pub fn load_with_options(
+        model_id: impl Into<String>,
+        qmf_path: impl AsRef<Path>,
+        config_path: impl AsRef<Path>,
+        tokenizer_path: impl AsRef<Path>,
+        backend: QCoreBackend,
+        kv_mode: KvCacheMode,
+        options: QCoreLoadOptions,
+    ) -> Result<Self, String> {
         let config_path = config_path.as_ref();
         let config_size = fs::metadata(config_path)
             .map_err(|err| {
@@ -295,7 +316,7 @@ impl CoreInferenceService {
                 config_path.display()
             )
         })?;
-        let config = TransformerConfig::from_hf_config_bytes(&config_bytes)
+        let mut config = TransformerConfig::from_hf_config_bytes(&config_bytes)
             .map_err(|err| format!("Q-Core rejected runtime config: {err}"))?;
         let tokenizer = BpeTokenizer::from_file(tokenizer_path)
             .map_err(|err| format!("cannot load supported tokenizer: {err}"))?;
@@ -312,8 +333,10 @@ impl CoreInferenceService {
         })?;
         let mut reader = QmfFileReader::open(qmf_file, &QmfBudget::default())
             .map_err(|err| format!("Q-Core rejected QMF container: {err}"))?;
-        let model = QCoreModel::from_qmf_reader_with_backend(&mut reader, config.clone(), backend)
-            .map_err(|err| format!("Q-Core model load failed: {err}"))?;
+        let model =
+            QCoreModel::from_qmf_reader_with_options(&mut reader, config.clone(), backend, options)
+                .map_err(|err| format!("Q-Core model load failed: {err}"))?;
+        config.max_seq_len = model.config().max_seq_len;
         let session = Mutex::new(SessionState {
             session_key: None,
             kv: SessionKvCache::new(config.num_layers, kv_mode),

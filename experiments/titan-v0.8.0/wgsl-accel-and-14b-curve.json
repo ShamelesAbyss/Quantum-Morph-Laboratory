@@ -1,0 +1,112 @@
+{
+  "campaign": "PROJECT TITAN (v0.8.0)",
+  "section": "TITAN V WGSL Acceleration & 14B Quality-vs-BPP Empirical Curve",
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU (7.76 GiB VRAM, Vulkan)",
+    "cpu": "Intel Core i9-14900HX (32T)",
+    "ram": "32 GB DDR5"
+  },
+  "wgsl_barrier_removal": {
+    "change": "Removed shared-memory x_tile staging and two inner-loop workgroupBarrier() calls per 32-word tile in MATVEC_INT2_ASYM_WGSL and MATVEC_INT3_ASYM_WGSL, reading vector[c] directly via L1 cache with 4-way word unrolling.",
+    "parity_verified": "cargo test -p qml-hardware (2/2 tests pass, CPU/GPU parity < 1e-4)",
+    "int2_hadamard": {
+      "complete_bpp": 2.25178167989313,
+      "qmf_bytes": 4157361402,
+      "before": {
+        "context_limit": 1024,
+        "mean_decode_tok_s": 7.74498501658847,
+        "mean_ttft_ms": 4933.662833333333
+      },
+      "after": {
+        "context_limit": 2048,
+        "vram_weight_bytes": 3938384144,
+        "vram_kv_bytes_peak": 207618048,
+        "passed_cases": 11,
+        "total_cases": 12,
+        "repetition_failures": 0,
+        "mean_decode_tok_s": 8.201426763057514,
+        "median_decode_tok_s": 7.822541553796276,
+        "mean_ttft_ms": 4479.023833333333,
+        "cold_load_ms": 9091.9137
+      },
+      "decode_speedup_pct": 5.89,
+      "ttft_reduction_pct": 9.21
+    },
+    "int3_hadamard": {
+      "complete_bpp": 3.2517247857777125,
+      "qmf_bytes": 6003510569,
+      "before": {
+        "context_limit": 1024,
+        "mean_decode_tok_s": 3.924350759152018,
+        "mean_ttft_ms": 10088.528666666667
+      },
+      "after": {
+        "context_limit": 2048,
+        "vram_weight_bytes": 5687212304,
+        "vram_kv_bytes_peak": 207618048,
+        "passed_cases": 11,
+        "total_cases": 12,
+        "repetition_failures": 0,
+        "mean_decode_tok_s": 4.2156123731190895,
+        "median_decode_tok_s": 3.9625225014363457,
+        "mean_ttft_ms": 9145.702583333334,
+        "cold_load_ms": 26526.32
+      },
+      "decode_speedup_pct": 7.42,
+      "ttft_reduction_pct": 9.35
+    },
+    "qmr200_ctx4096": {
+      "complete_bpp": 1.999998295467663,
+      "qmf_bytes": 3692505269,
+      "context_limit": 4096,
+      "vram_weight_bytes": 3376217200,
+      "vram_kv_bytes_peak": 415236096,
+      "passed_cases": 10,
+      "total_cases": 12,
+      "repetition_failures": 0,
+      "mean_decode_tok_s": 13.851154462216314,
+      "median_decode_tok_s": 13.248723507131551,
+      "mean_ttft_ms": 3530.6432499999996,
+      "cold_load_ms": 18105.7301
+    }
+  },
+  "qwen25_14b_empirical_curve": [
+    {
+      "variant": "qwen25-14b-int3",
+      "complete_bpp": 3.2517,
+      "passed": 11,
+      "total": 12,
+      "pass_rate": 0.9167,
+      "decode_tok_s": 4.2156,
+      "vram_weight_bytes": 5687212304
+    },
+    {
+      "variant": "qwen25-14b-int2",
+      "complete_bpp": 2.2518,
+      "passed": 11,
+      "total": 12,
+      "pass_rate": 0.9167,
+      "decode_tok_s": 8.2014,
+      "vram_weight_bytes": 3938384144
+    },
+    {
+      "variant": "qwen25-14b-qmr200",
+      "complete_bpp": 2.0000,
+      "passed": 10,
+      "total": 12,
+      "pass_rate": 0.8333,
+      "decode_tok_s": 13.8512,
+      "vram_weight_bytes": 3376217200
+    },
+    {
+      "variant": "qwen25-14b-ternary",
+      "complete_bpp": 1.7268,
+      "passed": 7,
+      "total": 12,
+      "pass_rate": 0.5833,
+      "decode_tok_s": 15.9007,
+      "vram_weight_bytes": 3020298512,
+      "note": "Observed sub-2-bpp intelligence cliff on 14B: lost logic_syllogism, reading_comprehension, and multi_step_throughput (900 requests)."
+    }
+  ]
+}

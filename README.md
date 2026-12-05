@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/badges/version.svg" alt="Milestone version v0.6.4"/>
+  <img src="assets/badges/version.svg" alt="Milestone version v0.6.5"/>
   <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml"><img src="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows and Linux Rust CI"/></a>
   <img src="assets/badges/research.svg" alt="Experimental research • native Rust • MIT"/>
 </p>
@@ -20,7 +20,7 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 
 Native Windows and Linux packages contain the real graphical laboratory and CLI. Operating the application does not require Rust, Python, a cloud account or a subscription. Source builds require a Rust toolchain. Software distribution occurs exclusively through native GitHub Releases.
 
-**Latest verified results — SENTINEL v0.6.4:** 19 new synthetic regressions cover Llama/Qwen2 configuration admission and optional attention-bias correctness. All **140 Windows tests and 141 Linux tests** passed, together with formatting, strict Clippy, workspace release builds and dependency policy. The public release and all six assets passed independent verification, including checksums, source identity, packaged documentation/memorial and native CLI smoke tests. See the [supported runtime contract](docs/RUNTIME_ADMISSION.md). Older calibration/reference caches require regeneration into a fresh output directory; historical files are preserved. No new pretrained-model quality or performance result is claimed.
+**v0.6.5 — PROJECT NEXUS foundation:** this source checkpoint includes the implemented Q-Synapse local QMF workflow: verified pinned Hugging Face bundle import and metadata-only discovery, Q-Core loading, loopback HTTP/SSE, native streamed chat and conversation tools, bounded text attachments/context, a conservative literal-marker Reasoning view, a local sequential QMF Comparison runner, and optional detached-service controls. This is an experimental engineering increment, not completion of PROJECT NEXUS or a model-quality claim. See the [implementation status and limitations](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md) and [release notes](RELEASE_NOTES.md).
 
 ## A scientific instrument, not a compression claim
 
@@ -43,7 +43,7 @@ The repository preserves unfavorable results and sub-2-bit failure boundaries. A
 | Q-Forge / qml-quant | Conventional baselines, RMQ, MAP, GPTQ, rotations, sparse and low-rank corrections | Quantizers still allocate dense tensor or cluster workspace |
 | QMF v1 / qml-format | Typed operators, shared latents, bounded parsing, CRC-32 and artifact SHA-256 | Experimental format; default reader and resource limits remain explicit |
 | Q-Core / qml-runtime | Llama-style and Qwen2 decoder inference over compressed operators | SENTINEL validates the [supported configuration subset and optional tensors](docs/RUNTIME_ADMISSION.md); scaled/hybrid or other architectures are rejected |
-| Q-Synapse / qml-serve | Local QMF model loading and explicit loopback HTTP/SSE chat | QMR-200 load/serve/chat and detached-child health/shutdown measured; detached chat and graphical-window close are not automated |
+| Q-Synapse / qml-serve | Local QMF/config/tokenizer loading, streamed Chat, bounded text/context controls, metadata-only Hub discovery, and optional loopback/detached service | QMR-200 chat and detached-child chat after hidden-launcher exit measured; GUI-window close, real model switching and broad quality/performance remain unverified |
 | Q-Behavior / Q-Genesis | Numerical comparisons, traces, reversible interventions and representation search | Composite numerical fidelity is not a task benchmark |
 | PROJECT PRISM / qml-desktop | Native WGPU scientific observatory and Q-Synapse Chat workspace | Existing PRISM views are retained; responsive/minimal/observatory enhancements remain unfinished |
 
@@ -51,9 +51,9 @@ The 14 Rust crates separate mathematical foundations, format handling, transform
 
 ## PROJECT NEXUS / Q-Synapse — v0.7.0 development (unreleased)
 
-The Chat workspace now supports the pinned Hugging Face bundle-import path and local QMF/config/tokenizer selection, Q-Core background loading, streaming/stoppable native chat, local searchable conversation CRUD/export, and optional loopback QML Serve. The real QMR-200 in-process HTTP/SSE chat loaded the preserved 3,692,505,269-byte artifact in **505.930 s** and streamed `Hello!`; detailed measurements and the raw response remain preserved below. A separate opt-in real-model lifecycle test passed after **16.64 GiB** free-RAM preflight: the QMR-200 child served `/health` after its hidden launcher exited and exited after loopback `/shutdown` (complete test: **518.22 s**). Its [machine-readable record](experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/run.json) and [raw test log](experiments/qsynapse/2026-12-03-qmr200-standalone-lifecycle/standalone-test.log) are preserved. Peak RAM was not sampled; the detached-child test did not run Chat and did not automate closing the graphical window.
+The current Q-Synapse workspace includes pinned Hugging Face QMF bundle import with streamed LFS-hash verification and no-overwrite staging; bounded public model search and immutable-revision file inventory (metadata only); local QMF/config/tokenizer selection and Q-Core background loading; streamed/stoppable Chat; local searchable conversation CRUD, prompt edit/resend, regeneration, copy and export; bounded UTF-8 text attachments and user-selected prior-turn context; literal complete `<think>...</think>` display with raw-message preservation; a sequential 2–8-QMF Comparison runner/report; and optional detached QML Serve start/status/chat/shutdown controls. The real in-process QMR-200 HTTP/SSE chat loaded the preserved 3,692,505,269-byte artifact in **505.930 s** and streamed `Hello!`. A separate detached-child QMR-200 test streamed `Hello!` after the hidden launcher exited, then shut down through loopback (14.03 GiB free-RAM preflight; whole test **1,474.42 s**). See the [implementation-status matrix](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md), [raw HTTP/SSE transcript](experiments/qsynapse/2026-12-03-qmr200-cpu-http-e2e/raw-http-sse-response.txt), and [detached-chat record](experiments/qsynapse/2026-12-05-qmr200-standalone-chat/run.json).
 
-This milestone is **not complete or released**. Reasoning, Agent, Comparison, supported text/document attachments, context management, searchable Hugging Face discovery, automated graphical-window-close validation, detached-child Chat, and PRISM responsive/accessibility modes remain unfinished. v0.7.0 must not be tagged or published until the complete specification and all release gates pass. The current verified public release remains v0.6.4.
+PROJECT NEXUS **v0.7.0 remains incomplete and unreleased**. Remaining work includes real-checkpoint reasoning-marker and native-UI validation; a safe, model-validated Agent (currently informational only); genuine multi-artifact Comparison runs; real-artifact model-switch/resource validation; child crash/restart and cross-platform lifecycle tests; automated graphical-window-close validation; and PRISM responsive/accessibility presentation modes. Detached-child evidence proves independence after hidden-launcher exit only, not after closing the graphical window. Comparison fixtures establish report behavior, not genuine BF16/quantized quality results. Do not tag or publish v0.7.0 until the full specification and all release gates pass.
 
 ## Mathematical representation concepts
 

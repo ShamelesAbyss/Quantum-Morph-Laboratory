@@ -23,7 +23,7 @@ impl Default for ArtifactLimits {
         Self {
             max_artifact_bytes: DEFAULT_QMF_V1_MAX_FILE_BYTES,
             max_resident_bytes: 256 * 1024 * 1024,
-            max_temporary_bytes: 16 * 1024 * 1024 * 1024,
+            max_temporary_bytes: DEFAULT_QMF_V1_MAX_FILE_BYTES.saturating_mul(2),
             max_tensor_bytes: 8 * 1024 * 1024 * 1024,
             max_manifest_bytes: QMF_V1_MAX_MANIFEST_BYTES,
         }

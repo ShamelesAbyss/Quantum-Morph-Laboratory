@@ -102,3 +102,19 @@ Removed shared-memory `x_tile` staging and inner-loop `workgroupBarrier()` calls
 
 See [`experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json`](../experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json) and [`experiments/titan-v0.8.0/titan-iv-14b-ladder.json`](../experiments/titan-v0.8.0/titan-iv-14b-ladder.json).
 
+---
+
+## 7. TITAN VI — Native `Mistral-Small-24B-Instruct-2501` Validation (RTX 4070, 7.76 GiB VRAM)
+
+Expanded Q-Core and Q-Forge cleanly beyond Qwen2.5 into `MistralForCausalLM` (`mistralai/Mistral-Small-24B-Instruct-2501`, pinned `8f4e4ef338fcc155464a42e15580e27a3bc91dd9`, Apache-2.0, 23,572,403,200 params, 43.91 GiB BF16, untied 131,072 vocab embeddings, explicit `head_dim=128`, `rope_theta=1e8`, `sliding_window=null`, `[INST]`/`[SYSTEM_PROMPT]` chat template), raised the default QMF container budget to `64 GiB` (`128 GiB` temporary staging budget) for 24B+ artifacts, and evaluated both equal-bitrate compression and consumer-GPU intelligence retention on `titan-suite-v1` (`ctx=2048`, `kv=int8`).
+
+| Variant | Complete BPP | Size | Residency (`gpu_ops/cpu_ops`) | Mean Rel Frob | Score | Loops | Decode tok/s | TTFT (ms) | Notes |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---|
+| **`INT3-Hadamard`** (24B baseline) | 3.251 | 8.92 GiB | Split `28/40` (`201/80`) | 0.1809 | **10/12 (83.3%)** | 0 | 0.39 | 107,772.3 | Single standard 24B conventional baseline |
+| **`QMR-275`** (24B primary QMR) | **2.750** | **7.55 GiB** | Split `34/40` (`241/40`) | **0.2376** | **9/12 (75.0%)** | **0** | **0.73** (`1.86x`) | **56,144.9** | **182 `INT3`, 100 `INT2`, 81 `F32`**; 1.37 GiB smaller & 1.86x faster than `INT3` |
+| **`QMR-225`** (24B Full-VRAM QMR) | 2.250 | 6.17 GiB | **Full `40/40`** (`281/0`) | 0.3263 | **3/12 (25.0%)** | 1 | **6.80** (`+35.1%`) | 6,169.4 | **3x accuracy**, **5x fewer loops** vs equal-bitrate `int2` (`131K` vocab pressure) |
+| *`INT2-Hadamard`* *(historical pre-policy)* | 2.251 | 6.18 GiB | Full `40/40` (`281/0`) | 0.3368 | 1/12 (8.3%) | 5 | 5.04 | 6,879.3 | Local `.qmf` reclaimed in Tier 1 storage cleanup (`92.38 GiB` recovered on `D:`) |
+
+See [`experiments/titan-v0.8.0/mistral-24b-benchmarks.json`](../experiments/titan-v0.8.0/mistral-24b-benchmarks.json).
+
+

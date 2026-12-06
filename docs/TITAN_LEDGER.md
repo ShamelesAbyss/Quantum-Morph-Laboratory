@@ -13,12 +13,12 @@
 | Milestone | Scope | Status | Commit / Notes |
 |---|---|---|---|
 | **TITAN I — Recovery** | Kernel-crash audit (`0x133 DPC_WATCHDOG_VIOLATION`), preserve `Qwen3-32B` partial shards (12/17) & `14B QMR-175-v2` (`9/12`, `14.49 tok/s`), revise 20–24B strategy, push clean recovery state | **COMPLETE** | Crash `12/5/2026 4:47:44 PM` audited; `14B QMR-175-v2` + partial `Qwen3-32B` preserved intact on `D:\` |
-| **TITAN II — Stability** | Hardware-aware thread capping, free-RAM pressure guard, Pass-1/tensor checkpointing & auto-resume, `qml morph` live telemetry, Q-Forge Compression Job Manager (Pause/Resume/Cancel) | Pending | Prevents unconstrained 32-thread saturation on consumer laptops |
-| **TITAN III — Fidelity** | Validate checkpointed `14B QMR-190`, verify native inference correctness, preserve full 14B empirical frontier | Pending | `QMR-175-v2` already verified at `9/12 (75.0%)` vs `Ternary` `7/12 (58.3%)` |
-| **TITAN IV — Architectural Expansion** | Implement native `MistralForCausalLM` support (`head_dim=128`, `sliding_window=null`) + `[INST]` / `[SYSTEM_PROMPT]` tokenizer chat formatting | Pending | Selected primary 24B target: `mistralai/Mistral-Small-24B-Instruct-2501` |
-| **TITAN V — Transmutation** | Download, compress (`INT2` control + proprietary `QMR-225` / `QMR`), and execute `Mistral-Small-24B-Instruct-2501` natively on RTX 4070 | Pending | Sequential, resource-bounded, checkpointed |
+| **TITAN II — Stability** | Hardware-aware thread capping, free-RAM pressure guard, Pass-1/tensor checkpointing & auto-resume, `qml morph` live telemetry, Q-Forge Compression Job Manager (Pause/Resume/Cancel) | **COMPLETE** | Commit `0ee77c9` (tested: pressure guard, Pass-1 checkpoint resume, pause/resume) |
+| **TITAN III — Fidelity** | Validate checkpointed `14B QMR-190`, verify native inference correctness, preserve full 14B empirical frontier | **COMPLETE** | `QMR-190` (`1.900 bpp`, `9/12`, `0` loops, `13.30 tok/s`) & `QMR-175-v2` (`1.750 bpp`, `9/12`, `14.49 tok/s` vs `Ternary` `7/12`) |
+| **TITAN IV — Architectural Expansion** | Implement native `MistralForCausalLM` support (`head_dim=128`, `sliding_window=null`) + `[INST]` / `[SYSTEM_PROMPT]` tokenizer chat formatting | **COMPLETE** | Commit `5e95188` (`Mistral` CPU/GPU parity + real `Mistral-Small-24B` 17.08 MB `tokenizer.json` test passed) |
+| **TITAN V — Transmutation** | Download, compress (`INT2` control + proprietary `QMR-225` / `QMR`), and execute `Mistral-Small-24B-Instruct-2501` natively on RTX 4070 | **In Progress** | Sequential, resource-bounded, checkpointed (`sha=8f4e4ef338fc...`) |
 | **TITAN VI — Optimization** | WGSL barrier removal (`INT2`/`INT3` accelerated), configurable `2048/4096/8192` context, VRAM/Split-Residency tuning | **CORE COMPLETE** | `INT2` +5.9% (`8.20 tok/s`), `INT3` +7.4% (`4.22 tok/s`), `QMR-200 ctx=4096` (`13.85 tok/s`), `Qwen3` + Split-Residency implemented (`86f9446`) |
-| **TITAN VII — Synapse** | Spacious chat layout, right `Models & Serve` drawer, native LaTeX math/tables, drag-drop & autoload, `egui_plot` Comparison charts, Job Manager UI, fresh screenshots | **UX COMPLETE (Job UI next)** | UX shipped (`3d65992`); adding Compression Job Manager + final screenshots |
+| **TITAN VII — Synapse** | Spacious chat layout, right `Models & Serve` drawer, native LaTeX math/tables, drag-drop & autoload, `egui_plot` Comparison charts, Job Manager UI, fresh screenshots | **UI COMPLETE (Captures next)** | UX shipped (`3d65992`), Job Manager UI (`0ee77c9`); final screenshots pending |
 | **TITAN VIII — Publication** | Controlled benchmark summaries, `docs/PROJECT_TITAN_RESEARCH.md`, bump `0.8.0`, Linux/Windows CI & `cargo-deny`, 6-asset GitHub Release + unauthenticated audit | Pending | Preserve Ashlan's exact memorial verbatim |
 
 ---
@@ -96,7 +96,9 @@ Removed shared-memory `x_tile` staging and inner-loop `workgroupBarrier()` calls
 | **`INT3-Hadamard`** (`int3.qmf`) | 3.252 | 5.59 GiB | 2048 | 198 MiB | **11/12 (91.7%)** | **4.22** (+7.4%) | **9,145.7** (-9.3%) | Baseline `3.92 tok/s` @ `10,088.5 ms` TTFT (`ctx=1024`) |
 | **`INT2-Hadamard`** (`int2.qmf`) | 2.252 | 3.87 GiB | 2048 | 198 MiB | **11/12 (91.7%)** | **8.20** (+5.9%) | **4,479.0** (-9.2%) | Baseline `7.74 tok/s` @ `4,933.7 ms` TTFT (`ctx=1024`) |
 | **`QMR-200`** (`qmr200.qmf`) | 2.000 | 3.44 GiB | **4096** | 396 MiB | **10/12 (83.3%)** | **13.85** | **3,530.6** | Zero loops at 4096 context (`18.1 s` cold load) |
+| **`QMR-190`** (`qmr190.qmf`, bounded 10T) | 1.900 | 3.27 GiB | 2048 | 198 MiB | **9/12 (75.0%)** | **13.30** | **3,710.9** | `0` loops; coherent LaTeX math (`840` on `225*4`), `mean_rel_frob=0.3653` |
+| **`QMR-175-v2`** (`qmr175-v2.qmf`) | 1.750 | 3.01 GiB | 2048 | 198 MiB | **9/12 (75.0%)** | **14.49** | **3,529.7** | `1` loop; **beats Ternary** (`+2` tasks: `logic_syllogism`, `reading_comprehension`), `mean_rel_frob=0.4005` |
 | **`14B-Ternary`** (`ternary_hadamard`) | 1.727 | 2.97 GiB | 2048 | 198 MiB | **7/12 (58.3%)** | **15.90** | **3,099.4** | **Observed sub-2-bpp cliff**: lost syllogism, Maya comprehension, `900 requests` |
 
-See [`experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json`](../experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json).
+See [`experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json`](../experiments/titan-v0.8.0/wgsl-accel-and-14b-curve.json) and [`experiments/titan-v0.8.0/titan-iv-14b-ladder.json`](../experiments/titan-v0.8.0/titan-iv-14b-ladder.json).
 

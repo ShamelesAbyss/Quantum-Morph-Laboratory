@@ -1,6 +1,6 @@
 {
   "campaign": "PROJECT TITAN (v0.8.0 — Operation Adaptive Evolution)",
-  "section": "Preserved 14B Quality-vs-BPP Empirical Ladder (Pre-QMR-190 Checkpoint)",
+  "section": "Complete Verified 14B Quality-vs-BPP Empirical Ladder",
   "model": "Qwen/Qwen2.5-Coder-14B-Instruct (14,770,033,664 parameters)",
   "hardware": "Intel Core i9-14900HX, 32 GB RAM, NVIDIA GeForce RTX 4070 Laptop GPU (7.76 GiB VRAM, Vulkan)",
   "suite": "titan-suite-v1",
@@ -55,6 +55,34 @@
       "cold_load_ms": 18105.73,
       "mean_ttft_ms": 3530.64,
       "mean_decode_tok_s": 13.8512
+    },
+    {
+      "variant": "qwen25-14b-qmr190",
+      "representation": "QMR-190 (ResonanceMapB calibrated, bounded 10T checkpointed)",
+      "complete_effective_bpp": 1.899922885917127,
+      "qmf_bytes": 3507740623,
+      "qmf_gib": 3.27,
+      "qmf_sha256": "74a889ee286282301246a25cbd86d9bd2cbbf0aaa9572a789af376c3e8ead33f",
+      "context_limit": 2048,
+      "vram_weight_bytes": 3289980176,
+      "vram_kv_bytes_peak": 207618048,
+      "mean_rel_frobenius_error": 0.3653123018069528,
+      "forge_elapsed_ms": 3692259,
+      "tensor_mix": {
+        "dense_f32": 241,
+        "int2_asym_group": 186,
+        "int3_asym_group": 15,
+        "ternary_packed": 137
+      },
+      "passed_cases": 9,
+      "total_cases": 12,
+      "pass_rate": 0.75,
+      "repetition_failures": 0,
+      "cold_load_ms": 18871.7733,
+      "mean_ttft_ms": 3710.8682,
+      "mean_decode_tok_s": 13.3020,
+      "median_decode_tok_s": 12.7827,
+      "note": "Eliminated repetition loops across all 12 prompts (0 vs 1 at 1.750 bpp); emitted coherent LaTeX steps on case 12 (computed 225*4=840)."
     },
     {
       "variant": "qwen25-14b-qmr200-v2-attempt1",

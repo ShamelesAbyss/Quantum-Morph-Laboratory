@@ -29,8 +29,9 @@ use std::sync::Arc;
 pub const QMF_V1_VERSION: u16 = 1;
 pub const QMF_V1_HEADER_BYTES: usize = 32;
 pub const QMF_V1_MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
-/// Default QMF v1 file-size budget (8 GiB) replacing the legacy 256 MiB prototype ceiling.
-pub const DEFAULT_QMF_V1_MAX_FILE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+/// Default QMF v1 file-size budget (64 GiB) supporting 24B+ models while keeping the 16 MiB
+/// manifest cap and bounded streaming intact.
+pub const DEFAULT_QMF_V1_MAX_FILE_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 pub const QMF_V1_FLAG_LITTLE_ENDIAN: u16 = 0x0001;
 
 /// Explicit resource budget for bounded QMF v1 serialization, parsing, and streaming access.
@@ -1319,7 +1320,7 @@ impl QmfArchiveV1 {
     }
 
     /// Write deterministic QMF v1 bytes (header + JSON manifest + binary payload + CRC-32)
-    /// under [`QmfBudget::default`] (up to 8 GiB).
+    /// under [`QmfBudget::default`] (up to 64 GiB).
     pub fn write_to<W: Write>(&self, writer: &mut W) -> Result<usize, QmfError> {
         self.write_to_with_budget(writer, &QmfBudget::default())
     }

@@ -74,3 +74,10 @@ CI must cover Windows and Linux and run applicable formatting, lint, build, test
 Keep measured results, established research, untested hypotheses, and QML contributions distinct. Cite primary or reputable sources beside claims. Do not claim novelty, patentability, quantum advantage, or performance superiority without evidence.
 
 Update architecture, roadmap, changelog, experiment manifests, decision records, and handoff notes when relevant. README and CLI help must separate implemented, experimental, proposed, and unavailable capabilities. Never advance a milestone version to imply unfinished work is complete.
+
+## QMR-first & storage conservation policy
+
+- **Single Conventional Baseline (`INT3`):** Maintain `INT3` as the single standard conventional quantization baseline per source model and reuse existing `INT3` artifacts and benchmark results whenever possible.
+- **No Unsolicited Conventional Variants:** Do not generate additional `INT2`, `INT4`, `INT8`, Hadamard `INT` variants, ternary baselines, or other conventional quantization artifacts unless explicitly authorized by the repository owner.
+- **QMR-First Priority:** Prioritize native `QMR` formats, proprietary compression algorithms, reconstruction fidelity, GPU residency, native inference performance, and model intelligence retention; focus Hugging Face publications on native `QMR` artifacts.
+- **Conservation & Cleanup Discipline:** Preserve original source models, active compression checkpoints, validated `QMR` artifacts, benchmark evidence, and one `INT3` baseline per model. Never delete local model artifacts or caches without auditing potential storage recovery and obtaining owner authorization.

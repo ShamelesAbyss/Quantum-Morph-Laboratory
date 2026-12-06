@@ -844,3 +844,40 @@ fn sentinel_half_precision_nonfinite_biases_are_errors_not_valid_optional_values
         }
     }
 }
+
+#[test]
+fn sentinel_admits_mistral_24b_full_attention_and_rejects_active_mistral_sliding_window() {
+    let mistral_24b = json!({
+        "architectures": ["MistralForCausalLM"],
+        "model_type": "mistral",
+        "attention_dropout": 0.0,
+        "bos_token_id": 1,
+        "eos_token_id": 2,
+        "head_dim": 128,
+        "hidden_act": "silu",
+        "hidden_size": 5120,
+        "initializer_range": 0.02,
+        "intermediate_size": 32768,
+        "max_position_embeddings": 32768,
+        "num_attention_heads": 32,
+        "num_hidden_layers": 40,
+        "num_key_value_heads": 8,
+        "rms_norm_eps": 1e-5,
+        "rope_theta": 100_000_000.0,
+        "sliding_window": null,
+        "tie_word_embeddings": false,
+        "torch_dtype": "bfloat16",
+        "transformers_version": "4.49.0.dev0",
+        "use_cache": true,
+        "vocab_size": 131_072
+    });
+    let cfg = parse(&mistral_24b).expect("Mistral-Small-24B full-attention config should admit");
+    assert_eq!(cfg.head_dim(), 128);
+    assert_eq!(cfg.q_dim(), 4096);
+    assert_eq!(cfg.max_seq_len, 32768);
+
+    let mut active_sw = mistral_24b;
+    active_sw["sliding_window"] = json!(4096);
+    let err = parse(&active_sw).expect_err("Mistral active sliding_window must be rejected");
+    assert!(err.to_string().contains("sliding-window"), "{err}");
+}

@@ -264,6 +264,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             "LlamaForCausalLM" => Some("llama"),
             "Qwen2ForCausalLM" => Some("qwen2"),
             "Qwen3ForCausalLM" => Some("qwen3"),
+            "MistralForCausalLM" => Some("mistral"),
             _ => return Err(invalid(format!("unsupported architecture {name:?}"))),
         },
         Some(_) => {
@@ -273,7 +274,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         }
     };
     let family = match (raw.model_type.as_deref(), from_arch) {
-        (Some(model @ ("llama" | "qwen2" | "qwen3")), arch)
+        (Some(model @ ("llama" | "qwen2" | "qwen3" | "mistral")), arch)
             if arch.is_none_or(|arch| arch == model) =>
         {
             model
@@ -331,19 +332,23 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         },
         head_dim: raw
             .head_dim
-            .filter(|_| family == "qwen3")
+            .filter(|_| matches!(family, "qwen3" | "mistral"))
             .filter(|&hd| hd.saturating_mul(raw.num_attention_heads) != raw.hidden_size),
-        rms_norm_eps: raw.rms_norm_eps.unwrap_or(1e-6),
+        rms_norm_eps: raw
+            .rms_norm_eps
+            .unwrap_or(if family == "mistral" { 1e-5 } else { 1e-6 }),
         rope_theta: theta.unwrap_or(10_000.0),
         max_seq_len: raw.max_position_embeddings.unwrap_or(match family {
-            "qwen2" => 32768,
+            "qwen2" | "mistral" => 32768,
             "qwen3" => 40960,
             _ => 2048,
         }),
         tie_word_embeddings: raw.tie_word_embeddings,
     };
     cfg.validate()?;
-    if family != "qwen3" && raw.head_dim.is_some_and(|dim| dim != cfg.head_dim()) {
+    if !matches!(family, "qwen3" | "mistral")
+        && raw.head_dim.is_some_and(|dim| dim != cfg.head_dim())
+    {
         return Err(invalid(
             "head_dim must match hidden_size / num_attention_heads (full-head RoPE)",
         ));
@@ -357,9 +362,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
                 "layer_types must contain one full_attention entry per layer; sliding/hybrid attention is unsupported",
             ));
         }
-    } else if raw.use_sliding_window
-        && raw.sliding_window.is_some()
-        && raw.max_window_layers.unwrap_or(28) < cfg.num_layers
+    } else if (family == "mistral" && raw.sliding_window.is_some())
+        || (raw.use_sliding_window
+            && raw.sliding_window.is_some()
+            && raw.max_window_layers.unwrap_or(28) < cfg.num_layers)
     {
         return Err(invalid("active sliding-window attention is unsupported"));
     }

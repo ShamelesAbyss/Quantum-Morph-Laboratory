@@ -1065,34 +1065,76 @@ fn encode_chat_prompt(
         return Err("the final conversation message must have role 'user' or 'tool'".into());
     }
     let mut formatted = String::new();
-    if let Some(system) = system_prompt.as_deref().filter(|text| !text.is_empty()) {
-        formatted.push_str("<|im_start|>system\n");
-        formatted.push_str(system);
-        formatted.push_str("<|im_end|>\n");
-    }
-    for message in &messages {
-        let role = if message.role == "tool" {
-            "user"
-        } else {
-            message.role.as_str()
-        };
-        formatted.push_str("<|im_start|>");
-        formatted.push_str(role);
-        formatted.push('\n');
-        if message.role == "tool" {
-            formatted.push_str("<tool_response>\n");
-            if let Some(name) = &message.name {
-                formatted.push_str(name);
-                formatted.push_str(": ");
-            }
-            formatted.push_str(&message.content);
-            formatted.push_str("\n</tool_response>");
-        } else {
-            formatted.push_str(&message.content);
+    if tokenizer.supports_mistral_inst() && !tokenizer.supports_chatml() {
+        if tokenizer.token_to_id("<s>").is_some() {
+            formatted.push_str("<s>");
         }
-        formatted.push_str("<|im_end|>\n");
+        let mut pending_sys = system_prompt
+            .as_deref()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        if let Some(sys) = pending_sys.as_deref()
+            && tokenizer.supports_mistral_system_prompt()
+        {
+            formatted.push_str("[SYSTEM_PROMPT]");
+            formatted.push_str(sys);
+            formatted.push_str("[/SYSTEM_PROMPT]");
+            pending_sys = None;
+        }
+        for message in &messages {
+            if message.role == "assistant" {
+                formatted.push_str(&message.content);
+                formatted.push_str("</s>");
+                continue;
+            }
+            formatted.push_str("[INST]");
+            if let Some(sys) = pending_sys.take() {
+                formatted.push_str(&sys);
+                formatted.push_str("\n\n");
+            }
+            if message.role == "tool" {
+                formatted.push_str("<tool_response>\n");
+                if let Some(name) = &message.name {
+                    formatted.push_str(name);
+                    formatted.push_str(": ");
+                }
+                formatted.push_str(&message.content);
+                formatted.push_str("\n</tool_response>");
+            } else {
+                formatted.push_str(&message.content);
+            }
+            formatted.push_str("[/INST]");
+        }
+    } else {
+        if let Some(system) = system_prompt.as_deref().filter(|text| !text.is_empty()) {
+            formatted.push_str("<|im_start|>system\n");
+            formatted.push_str(system);
+            formatted.push_str("<|im_end|>\n");
+        }
+        for message in &messages {
+            let role = if message.role == "tool" {
+                "user"
+            } else {
+                message.role.as_str()
+            };
+            formatted.push_str("<|im_start|>");
+            formatted.push_str(role);
+            formatted.push('\n');
+            if message.role == "tool" {
+                formatted.push_str("<tool_response>\n");
+                if let Some(name) = &message.name {
+                    formatted.push_str(name);
+                    formatted.push_str(": ");
+                }
+                formatted.push_str(&message.content);
+                formatted.push_str("\n</tool_response>");
+            } else {
+                formatted.push_str(&message.content);
+            }
+            formatted.push_str("<|im_end|>\n");
+        }
+        formatted.push_str("<|im_start|>assistant\n");
     }
-    formatted.push_str("<|im_start|>assistant\n");
     let prompt_tokens = tokenizer.encode(&formatted);
     if prompt_tokens.is_empty() {
         return Err("tokenizer produced an empty prompt".into());

@@ -238,13 +238,36 @@ impl BpeTokenizer {
         self.vocab.contains_key("<|im_start|>") && self.vocab.contains_key("<|im_end|>")
     }
 
-    /// Formats a system + user prompt into ChatML when supported, else plain text.
+    /// Returns true if this tokenizer supports Mistral `[INST]` / `[/INST]` instruct markers.
+    pub fn supports_mistral_inst(&self) -> bool {
+        self.vocab.contains_key("[INST]") && self.vocab.contains_key("[/INST]")
+    }
+
+    /// Returns true if this tokenizer includes Mistral v7 `[SYSTEM_PROMPT]` / `[/SYSTEM_PROMPT]` markers.
+    pub fn supports_mistral_system_prompt(&self) -> bool {
+        self.vocab.contains_key("[SYSTEM_PROMPT]") && self.vocab.contains_key("[/SYSTEM_PROMPT]")
+    }
+
+    /// Formats a system + user prompt into ChatML or Mistral `[INST]` when supported, else plain text.
     pub fn format_chat_prompt(&self, system: Option<&str>, user_prompt: &str) -> String {
         if self.supports_chatml() {
             let sys = system.unwrap_or("You are a helpful AI assistant.");
             format!(
                 "<|im_start|>system\n{sys}<|im_end|>\n<|im_start|>user\n{user_prompt}<|im_end|>\n<|im_start|>assistant\n"
             )
+        } else if self.supports_mistral_inst() {
+            let bos = if self.vocab.contains_key("<s>") {
+                "<s>"
+            } else {
+                ""
+            };
+            match system.filter(|s| !s.trim().is_empty()) {
+                Some(sys) if self.supports_mistral_system_prompt() => {
+                    format!("{bos}[SYSTEM_PROMPT]{sys}[/SYSTEM_PROMPT][INST]{user_prompt}[/INST]")
+                }
+                Some(sys) => format!("{bos}[INST]{sys}\n\n{user_prompt}[/INST]"),
+                None => format!("{bos}[INST]{user_prompt}[/INST]"),
+            }
         } else {
             user_prompt.to_string()
         }
@@ -758,5 +781,60 @@ mod tests {
         assert_eq!(dec.push(1), "Σ");
         assert_eq!(dec.push(2), "!");
         assert_eq!(dec.flush(), "");
+    }
+
+    #[test]
+    fn mistral_inst_prompt_formatting_and_bos_eos() {
+        let json = r#"{
+            "version": "1.0",
+            "added_tokens": [
+                {"id": 1, "content": "<s>", "special": true},
+                {"id": 2, "content": "</s>", "special": true},
+                {"id": 3, "content": "[INST]", "special": true},
+                {"id": 4, "content": "[/INST]", "special": true},
+                {"id": 17, "content": "[SYSTEM_PROMPT]", "special": true},
+                {"id": 18, "content": "[/SYSTEM_PROMPT]", "special": true}
+            ],
+            "model": {
+                "type": "BPE",
+                "vocab": {"h": 19, "i": 20},
+                "merges": []
+            }
+        }"#;
+        let tok = BpeTokenizer::from_json_bytes(json.as_bytes()).unwrap();
+        assert!(!tok.supports_chatml());
+        assert!(tok.supports_mistral_inst());
+        assert!(tok.supports_mistral_system_prompt());
+        assert_eq!(tok.bos_token_id(), Some(1));
+        assert_eq!(tok.eos_token_id(), Some(2));
+        let formatted_sys = tok.format_chat_prompt(Some("sys"), "hi");
+        assert_eq!(
+            formatted_sys,
+            "<s>[SYSTEM_PROMPT]sys[/SYSTEM_PROMPT][INST]hi[/INST]"
+        );
+        let ids = tok.encode(&formatted_sys);
+        assert_eq!(ids.first().copied(), Some(1));
+        assert_eq!(ids.last().copied(), Some(4));
+        assert_eq!(tok.format_chat_prompt(None, "hi"), "<s>[INST]hi[/INST]");
+    }
+
+    #[test]
+    #[ignore = "requires QML_TEST_MISTRAL_TOKENIZER path to real Mistral tokenizer.json"]
+    fn real_mistral_24b_tokenizer_loads_and_roundtrips() {
+        let path = std::env::var("QML_TEST_MISTRAL_TOKENIZER")
+            .expect("set QML_TEST_MISTRAL_TOKENIZER to test real file");
+        let tok = BpeTokenizer::from_file(&path).expect("load mistral tokenizer.json");
+        assert!(tok.supports_mistral_inst());
+        assert!(tok.supports_mistral_system_prompt());
+        assert_eq!(tok.bos_token_id(), Some(1));
+        assert_eq!(tok.eos_token_id(), Some(2));
+        let prompt = tok.format_chat_prompt(None, "Compute 17 * 24.");
+        assert_eq!(prompt, "<s>[INST]Compute 17 * 24.[/INST]");
+        let ids = tok.encode(&prompt);
+        assert_eq!(ids.first().copied(), Some(1));
+        assert_eq!(ids.last().copied(), Some(4));
+        let text = "Hello world! def is_prime(n): return n > 1";
+        let roundtrip = tok.decode(&tok.encode(text), true);
+        assert_eq!(roundtrip, text);
     }
 }

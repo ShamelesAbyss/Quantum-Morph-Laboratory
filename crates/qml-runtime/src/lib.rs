@@ -3409,7 +3409,7 @@ mod aegis_projection_tests {
         assert_eq!(ctx_explicit, 4096);
     }
 
-    fn build_synthetic_qwen3_safetensors(cfg: &TransformerConfig) -> Vec<u8> {
+    fn build_synthetic_causal_safetensors(cfg: &TransformerConfig, with_qk_norm: bool) -> Vec<u8> {
         let h = cfg.hidden_size;
         let hd = cfg.head_dim();
         let q_dim = cfg.q_dim();
@@ -3448,21 +3448,25 @@ mod aegis_projection_tests {
                 vec![q_dim, h],
                 fill_vec(q_dim * h, 0.18, 0.0),
             ));
-            tensors.push((
-                format!("model.layers.{l}.self_attn.q_norm.weight"),
-                vec![hd],
-                fill_vec(hd, 0.3, 1.1),
-            ));
+            if with_qk_norm {
+                tensors.push((
+                    format!("model.layers.{l}.self_attn.q_norm.weight"),
+                    vec![hd],
+                    fill_vec(hd, 0.3, 1.1),
+                ));
+            }
             tensors.push((
                 format!("model.layers.{l}.self_attn.k_proj.weight"),
                 vec![kv_dim, h],
                 fill_vec(kv_dim * h, 0.18, 0.0),
             ));
-            tensors.push((
-                format!("model.layers.{l}.self_attn.k_norm.weight"),
-                vec![hd],
-                fill_vec(hd, 0.3, 0.9),
-            ));
+            if with_qk_norm {
+                tensors.push((
+                    format!("model.layers.{l}.self_attn.k_norm.weight"),
+                    vec![hd],
+                    fill_vec(hd, 0.3, 0.9),
+                ));
+            }
             tensors.push((
                 format!("model.layers.{l}.self_attn.v_proj.weight"),
                 vec![kv_dim, h],
@@ -3561,7 +3565,7 @@ mod aegis_projection_tests {
         assert_eq!(cfg.head_dim(), 16);
         assert_eq!(cfg.q_dim(), 64);
 
-        let st_bytes = build_synthetic_qwen3_safetensors(&cfg);
+        let st_bytes = build_synthetic_causal_safetensors(&cfg, true);
         let (archive, _) = forge_safetensors_to_qmf(
             Cursor::new(&st_bytes),
             "mini-qwen3",
@@ -3602,6 +3606,65 @@ mod aegis_projection_tests {
                     "Qwen3 CPU vs GPU RMSE too high ({kv_mode:?}): {rmse} (limit {limit})"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn mistral_explicit_head_dim_without_qk_norm_gpu_full_matches_cpu() {
+        use qml_forge::{TransformStrategy, forge_safetensors_to_qmf};
+        use qml_model::PayloadBudget;
+        use std::io::Cursor;
+
+        // Mirrors Mistral-Small-24B where q_dim (num_heads * head_dim) < hidden_size and qk_norm is absent.
+        let hf_cfg = serde_json::json!({
+            "model_type": "mistral",
+            "architectures": ["MistralForCausalLM"],
+            "vocab_size": 32,
+            "hidden_size": 48,
+            "intermediate_size": 64,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 4,
+            "num_key_value_heads": 2,
+            "head_dim": 8,
+            "hidden_act": "silu",
+            "max_position_embeddings": 128,
+            "rms_norm_eps": 1e-5,
+            "rope_theta": 100_000_000.0,
+            "sliding_window": null,
+            "tie_word_embeddings": false
+        });
+        let cfg =
+            TransformerConfig::from_hf_config_bytes(&serde_json::to_vec(&hf_cfg).unwrap()).unwrap();
+        assert_eq!(cfg.head_dim(), 8);
+        assert_eq!(cfg.q_dim(), 32);
+
+        let st_bytes = build_synthetic_causal_safetensors(&cfg, false);
+        let (archive, _) = forge_safetensors_to_qmf(
+            Cursor::new(&st_bytes),
+            "mini-mistral",
+            "MIT",
+            "mistral",
+            &TransformStrategy::Fp16,
+            &PayloadBudget::default(),
+            42,
+        )
+        .unwrap();
+
+        let cpu = QCoreModel::from_qmf(&archive, cfg.clone()).unwrap();
+        let gpu = QCoreModel::from_qmf_with_backend(&archive, cfg.clone(), QCoreBackend::GpuFull)
+            .unwrap();
+        let mut cpu_kv = KvCache::with_mode(cfg.num_layers, KvCacheMode::Fp64);
+        let mut gpu_kv = KvCache::with_mode(cfg.num_layers, KvCacheMode::Fp64);
+        for (pos, &tok) in [1usize, 5, 11].iter().enumerate() {
+            let c_logits = cpu.forward_token(tok, pos, &mut cpu_kv).unwrap();
+            let g_logits = gpu.forward_token(tok, pos, &mut gpu_kv).unwrap();
+            let mse: f64 = c_logits
+                .iter()
+                .zip(&g_logits)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                / c_logits.len() as f64;
+            assert!(mse.sqrt() < 1e-3, "Mistral RMSE: {}", mse.sqrt());
         }
     }
 

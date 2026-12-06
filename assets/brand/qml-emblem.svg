@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Quantum Morph Laboratory Emblem">
+  <defs>
+    <linearGradient id="em-left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c4b5fd"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="em-right" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="em-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(128, 128)">
+    <circle r="106" fill="none" stroke="url(#em-ring)" stroke-width="2" stroke-opacity="0.65" stroke-dasharray="18 10 6 10"/>
+    <ellipse rx="102" ry="38" transform="rotate(-26)" fill="none" stroke="#8b5cf6" stroke-width="2" stroke-opacity="0.72"/>
+    <ellipse rx="102" ry="38" transform="rotate(26)" fill="none" stroke="#22d3ee" stroke-width="2" stroke-opacity="0.72"/>
+    <polygon points="0,-82 -66,14 0,82" fill="url(#em-left)" fill-opacity="0.88" stroke="#ede9fe" stroke-width="1.5"/>
+    <polygon points="0,-82 66,14 0,82" fill="url(#em-right)" fill-opacity="0.86" stroke="#cffafe" stroke-width="1.5"/>
+    <polygon points="0,-82 -26,10 0,82 26,10" fill="#ffffff" fill-opacity="0.16" stroke="#ffffff" stroke-opacity="0.8" stroke-width="1"/>
+    <line x1="-66" y1="14" x2="66" y2="14" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.4"/>
+    <circle cx="0" cy="10" r="6" fill="#ffffff"/>
+    <circle cx="0" cy="-82" r="4" fill="#ede9fe"/>
+    <circle cx="0" cy="82" r="4" fill="#67e8f9"/>
+  </g>
+</svg>

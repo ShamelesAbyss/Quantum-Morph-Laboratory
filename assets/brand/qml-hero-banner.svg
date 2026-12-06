@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="Quantum Morph Laboratory — v0.8.0 PROJECT TITAN">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05050a"/>
+      <stop offset="55%" stop-color="#0c0a1a"/>
+      <stop offset="100%" stop-color="#06101c"/>
+    </linearGradient>
+    <radialGradient id="uv-glow" cx="24%" cy="50%" r="44%">
+      <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#6d28d9" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#07070d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyan-glow" cx="84%" cy="32%" r="42%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#0284c7" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#07070d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent-line" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7c3aed" stop-opacity="0"/>
+      <stop offset="28%" stop-color="#a855f7" stop-opacity="0.9"/>
+      <stop offset="62%" stop-color="#22d3ee" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="prism-left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#6d28d9" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="prism-right" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.68"/>
+    </linearGradient>
+    <linearGradient id="prism-core" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f5f3ff"/>
+      <stop offset="50%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="title-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="68%" stop-color="#e9d5ff"/>
+      <stop offset="100%" stop-color="#67e8f9"/>
+    </linearGradient>
+    <pattern id="micro-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#a78bfa" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Deep Obsidian Base & Atmospheric Fields -->
+  <rect width="1280" height="360" rx="18" fill="url(#bg-grad)"/>
+  <rect width="1280" height="360" rx="18" fill="url(#micro-grid)"/>
+  <rect width="1280" height="360" rx="18" fill="url(#uv-glow)"/>
+  <rect width="1280" height="360" rx="18" fill="url(#cyan-glow)"/>
+  <rect x="1.5" y="1.5" width="1277" height="357" rx="16.5" fill="none" stroke="url(#accent-line)" stroke-opacity="0.45" stroke-width="1.5"/>
+
+  <!-- Spectral Wave Interferometry Curves -->
+  <g fill="none" stroke-width="1.25">
+    <path d="M 0 265 C 240 205, 460 315, 740 245 C 960 190, 1120 270, 1280 220" stroke="#7c3aed" stroke-opacity="0.32"/>
+    <path d="M 0 282 C 280 235, 520 330, 820 260 C 1020 212, 1160 285, 1280 248" stroke="#22d3ee" stroke-opacity="0.24"/>
+    <path d="M 0 110 C 310 148, 540 62, 860 120 C 1060 155, 1170 95, 1280 118" stroke="#38bdf8" stroke-opacity="0.16"/>
+  </g>
+
+  <!-- Left Quantum Resonance Emblem Assembly -->
+  <g transform="translate(215, 180)">
+    <!-- Outer Metric Rings -->
+    <circle r="118" fill="none" stroke="#8b5cf6" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="4 6"/>
+    <circle r="98" fill="none" stroke="#22d3ee" stroke-opacity="0.35" stroke-width="1.25" stroke-dasharray="48 16 12 16"/>
+    <ellipse rx="112" ry="42" transform="rotate(-24)" fill="none" stroke="#a855f7" stroke-opacity="0.42" stroke-width="1.2"/>
+    <ellipse rx="112" ry="42" transform="rotate(24)" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.2"/>
+
+    <!-- Octahedral Faceted Prism -->
+    <polygon points="0,-78 -62,14 0,78" fill="url(#prism-left)" stroke="#ddd6fe" stroke-opacity="0.65" stroke-width="1.2"/>
+    <polygon points="0,-78 62,14 0,78" fill="url(#prism-right)" stroke="#cffafe" stroke-opacity="0.65" stroke-width="1.2"/>
+    <polygon points="0,-78 -28,8 0,78 28,8" fill="url(#prism-core)" fill-opacity="0.22" stroke="#f5f3ff" stroke-opacity="0.7" stroke-width="1"/>
+    <line x1="-62" y1="14" x2="62" y2="14" stroke="#e0f2fe" stroke-opacity="0.55" stroke-width="1"/>
+    <line x1="0" y1="-78" x2="0" y2="78" stroke="#ffffff" stroke-opacity="0.75" stroke-width="1.2"/>
+
+    <!-- Lattice Nodes -->
+    <circle cx="0" cy="-78" r="3.5" fill="#f5f3ff"/>
+    <circle cx="0" cy="78" r="3.5" fill="#67e8f9"/>
+    <circle cx="-62" cy="14" r="3" fill="#c4b5fd"/>
+    <circle cx="62" cy="14" r="3" fill="#22d3ee"/>
+    <circle cx="0" cy="10" r="5" fill="#ffffff" fill-opacity="0.95"/>
+  </g>
+
+  <!-- Typography & Research Identity -->
+  <g transform="translate(388, 92)">
+    <!-- Classification Pill -->
+    <rect x="0" y="0" width="332" height="28" rx="14" fill="#130f26" stroke="#8b5cf6" stroke-opacity="0.65" stroke-width="1"/>
+    <circle cx="16" cy="14" r="4" fill="#22d3ee"/>
+    <text x="28" y="18.5" fill="#c4b5fd" font-family="'JetBrains Mono','Cascadia Code',ui-monospace,monospace" font-size="11.5" font-weight="600" letter-spacing="1.4">v0.8.0 · PROJECT TITAN · PURE SAFE RUST</text>
+
+    <!-- Primary Title -->
+    <text x="0" y="84" fill="url(#title-grad)" font-family="'Inter','Segoe UI',system-ui,-apple-system,sans-serif" font-size="52" font-weight="800" letter-spacing="-1.0">Quantum Morph Laboratory</text>
+
+    <!-- Core Thesis -->
+    <text x="2" y="122" fill="#cbd5e1" font-family="'Inter','Segoe UI',system-ui,-apple-system,sans-serif" font-size="20" font-weight="500">Independent neural compression geometry, QMF containers &amp; native Vulkan inference.</text>
+
+    <!-- Spectral Accent Bar -->
+    <rect x="0" y="144" width="790" height="2" rx="1" fill="url(#accent-line)"/>
+
+    <!-- Telemetry Spec Strip -->
+    <g transform="translate(0, 174)" font-family="'JetBrains Mono','Cascadia Code',ui-monospace,monospace" font-size="12.5" font-weight="600">
+      <text x="0" y="0" fill="#a78bfa">COMPRESSION</text>
+      <text x="0" y="19" fill="#f1f5f9">QMR 1.75–2.75 bpp</text>
+
+      <line x1="176" y1="-12" x2="176" y2="24" stroke="#334155" stroke-width="1"/>
+      <text x="196" y="0" fill="#22d3ee">ENGINE</text>
+      <text x="196" y="19" fill="#f1f5f9">Q-Core WGPU + CPU</text>
+
+      <line x1="382" y1="-12" x2="382" y2="24" stroke="#334155" stroke-width="1"/>
+      <text x="402" y="0" fill="#c4b5fd">ARCHITECTURES</text>
+      <text x="402" y="19" fill="#f1f5f9">Llama · Qwen2/3 · Mistral 24B</text>
+
+      <line x1="648" y1="-12" x2="648" y2="24" stroke="#334155" stroke-width="1"/>
+      <text x="668" y="0" fill="#38bdf8">SAFETY</text>
+      <text x="668" y="19" fill="#f1f5f9">0 unsafe · 0 Python</text>
+    </g>
+  </g>
+</svg>

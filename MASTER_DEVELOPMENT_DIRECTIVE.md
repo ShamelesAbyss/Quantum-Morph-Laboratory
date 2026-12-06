@@ -2,6 +2,10 @@
 
 The current distribution authority is [docs/GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md). Earlier directives reproduced below are historical records and cannot authorize direct asset links, download buttons, mirrors, proxies or alternative distribution. Use native GitHub Releases exclusively. Preserve the exact memorial. Do not weaken the rule without explicit owner authorization AND clarification from GitHub Support.
 
+## Current governance override — OPERATION RENAISSANCE
+
+All future releases and documentation updates must maintain permanent separation between `README.md` (front-door landing page + brand visual identity in `assets/brand/`, `assets/diagrams/`, `assets/charts/`, `assets/badges/` + exact protected memorial), `CHANGELOG.md` (cumulative chronological history), `RELEASE_NOTES.md` (concise current release index + exact memorial), and `docs/releases/vX.Y.Z.md` (concise immutable release notes used exclusively as the GitHub Release body, without copying `README.md`, cumulative history, or duplicating the memorial). All benchmark visuals must state exact hardware, sample scope, units, and honest limitations.
+
 ## Current engineering authorization — PROJECT COLOSSUS v0.6.5
 
 After independently verified SENTINEL, the owner authorized one real-model

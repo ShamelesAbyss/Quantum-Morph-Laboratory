@@ -76,7 +76,7 @@
       "mean_decode_tok_s": 0.7342,
       "median_decode_tok_s": 0.7030,
       "mean_e2e_tok_s": 0.3233,
-      "note": "Retains 9/12 (75.0%) intelligence with 0 repetition loops while compressing 28.4% further than int3_hadamard (7.55 vs 8.92 GiB) and achieving 1.86x faster decode + 1.92x faster TTFT via WGPU Split-Resident (34/40)."
+      "note": "Retains 9/12 (75.0%) intelligence with 0 repetition loops while compressing 15.4% smaller than int3_hadamard (7.55 vs 8.92 GiB; transparently corrected from an earlier erroneous 28.4% note) and achieving 1.86x faster decode + 1.92x faster TTFT via WGPU Split-Resident (34/40)."
     },
     {
       "variant": "mistral-small-24b-qmr225",

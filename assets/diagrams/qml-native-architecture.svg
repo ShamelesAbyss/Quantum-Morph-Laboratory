@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-label="Quantum Morph Laboratory Native Architecture Diagram">
+  <defs>
+    <linearGradient id="arch-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06060c"/>
+      <stop offset="100%" stop-color="#0b0b1a"/>
+    </linearGradient>
+    <linearGradient id="stage-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#141129"/>
+      <stop offset="100%" stop-color="#0a0916"/>
+    </linearGradient>
+    <marker id="arrow-uv" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+    </marker>
+    <marker id="arrow-cy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="420" rx="16" fill="url(#arch-bg)" stroke="#3b2d6e" stroke-width="1"/>
+  <text x="32" y="38" fill="#f8fafc" font-family="'Inter','Segoe UI',system-ui,sans-serif" font-size="19" font-weight="800">NATIVE SAFE-RUST ARCHITECTURE</text>
+  <text x="1168" y="38" text-anchor="end" fill="#94a3b8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="12">#![forbid(unsafe_code)] · ZERO PYTHON RUNTIME · VULKAN / WGPU + CPU</text>
+
+  <!-- Top Pipeline Row (y=72, h=140) -->
+  <!-- Stage 1: Checkpoint Source -->
+  <g transform="translate(32, 72)">
+    <rect width="236" height="142" rx="12" fill="url(#stage-fill)" stroke="#6d28d9" stroke-width="1.3"/>
+    <text x="16" y="28" fill="#a78bfa" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700">01 · INGEST &amp; ADMISSION</text>
+    <text x="16" y="54" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="700">Safetensors / HF Hub</text>
+    <text x="16" y="79" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Sharded checkpoint streaming</text>
+    <text x="16" y="99" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Canonical shard deduplication</text>
+    <text x="16" y="119" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Llama, Qwen2/3, Mistral 24B</text>
+  </g>
+
+  <line x1="272" y1="143" x2="314" y2="143" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrow-uv)"/>
+
+  <!-- Stage 2: Q-Forge & QMR -->
+  <g transform="translate(320, 72)">
+    <rect width="260" height="142" rx="12" fill="url(#stage-fill)" stroke="#a855f7" stroke-width="1.3"/>
+    <text x="16" y="28" fill="#c084fc" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700">02 · MORPH &amp; CONTAINER</text>
+    <text x="16" y="54" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="700">Q-Forge → QMF v1</text>
+    <text x="16" y="79" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• QMR-175..275 / single INT3</text>
+    <text x="16" y="99" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Bounded threads + RAM floor</text>
+    <text x="16" y="119" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Pass-1 checkpoint &amp; CRC-32</text>
+  </g>
+
+  <line x1="584" y1="143" x2="626" y2="143" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrow-cy)"/>
+
+  <!-- Stage 3: Q-Core Native Engine -->
+  <g transform="translate(632, 72)">
+    <rect width="268" height="142" rx="12" fill="url(#stage-fill)" stroke="#22d3ee" stroke-width="1.4"/>
+    <text x="16" y="28" fill="#22d3ee" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700">03 · NATIVE RUNTIME</text>
+    <text x="16" y="54" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="700">Q-Core Execution Engine</text>
+    <text x="16" y="79" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• L1-unrolled WGSL Vulkan kernels</text>
+    <text x="16" y="99" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Auto Full GPU / Split GPU+CPU</text>
+    <text x="16" y="119" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• INT8 KV cache + prefix reuse</text>
+  </g>
+
+  <line x1="904" y1="143" x2="946" y2="143" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrow-cy)"/>
+
+  <!-- Stage 4: Surfaces -->
+  <g transform="translate(952, 72)">
+    <rect width="216" height="142" rx="12" fill="url(#stage-fill)" stroke="#38bdf8" stroke-width="1.3"/>
+    <text x="16" y="28" fill="#38bdf8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11" font-weight="700">04 · USER SURFACES</text>
+    <text x="16" y="54" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="700">Apps &amp; Loopback API</text>
+    <text x="16" y="79" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Q-Synapse Desktop UI</text>
+    <text x="16" y="99" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• QML Serve (:11435 API)</text>
+    <text x="16" y="119" fill="#cbd5e1" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• qml CLI &amp; Benchmark Suite</text>
+  </g>
+
+  <!-- Vertical Connectors to Shared Bus -->
+  <line x1="450" y1="214" x2="450" y2="256" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <line x1="766" y1="214" x2="766" y2="256" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <line x1="1060" y1="214" x2="1060" y2="256" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <!-- Bottom Cross-Cutting Layer (y=256, h=132) -->
+  <g transform="translate(32, 256)">
+    <rect width="554" height="132" rx="12" fill="#0d0b1d" stroke="#4c1d95" stroke-width="1.2"/>
+    <text x="18" y="30" fill="#c4b5fd" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5" font-weight="700">SHARED REGISTRY &amp; DISCOVERY LAYER (Q-HUB)</text>
+    <text x="18" y="56" fill="#e2e8f0" font-family="'Inter','Segoe UI',sans-serif" font-size="13.5" font-weight="600">Unified registry shared across qml CLI, Q-Synapse &amp; QML Serve</text>
+    <text x="18" y="82" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Verified LFS SHA-256 + pinned Hugging Face commit provenance checks</text>
+    <text x="18" y="104" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Supported sidecar validation (config.json, tokenizer.json, runtime limits)</text>
+  </g>
+
+  <g transform="translate(614, 256)">
+    <rect width="554" height="132" rx="12" fill="#08121f" stroke="#155e75" stroke-width="1.2"/>
+    <text x="18" y="30" fill="#67e8f9" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5" font-weight="700">OBSERVABILITY, DIAGNOSTICS &amp; GOVERNANCE (PRISM)</text>
+    <text x="18" y="56" fill="#e2e8f0" font-family="'Inter','Segoe UI',sans-serif" font-size="13.5" font-weight="600">Measured hardware residency, deterministic suites &amp; release contracts</text>
+    <text x="18" y="82" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• Explicit GPU/CPU operator split &amp; KV allocation reporting (no silent fallback)</text>
+    <text x="18" y="104" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">• CI-enforced documentation, cargo-deny &amp; immutable memorial verification</text>
+  </g>
+</svg>

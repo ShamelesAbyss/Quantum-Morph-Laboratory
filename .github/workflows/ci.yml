@@ -19,12 +19,16 @@ jobs:
           components: rustfmt, clippy
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Enforce permanent documentation and memorial policy
+      - name: Enforce permanent documentation, branding and memorial policy
         shell: bash
         run: |
           mkdir -p target
           rustc --edition=2024 -D warnings scripts/repository_policy.rs -o target/repository-policy-check.exe
           ./target/repository-policy-check.exe .
+          rustc --edition=2024 --test -D warnings scripts/repository_policy.rs -o target/repository-policy-test.exe
+          ./target/repository-policy-test.exe
+          rustc --edition=2024 --test -D warnings scripts/release_contract.rs -o target/release-contract-test.exe
+          ./target/release-contract-test.exe
       - name: Run tests
         run: cargo test --workspace
       - name: Build workspace

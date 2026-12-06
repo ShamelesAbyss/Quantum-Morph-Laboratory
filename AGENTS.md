@@ -81,3 +81,16 @@ Update architecture, roadmap, changelog, experiment manifests, decision records,
 - **No Unsolicited Conventional Variants:** Do not generate additional `INT2`, `INT4`, `INT8`, Hadamard `INT` variants, ternary baselines, or other conventional quantization artifacts unless explicitly authorized by the repository owner.
 - **QMR-First Priority:** Prioritize native `QMR` formats, proprietary compression algorithms, reconstruction fidelity, GPU residency, native inference performance, and model intelligence retention; focus Hugging Face publications on native `QMR` artifacts.
 - **Conservation & Cleanup Discipline:** Preserve original source models, active compression checkpoints, validated `QMR` artifacts, benchmark evidence, and one `INT3` baseline per model. Never delete local model artifacts or caches without auditing potential storage recovery and obtaining owner authorization.
+
+## Permanent brand, README, and release notes governance
+
+- **Absolute Memorial Protection:** Never rewrite, abbreviate, relocate, or remove the dedication to **Ashlan Haley Rapponotti** (`README.md`, `RELEASE_NOTES.md`), including exact name, dates, punctuation, and `💜`. Verify memorial integrity against committed history before pushing.
+- **Branding & Visual Asset Preservation:** Preserve `assets/brand/*`, `assets/diagrams/*`, `assets/charts/*`, and `assets/badges/*` cleanly in Git; verify all image, `<source srcset>`, and relative documentation links resolve with exact case.
+- **Front-Door README Architecture:** Keep `README.md` focused as a visual, scannable landing page; place exhaustive historical benchmark ledgers, logs, and API deep-dives under `docs/` and `experiments/`.
+- **Permanent Release Notes Separation (MANDATORY):**
+  - `README.md`: Stable public-facing project landing page.
+  - `CHANGELOG.md`: Cumulative chronological history of changes.
+  - `RELEASE_NOTES.md`: Focused summary/index for the current release, ending with the exact verbatim memorial.
+  - `docs/releases/vX.Y.Z.md`: Immutable, version-specific release document (`~300–700` words for major releases; concise for patch releases) and sole source for GitHub Release descriptions (`--notes-file`).
+  - **Strict Prohibition:** Never copy `README.md`, dump full historical `RELEASE_NOTES.md`, or duplicate the memorial into GitHub Release bodies.
+- **Scientific & Numerical Accuracy:** State tested hardware, suite size (`titan-suite-v1`, `n = 12`), units, and limitations on all benchmark visuals and tables. Correct numerical errors transparently while preserving raw records.

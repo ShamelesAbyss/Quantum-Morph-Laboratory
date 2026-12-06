@@ -96,6 +96,43 @@ pub fn validate(
     if !notes.replace("\r\n", "\n").ends_with(policy::MEMORIAL) {
         return Err("release notes must preserve the exact final memorial".into());
     }
+    let versioned_path = root.join("docs").join("releases").join(format!("{tag}.md"));
+    let versioned_notes = policy::read_text_bounded(&versioned_path, 128 * 1024)?;
+    validate_release_notes_text(tag, &versioned_notes)?;
+    Ok(())
+}
+pub fn validate_release_notes_text(tag: &str, text: &str) -> Result<(), String> {
+    policy::validate_distribution(text)?;
+    let normalized = text.replace("\r\n", "\n");
+    if normalized.len() > 12_000 || normalized.split_whitespace().count() > 1_500 {
+        return Err(
+            "version-specific release notes exceed concise budget (max 1500 words / 12 KB)".into(),
+        );
+    }
+    let heading = normalized
+        .lines()
+        .find(|line| line.starts_with("# "))
+        .ok_or("version-specific release notes missing # title")?;
+    if !heading.starts_with(&format!("# {tag} | ")) {
+        return Err("version-specific release notes title must begin with '# vX.Y.Z | '".into());
+    }
+    let version_heading_count = normalized
+        .lines()
+        .filter(|line| line.starts_with("# v"))
+        .count();
+    if version_heading_count != 1 {
+        return Err(
+            "version-specific release notes must describe exactly one release version".into(),
+        );
+    }
+    if normalized.contains("Ashlan Haley Rapponotti")
+        || normalized.contains("## Workspace Crates")
+        || normalized.contains("qml-hero-banner.svg")
+    {
+        return Err(
+            "version-specific release notes must not duplicate README or memorial content".into(),
+        );
+    }
     Ok(())
 }
 pub fn artifact_names(tag: &str) -> [String; 4] {
@@ -332,5 +369,24 @@ mod tests {
             fs::remove_file(entry.unwrap().path()).unwrap();
         }
         fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn version_specific_release_notes_reject_readme_or_multi_version_dumps() {
+        let valid = "# v0.8.0 | PROJECT TITAN — Adaptive Evolution\n\nConcise summary for v0.8.0.\n\n## Major Additions\n- Feature A.\n";
+        validate_release_notes_text("v0.8.0", valid).unwrap();
+        assert!(validate_release_notes_text("v0.8.0", "# v0.7.0 | OLD\n").is_err());
+        assert!(
+            validate_release_notes_text("v0.8.0", &format!("{valid}\n# v0.7.0 | OLD\n")).is_err()
+        );
+        assert!(
+            validate_release_notes_text("v0.8.0", &format!("{valid}\nAshlan Haley Rapponotti"))
+                .is_err()
+        );
+        assert!(
+            validate_release_notes_text("v0.8.0", &format!("{valid}\nqml-hero-banner.svg"))
+                .is_err()
+        );
+        let too_long = format!("# v0.8.0 | T\n\n{}", "word ".repeat(1600));
+        assert!(validate_release_notes_text("v0.8.0", &too_long).is_err());
     }
 }

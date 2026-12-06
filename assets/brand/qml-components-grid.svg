@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="290" viewBox="0 0 1200 290" role="img" aria-label="Quantum Morph Laboratory Ecosystem Components">
+  <defs>
+    <linearGradient id="cg-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070710"/>
+      <stop offset="100%" stop-color="#0c0b1b"/>
+    </linearGradient>
+    <linearGradient id="cg-card" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#131026"/>
+      <stop offset="100%" stop-color="#0b0a16"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="290" rx="14" fill="url(#cg-bg)" stroke="#3b2d6e" stroke-width="1"/>
+  <text x="28" y="34" fill="#e2e8f0" font-family="'Inter','Segoe UI',system-ui,sans-serif" font-size="16" font-weight="700">ECOSYSTEM VISUAL IDENTITIES</text>
+  <text x="1172" y="34" text-anchor="end" fill="#64748b" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5">7 CORE MODULES · 14 SAFE-RUST CRATES</text>
+
+  <!-- Row 1: 4 cards (w=274, h=104, gap=16, left=28) -->
+  <!-- QMF -->
+  <g transform="translate(28, 52)">
+    <rect width="274" height="104" rx="10" fill="url(#cg-card)" stroke="#8b5cf6" stroke-opacity="0.55" stroke-width="1"/>
+    <polygon points="34,24 50,33 50,51 34,60 18,51 18,33" fill="#4c1d95" stroke="#c4b5fd" stroke-width="1.5"/>
+    <text x="66" y="40" fill="#ede9fe" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="800">QMF v1</text>
+    <text x="66" y="57" fill="#a78bfa" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">CONTAINER FORMAT</text>
+    <text x="18" y="84" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">64 GiB binary container with per-blob CRC-32.</text>
+  </g>
+
+  <!-- QMR -->
+  <g transform="translate(318, 52)">
+    <rect width="274" height="104" rx="10" fill="url(#cg-card)" stroke="#a855f7" stroke-opacity="0.55" stroke-width="1"/>
+    <circle cx="34" cy="42" r="15" fill="none" stroke="#c084fc" stroke-width="1.5"/>
+    <circle cx="34" cy="42" r="7" fill="#a855f7"/>
+    <path d="M 16 42 Q 34 22 52 42" fill="none" stroke="#22d3ee" stroke-width="1.4"/>
+    <text x="66" y="40" fill="#f5f3ff" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="800">QMR</text>
+    <text x="66" y="57" fill="#c084fc" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">RESONANCE COMPRESSION</text>
+    <text x="18" y="84" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">Sensitivity-allocated sub-3-bit representations.</text>
+  </g>
+
+  <!-- Q-Forge -->
+  <g transform="translate(608, 52)">
+    <rect width="274" height="104" rx="10" fill="url(#cg-card)" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1"/>
+    <polygon points="34,23 50,42 34,61 18,42" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.5"/>
+    <line x1="25" y1="42" x2="43" y2="42" stroke="#67e8f9" stroke-width="1.5"/>
+    <text x="66" y="40" fill="#f0f9ff" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="800">Q-Forge</text>
+    <text x="66" y="57" fill="#38bdf8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">CALIBRATION PIPELINE</text>
+    <text x="18" y="84" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">Thread-capped, RAM-floored checkpointed morph.</text>
+  </g>
+
+  <!-- Q-Core -->
+  <g transform="translate(898, 52)">
+    <rect width="274" height="104" rx="10" fill="url(#cg-card)" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1"/>
+    <rect x="20" y="28" width="28" height="28" rx="6" fill="#083344" stroke="#22d3ee" stroke-width="1.5"/>
+    <circle cx="34" cy="42" r="5" fill="#67e8f9"/>
+    <text x="66" y="40" fill="#ecfeff" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="800">Q-Core</text>
+    <text x="66" y="57" fill="#22d3ee" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">NATIVE INFERENCE</text>
+    <text x="18" y="84" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">L1 WGSL Vulkan + Split GPU/CPU + INT8 KV.</text>
+  </g>
+
+  <!-- Row 2: 3 centered cards (w=368, h=104, gap=20, left=28) -->
+  <!-- Q-Synapse -->
+  <g transform="translate(28, 170)">
+    <rect width="368" height="104" rx="10" fill="url(#cg-card)" stroke="#8b5cf6" stroke-opacity="0.55" stroke-width="1"/>
+    <circle cx="30" cy="42" r="5" fill="#c4b5fd"/>
+    <circle cx="52" cy="30" r="4" fill="#22d3ee"/>
+    <circle cx="52" cy="54" r="4" fill="#38bdf8"/>
+    <line x1="34" y1="40" x2="49" y2="31" stroke="#a78bfa" stroke-width="1.5"/>
+    <line x1="34" y1="44" x2="49" y2="53" stroke="#22d3ee" stroke-width="1.5"/>
+    <text x="72" y="40" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="800">Q-Synapse &amp; QML Serve</text>
+    <text x="72" y="57" fill="#a78bfa" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">WORKSPACE · LOOPBACK API (:11435)</text>
+    <text x="20" y="84" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">Streaming Chat, sequential Compare, OpenAI/Ollama APIs.</text>
+  </g>
+
+  <!-- Q-Hub -->
+  <g transform="translate(416, 170)">
+    <rect width="368" height="104" rx="10" fill="url(#cg-card)" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1"/>
+    <polygon points="38,24 54,42 38,60 22,42" fill="#1e1b4b" stroke="#67e8f9" stroke-width="1.5"/>
+    <circle cx="38" cy="42" r="4.5" fill="#22d3ee"/>
+    <text x="72" y="40" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="800">Q-Hub</text>
+    <text x="72" y="57" fill="#38bdf8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">LOCAL VAULT &amp; HF DISCOVERY</text>
+    <text x="20" y="84" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">Shared registry, pinned-SHA HF search &amp; LFS verification.</text>
+  </g>
+
+  <!-- PRISM -->
+  <g transform="translate(804, 170)">
+    <rect width="368" height="104" rx="10" fill="url(#cg-card)" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1"/>
+    <polygon points="38,24 22,56 54,56" fill="none" stroke="#c4b5fd" stroke-width="1.6"/>
+    <line x1="16" y1="45" x2="31" y2="41" stroke="#f8fafc" stroke-width="1.4"/>
+    <line x1="45" y1="39" x2="60" y2="33" stroke="#a855f7" stroke-width="1.4"/>
+    <line x1="45" y1="42" x2="60" y2="42" stroke="#22d3ee" stroke-width="1.4"/>
+    <line x1="45" y1="45" x2="60" y2="51" stroke="#38bdf8" stroke-width="1.4"/>
+    <text x="72" y="40" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="16" font-weight="800">PRISM</text>
+    <text x="72" y="57" fill="#22d3ee" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">WGPU 3D OBSERVATORY</text>
+    <text x="20" y="84" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12">HDR spectral workspace for live telemetry &amp; anatomy.</text>
+  </g>
+</svg>

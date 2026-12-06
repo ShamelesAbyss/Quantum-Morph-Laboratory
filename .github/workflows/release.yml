@@ -158,8 +158,13 @@ jobs:
             echo "Release already exists; refusing to modify it."
             exit 1
           fi
-          title=$(head -n 1 RELEASE_NOTES.md | sed 's/^# //' | tr -d '\r')
-          gh release create "$RELEASE_TAG" --verify-tag --draft --title "$title" --notes-file RELEASE_NOTES.md dist/*
+          release_body="docs/releases/$RELEASE_TAG.md"
+          if [ ! -f "$release_body" ]; then
+            echo "Missing version-specific release notes: $release_body"
+            exit 1
+          fi
+          title=$(head -n 1 "$release_body" | sed 's/^# //' | tr -d '\r')
+          gh release create "$RELEASE_TAG" --verify-tag --draft --title "$title" --notes-file "$release_body" dist/*
           pre=false
           latest=true
           if [ "$ALLOW_PRERELEASE" = true ]; then pre=true; latest=false; fi

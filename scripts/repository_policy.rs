@@ -232,6 +232,11 @@ pub fn validate_readme(root: &Path, text: &str) -> Result<(), String> {
             .map(|t| (String::new(), t, true)),
     );
     targets.extend(
+        html_attributes(&text, "srcset")
+            .into_iter()
+            .map(|t| (String::new(), t, true)),
+    );
+    targets.extend(
         html_attributes(&text, "href")
             .into_iter()
             .map(|t| (String::new(), t, false)),
@@ -314,6 +319,26 @@ pub fn validate_repository(root: &Path) -> Result<usize, String> {
         }
         validate_distribution(&read_text_bounded(file, 16 * 1024 * 1024)?)
             .map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    let notes = read_text_bounded(&root.join("RELEASE_NOTES.md"), 1024 * 1024)?;
+    if notes.len() > 24 * 1024 {
+        return Err("RELEASE_NOTES.md must stay focused on current release rather than dumping cumulative history".into());
+    }
+    if !notes.replace("\r\n", "\n").ends_with(MEMORIAL) {
+        return Err("RELEASE_NOTES.md must preserve the exact permanent memorial at EOF".into());
+    }
+    for required_asset in [
+        "assets/brand/qml-hero-banner.svg",
+        "assets/brand/qml-logo-dark.svg",
+        "assets/brand/qml-logo-light.svg",
+        "assets/brand/qml-emblem.svg",
+        "assets/brand/qml-divider.svg",
+        "assets/brand/qml-components-grid.svg",
+        "assets/diagrams/qml-native-architecture.svg",
+        "assets/charts/chart-14b-frontier.svg",
+        "assets/charts/chart-24b-residency-and-compression.svg",
+    ] {
+        exact_local_path(root, required_asset)?;
     }
     Ok(files.len())
 }
@@ -400,6 +425,17 @@ mod tests {
         assert!(exact_local_path(&root, "../hero.svg").is_err());
         fs::remove_file(root.join("hero.svg")).unwrap();
         fs::remove_dir(root).unwrap();
+    }
+    #[test]
+    fn readme_picture_srcset_must_resolve_exact_local_assets() {
+        let valid = format!(
+            "Compiled executables, portable packages, source archives, release notes and SHA-256 checksums\n<picture><source srcset=\"assets/brand/qml-logo-dark.svg\"/></picture>\n\n{MEMORIAL}"
+        );
+        assert!(validate_readme(Path::new("."), &valid).is_ok());
+        let broken = format!(
+            "Compiled executables, portable packages, source archives, release notes and SHA-256 checksums\n<picture><source srcset=\"assets/brand/does-not-exist.svg\"/></picture>\n\n{MEMORIAL}"
+        );
+        assert!(validate_readme(Path::new("."), &broken).is_err());
     }
     #[test]
     fn repository_documentation_is_compliant() {

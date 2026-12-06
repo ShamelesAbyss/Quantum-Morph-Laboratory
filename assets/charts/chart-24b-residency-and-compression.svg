@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="460" viewBox="0 0 1200 460" role="img" aria-label="Original BF16 vs QMF Storage and Mistral-Small-24B GPU Layer Residency">
+  <defs>
+    <linearGradient id="c2-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06060d"/>
+      <stop offset="100%" stop-color="#0c0b1a"/>
+    </linearGradient>
+    <linearGradient id="c2-panel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#110f24"/>
+      <stop offset="100%" stop-color="#090813"/>
+    </linearGradient>
+    <linearGradient id="bar-bf16" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="bar-int3" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <linearGradient id="bar-qmr" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="460" rx="16" fill="url(#c2-bg)" stroke="#3b2d6e" stroke-width="1"/>
+
+  <text x="32" y="38" fill="#f8fafc" font-family="'Inter','Segoe UI',system-ui,sans-serif" font-size="18.5" font-weight="800">CHECKPOINT SIZE REDUCTION &amp; MISTRAL 24B GPU LAYER RESIDENCY</text>
+  <text x="32" y="60" fill="#94a3b8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5">7B / 14B / 24B Models · RTX 4070 Laptop GPU (7.76 GiB VRAM, Vulkan) · titan-suite-v1 (n=12, temp=0.0, kv=int8, ctx=2048)</text>
+
+  <!-- PANEL A: BF16 vs QMF Storage Footprint (x: 32..584, y: 80..412) -->
+  <rect x="32" y="80" width="552" height="332" rx="12" fill="url(#c2-panel)" stroke="#2e2459" stroke-width="1"/>
+  <text x="52" y="106" fill="#c4b5fd" font-family="'Inter','Segoe UI',sans-serif" font-size="14" font-weight="700">A · Source BF16 Weights vs. Archived QMF Size (GiB)</text>
+
+  <!-- Y grid: 0..48 GiB -> y=348 (0) to y=132 (48), 4.5 px/GiB -->
+  <g stroke="#334155" stroke-opacity="0.35" stroke-width="1">
+    <line x1="88" y1="132" x2="564" y2="132"/>
+    <line x1="88" y1="204" x2="564" y2="204"/>
+    <line x1="88" y1="276" x2="564" y2="276"/>
+    <line x1="88" y1="348" x2="564" y2="348"/>
+  </g>
+  <g fill="#94a3b8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5" text-anchor="end">
+    <text x="80" y="136">48G</text>
+    <text x="80" y="208">32G</text>
+    <text x="80" y="280">16G</text>
+    <text x="80" y="352">0G</text>
+  </g>
+
+  <!-- Group 1: 7B (14.19 -> 2.88 -> 1.77 GiB) -->
+  <g transform="translate(106, 0)">
+    <rect x="0" y="284.1" width="32" height="63.9" rx="4" fill="url(#bar-bf16)"/>
+    <text x="16" y="278" text-anchor="middle" fill="#cbd5e1" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">14.2</text>
+
+    <rect x="38" y="335.0" width="32" height="13.0" rx="4" fill="url(#bar-int3)"/>
+    <text x="54" y="329" text-anchor="middle" fill="#cbd5e1" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">2.88</text>
+
+    <rect x="76" y="340.0" width="32" height="8.0" rx="4" fill="url(#bar-qmr)"/>
+    <text x="92" y="334" text-anchor="middle" fill="#67e8f9" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700">1.77</text>
+
+    <text x="54" y="368" text-anchor="middle" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="12" font-weight="700">Qwen2.5-7B</text>
+    <text x="54" y="384" text-anchor="middle" fill="#64748b" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">BF16 · INT3 · QMR-200</text>
+  </g>
+
+  <!-- Group 2: 14B (27.51 -> 5.59 -> 3.01 GiB) -->
+  <g transform="translate(258, 0)">
+    <rect x="0" y="224.2" width="32" height="123.8" rx="4" fill="url(#bar-bf16)"/>
+    <text x="16" y="218" text-anchor="middle" fill="#cbd5e1" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">27.5</text>
+
+    <rect x="38" y="322.8" width="32" height="25.2" rx="4" fill="url(#bar-int3)"/>
+    <text x="54" y="317" text-anchor="middle" fill="#cbd5e1" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">5.59</text>
+
+    <rect x="76" y="334.5" width="32" height="13.5" rx="4" fill="url(#bar-qmr)"/>
+    <text x="92" y="328" text-anchor="middle" fill="#67e8f9" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700">3.01</text>
+
+    <text x="54" y="368" text-anchor="middle" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="12" font-weight="700">Qwen2.5-14B</text>
+    <text x="54" y="384" text-anchor="middle" fill="#64748b" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">BF16 · INT3 · QMR-175v2</text>
+  </g>
+
+  <!-- Group 3: 24B (43.91 -> 8.92 -> 7.55 -> 6.17 GiB) -->
+  <g transform="translate(406, 0)">
+    <rect x="0" y="150.4" width="30" height="197.6" rx="4" fill="url(#bar-bf16)"/>
+    <text x="15" y="144" text-anchor="middle" fill="#cbd5e1" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">43.9</text>
+
+    <rect x="35" y="307.9" width="30" height="40.1" rx="4" fill="url(#bar-int3)"/>
+    <text x="50" y="302" text-anchor="middle" fill="#cbd5e1" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5">8.92</text>
+
+    <rect x="70" y="314.0" width="30" height="34.0" rx="4" fill="#a855f7"/>
+    <text x="85" y="308" text-anchor="middle" fill="#e9d5ff" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700">7.55</text>
+
+    <rect x="105" y="320.2" width="30" height="27.8" rx="4" fill="#22d3ee"/>
+    <text x="120" y="314" text-anchor="middle" fill="#67e8f9" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700">6.17</text>
+
+    <text x="68" y="368" text-anchor="middle" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="12" font-weight="700">Mistral-24B</text>
+    <text x="68" y="384" text-anchor="middle" fill="#64748b" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9">BF16 · INT3 · 275 · 225</text>
+  </g>
+
+  <!-- PANEL B: Mistral 24B GPU Layer Residency & Performance (x: 616..1168, y: 80..412) -->
+  <rect x="616" y="80" width="552" height="332" rx="12" fill="url(#c2-panel)" stroke="#2e2459" stroke-width="1"/>
+  <text x="636" y="106" fill="#67e8f9" font-family="'Inter','Segoe UI',sans-serif" font-size="14" font-weight="700">B · Mistral-Small-24B Layer Residency (40 Layers on 7.76 GiB VRAM)</text>
+
+  <!-- Bar scale: max width 340px = 40 layers (8.5 px per layer) -->
+  <!-- Row 1: INT3 Baseline -->
+  <g transform="translate(636, 130)">
+    <text x="0" y="16" fill="#f8fafc" font-family="'Inter','Segoe UI',sans-serif" font-size="12.5" font-weight="700">INT3 Baseline (3.251 bpp · 8.92 GiB)</text>
+    <text x="512" y="16" text-anchor="end" fill="#cbd5e1" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5">10/12 (83.3%) · 0.39 tok/s</text>
+    <rect x="0" y="24" width="340" height="18" rx="4" fill="#1e293b"/>
+    <rect x="0" y="24" width="238" height="18" rx="4" fill="#94a3b8"/>
+    <text x="352" y="37" fill="#94a3b8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">Split 28/40 GPU (12 CPU)</text>
+  </g>
+
+  <!-- Row 2: QMR-275 Primary -->
+  <g transform="translate(636, 198)">
+    <text x="0" y="16" fill="#e9d5ff" font-family="'Inter','Segoe UI',sans-serif" font-size="12.5" font-weight="700">QMR-275 Primary (2.750 bpp · 7.55 GiB · -15.4% vs INT3)</text>
+    <text x="512" y="16" text-anchor="end" fill="#67e8f9" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5" font-weight="700">9/12 (75.0%) · 0.73 tok/s (1.86x)</text>
+    <rect x="0" y="24" width="340" height="18" rx="4" fill="#1e293b"/>
+    <rect x="0" y="24" width="289" height="18" rx="4" fill="url(#bar-qmr)"/>
+    <text x="352" y="37" fill="#c4b5fd" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="700">Split 34/40 GPU (6 CPU)</text>
+  </g>
+
+  <!-- Row 3: QMR-225 Full GPU -->
+  <g transform="translate(636, 266)">
+    <text x="0" y="16" fill="#67e8f9" font-family="'Inter','Segoe UI',sans-serif" font-size="12.5" font-weight="700">QMR-225 Full-VRAM (2.250 bpp · 6.17 GiB)</text>
+    <text x="512" y="16" text-anchor="end" fill="#67e8f9" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5">3/12 (25.0%) · 6.80 tok/s</text>
+    <rect x="0" y="24" width="340" height="18" rx="4" fill="#22d3ee"/>
+    <text x="352" y="37" fill="#67e8f9" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5" font-weight="700">Full 40/40 GPU (281 ops)</text>
+  </g>
+
+  <!-- Row 4: INT2 Pre-Policy -->
+  <g transform="translate(636, 334)">
+    <text x="0" y="16" fill="#94a3b8" font-family="'Inter','Segoe UI',sans-serif" font-size="12.5" font-weight="600">INT2 Control (2.251 bpp · 6.18 GiB · pre-policy)</text>
+    <text x="512" y="16" text-anchor="end" fill="#94a3b8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="11.5">1/12 (8.3%) · 5 loops · 5.04 tok/s</text>
+    <rect x="0" y="24" width="340" height="18" rx="4" fill="#475569"/>
+    <text x="352" y="37" fill="#94a3b8" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.5">Full 40/40 GPU (cliff)</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="32" y="438" fill="#64748b" font-family="'Inter','Segoe UI',sans-serif" font-size="11">Scope &amp; Limitations: Measured runs on titan-suite-v1 (n=12); Mistral 24B untied 131K vocab pressure causes a quality cliff at ≤ 2.25 bpp. Binary storage percentages compare complete QMF v1 bytes vs INT3.</text>
+</svg>

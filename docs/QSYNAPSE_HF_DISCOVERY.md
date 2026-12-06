@@ -20,6 +20,14 @@ The opt-in test `qml-serve::hub::tests::live_public_model_search_and_pinned_file
 
 Search is public, identifier-text search rather than semantic discovery. The current UI shows up to 20 results sorted by downloads, and the importer accepts only safe root-level `.qmf` files with verifiable LFS hashes and supported Q-Core sidecars. Gated/private repositories, authentication, pagination, alternate Hub endpoints, general artifact downloads and nested-QMF import are not implemented.
 
+## Published Quantum Morph Laboratory Model Archives
+
+All validated QMF-v1 artifacts across PROJECT EVENT HORIZON (`v0.6.0`), PROJECT COLOSSUS (`v0.6.5`), and PROJECT TITAN (`v0.8.0`) are publicly archived under the **`Quantum Morph Laboratory`** Hugging Face Collection ([collection link](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)), with machine-verified LFS SHA-256 digests and sidecar inventory recorded in [`experiments/cleanslate-archival-manifest.json`](../experiments/cleanslate-archival-manifest.json):
+
+- [`ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF`](https://huggingface.co/ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF) (pinned commit `dbd6acf209adff2909c5ceda7c08796234f0cf2e`, Apache-2.0) — `mistral-small-24b-qmr275.qmf`, `mistral-small-24b-qmr225.qmf`, `mistral-small-24b-int3.qmf`
+- [`ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF`](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF) (pinned commit `97d1452b06a9c17602e221a21359f2d56d3db9e5`, Apache-2.0) — `int3.qmf`, `int2.qmf`, `qmr200.qmf`, `qwen25-14b-qmr190.qmf`, `qwen25-14b-qmr175-v2.qmf`, `qwen25-14b-qmr200-v2.qmf` *(negative ablation)*
+- [`ShamelesAbyss/Qwen2.5-7B-Instruct-QMF`](https://huggingface.co/ShamelesAbyss/Qwen2.5-7B-Instruct-QMF) (pinned commit `e5280e9e3aa8fe75b9a30977b591ff25bcbe3fd0`, Apache-2.0) — `int3_hadamard.qmf`, `qmr-200.qmf`, `qmr-175.qmf` *(historical `exp-006` cliff datapoint)*
+
 ## References
 
 [1]: https://huggingface.co/docs/huggingface_hub/en/package_reference/hf_api "Hugging Face Hub API client reference"

@@ -1,0 +1,224 @@
+{
+  "campaign": "OPERATION CLEANSLATE",
+  "verified_at_utc": "2026-12-06T23:40:41.074960+00:00",
+  "huggingface_user": "ShamelesAbyss",
+  "collection": {
+    "title": "Quantum Morph Laboratory",
+    "slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+    "url": "https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+    "items": [
+      "ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
+      "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+      "ShamelesAbyss/Qwen2.5-7B-Instruct-QMF"
+    ]
+  },
+  "repositories": [
+    {
+      "repo_id": "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+      "url": "https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+      "pinned_commit": "97d1452b06a9c17602e221a21359f2d56d3db9e5",
+      "private": false,
+      "base_model": "Qwen/Qwen2.5-Coder-14B-Instruct",
+      "base_revision": "aedcc2d42b622764e023cf882b6652e646b95671",
+      "license": "Apache-2.0",
+      "qmf_artifacts": [
+        {
+          "filename": "int3.qmf",
+          "size_bytes": 6003510569,
+          "sha256": "181e5c6afa8cf1af9399b44212b9d8bc1e4be6e2c6a278d88616fed5e475a5c3",
+          "verified": true
+        },
+        {
+          "filename": "int2.qmf",
+          "size_bytes": 4157361402,
+          "sha256": "8b583c51208b88d4951dc805ee603e113ca9cccf0e6e84332d3ae49a50071171",
+          "verified": true
+        },
+        {
+          "filename": "qmr200.qmf",
+          "size_bytes": 3692505269,
+          "sha256": "5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1",
+          "verified": true
+        },
+        {
+          "filename": "qwen25-14b-qmr175-v2.qmf",
+          "size_bytes": 3230839644,
+          "sha256": "d44efbd8b3fcd34f56c53547f041e57ce9250750884e5f6a78b76bc925130517",
+          "verified": true
+        },
+        {
+          "filename": "qwen25-14b-qmr190.qmf",
+          "size_bytes": 3507740623,
+          "sha256": "74a889ee286282301246a25cbd86d9bd2cbbf0aaa9572a789af376c3e8ead33f",
+          "verified": true
+        },
+        {
+          "filename": "qwen25-14b-qmr200-v2.qmf",
+          "size_bytes": 3692454204,
+          "sha256": "8d01f8646fd1d00eb63654ba648729c6068b556793768c82d5091298ed829780",
+          "verified": true
+        }
+      ],
+      "sidecars": [
+        {
+          "filename": "ATTRIBUTION.md",
+          "size_bytes": 1723
+        },
+        {
+          "filename": "LICENSE",
+          "size_bytes": 11343
+        },
+        {
+          "filename": "README.md",
+          "size_bytes": 7340
+        },
+        {
+          "filename": "SHA256SUMS",
+          "size_bytes": 1169
+        },
+        {
+          "filename": "config.json",
+          "size_bytes": 663
+        },
+        {
+          "filename": "generation_config.json",
+          "size_bytes": 243
+        },
+        {
+          "filename": "runtime-config-1024.json",
+          "size_bytes": 661
+        },
+        {
+          "filename": "tokenizer.json",
+          "size_bytes": 7031645
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "size_bytes": 7305
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
+      "url": "https://huggingface.co/ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
+      "pinned_commit": "dbd6acf209adff2909c5ceda7c08796234f0cf2e",
+      "private": false,
+      "base_model": "mistralai/Mistral-Small-24B-Instruct-2501",
+      "base_revision": "8f4e4ef338fcc155464a42e15580e27a3bc91dd9",
+      "license": "Apache-2.0",
+      "qmf_artifacts": [
+        {
+          "filename": "mistral-small-24b-qmr275.qmf",
+          "size_bytes": 8103008906,
+          "sha256": "12494de5a59333f30f4219513c201fa4b56ce1fbc119d2a4769f76d85a27407b",
+          "verified": true
+        },
+        {
+          "filename": "mistral-small-24b-qmr225.qmf",
+          "size_bytes": 6629728780,
+          "sha256": "e6b9f547c77625b67d3271fc45e1492d1b57b24bfffa887079f037b741bef79f",
+          "verified": true
+        },
+        {
+          "filename": "mistral-small-24b-int3.qmf",
+          "size_bytes": 9577896449,
+          "sha256": "cde0cd178108e8af17ea919e4b6c30c0181112428c63c2776e8663e445be130a",
+          "verified": true
+        }
+      ],
+      "sidecars": [
+        {
+          "filename": "ATTRIBUTION.md",
+          "size_bytes": 1415
+        },
+        {
+          "filename": "LICENSE",
+          "size_bytes": 11343
+        },
+        {
+          "filename": "README.md",
+          "size_bytes": 7152
+        },
+        {
+          "filename": "SHA256SUMS",
+          "size_bytes": 770
+        },
+        {
+          "filename": "config.json",
+          "size_bytes": 623
+        },
+        {
+          "filename": "tokenizer.json",
+          "size_bytes": 17078037
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "size_bytes": 198734
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/Qwen2.5-7B-Instruct-QMF",
+      "url": "https://huggingface.co/ShamelesAbyss/Qwen2.5-7B-Instruct-QMF",
+      "pinned_commit": "e5280e9e3aa8fe75b9a30977b591ff25bcbe3fd0",
+      "private": false,
+      "base_model": "Qwen/Qwen2.5-7B-Instruct",
+      "base_revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "license": "Apache-2.0",
+      "qmf_artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 3095137370,
+          "sha256": "15d42f7b69442a83e666f09e16023c53c7c82d93ac51e1eeb104c6ebfb77a26e",
+          "verified": true
+        },
+        {
+          "filename": "qmr-200.qmf",
+          "size_bytes": 1903872891,
+          "sha256": "dbcf864a66736c5aae97b85f78eaab59c9d30d6b91b57b41f6b90c1e138594a1",
+          "verified": true
+        },
+        {
+          "filename": "qmr-175.qmf",
+          "size_bytes": 1665902309,
+          "sha256": "2b07754cd7875012df5224ca1def8b67b7121b32cc0836906b66362119947ce0",
+          "verified": true
+        }
+      ],
+      "sidecars": [
+        {
+          "filename": "ATTRIBUTION.md",
+          "size_bytes": 1235
+        },
+        {
+          "filename": "LICENSE",
+          "size_bytes": 11343
+        },
+        {
+          "filename": "README.md",
+          "size_bytes": 4822
+        },
+        {
+          "filename": "SHA256SUMS",
+          "size_bytes": 817
+        },
+        {
+          "filename": "config.json",
+          "size_bytes": 663
+        },
+        {
+          "filename": "generation_config.json",
+          "size_bytes": 243
+        },
+        {
+          "filename": "tokenizer.json",
+          "size_bytes": 7031645
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "size_bytes": 7305
+        }
+      ]
+    }
+  ]
+}

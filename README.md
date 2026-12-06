@@ -87,7 +87,7 @@ Full experimental ledgers, pre-policy ablation comparisons (`QMR-200-v2` negativ
 | **MistralForCausalLM** | Explicit `head_dim`, `rope_theta=1e8`, `sliding_window: null`, `[INST]`/`[SYSTEM_PROMPT]` | Native CPU + WGPU |
 
 - **Canonical Shard Filtering:** Hugging Face checkpoint inspection skips monolithic `consolidated.safetensors` when indexed numbered shards exist.
-- **Hugging Face QMR Focus:** Publication workflows prioritize native QMR artifacts (alongside model cards, `LICENSE`, `ATTRIBUTION.md`, runtime configs, tokenizers, and `SHA256SUMS`); see [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) and [QSYNAPSE_HF_E2E.md](docs/QSYNAPSE_HF_E2E.md).
+- **Published Hugging Face QMF Archives:** Validated `24B` (`ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF`), `14B` (`ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF`), and `7B` (`ShamelesAbyss/Qwen2.5-7B-Instruct-QMF`) QMF-v1 bundles (`12` verified artifacts, `LICENSE`, `ATTRIBUTION.md`, tokenizers, configs, and `SHA256SUMS`) are archived under the `Quantum Morph Laboratory` collection and searchable directly via Q-Hub; see [Published HF Catalog & Discovery](docs/QSYNAPSE_HF_DISCOVERY.md), [cleanslate-archival-manifest.json](experiments/cleanslate-archival-manifest.json), and [QSYNAPSE_HF_E2E.md](docs/QSYNAPSE_HF_E2E.md).
 
 ---
 

@@ -33,11 +33,18 @@ PROJECT TITAN (`v0.8.0 — Operation Adaptive Evolution`) completed all engineer
 
 ---
 
-## 2. Preserved Local Disk Assets (`D:\`)
+## 2. Archived Hugging Face Catalog & Preserved Local Evidence
 
-- **Source Models:** `D:\QML-TITAN\original-models\mistralai--Mistral-Small-24B-Instruct-2501--safetensors--8f4e4ef338fc` (`43.91 GiB`), `D:\QML-TITAN\original-models\.qml-ckpt-stage-Qwen--Qwen3-32B--safetensors--9216db5781bf` (`43.65 GiB`, 12/17 paused shards), `D:\QML-COLOSSUS\original-model` (`27.51 GiB`, 14B), `D:\qml-models-cache\qwen2.5-7b` (`14.19 GiB`).
-- **QMF Artifacts (QMR + Single `INT3` Baseline per Model):** `mistral-small-24b-int3.qmf` (`8.92 GiB`), `mistral-small-24b-qmr275.qmf` (`7.55 GiB`), `mistral-small-24b-qmr225.qmf` (`6.17 GiB`), `qwen25-14b-qmr200-v2.qmf` (`3.44 GiB`), `qwen25-14b-qmr190.qmf` (`3.27 GiB`), `qwen25-14b-qmr175-v2.qmf` (`3.01 GiB`), `D:\QML-COLOSSUS\compressed-qmf\{int3.qmf, qmr200.qmf}`, `D:\qml-work\qwen25-7b\{int3_hadamard.qmf, qmr-200.qmf, qmr-175.qmf}`.
-- **HF Staging Metadata:** `D:\QML-HF-PUBLISH\{README.md, ATTRIBUTION.md, LICENSE, config.json, generation_config.json, runtime-config-1024.json, SHA256SUMS, tokenizer.json, tokenizer_config.json}` & `D:\QML-HF-CLI-ENV`.
+All 12 validated QMF-v1 artifacts (`14B`, `24B`, `7B`) were archived to Hugging Face under the `Quantum Morph Laboratory` Collection and remotely verified (byte size, LFS SHA-256, sidecars, public anonymous access) in [`experiments/cleanslate-archival-manifest.json`](experiments/cleanslate-archival-manifest.json):
+
+- `ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF` (commit `dbd6acf209adff2909c5ceda7c08796234f0cf2e`)
+- `ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF` (commit `97d1452b06a9c17602e221a21359f2d56d3db9e5`)
+- `ShamelesAbyss/Qwen2.5-7B-Instruct-QMF` (commit `e5280e9e3aa8fe75b9a30977b591ff25bcbe3fd0`)
+
+**Preserved Local Assets (`D:\` & `C:\`) after OPERATION CLEANSLATE Cleanup (`+52.97 GiB` freed on `C:`, `+190.68 GiB` freed on `D:`):**
+- **Research & Evidence:** `D:\QML-TITAN\{benchmarks, logs, screenshots}`, `D:\QML-COLOSSUS\{experiment-results, reference-evaluation, exp-009}`
+- **Publishing & CLI Environments:** `D:\QML-HF-PUBLISH`, `D:\QML-HF-CLI-ENV`
+- **Archived Weights/Caches Removed Locally (Recoverable from Hugging Face):** local `.qmf` files, duplicate `D:\HuggingFace` staging, upstream BF16 shards (`Mistral-24B`, `Qwen2.5-14B`, `Qwen2.5-7B`), deferred partial `Qwen3-32B` shards, `cargo clean` `target\`, and HF Hub/Xet caches.
 
 ---
 
@@ -45,4 +52,4 @@ PROJECT TITAN (`v0.8.0 — Operation Adaptive Evolution`) completed all engineer
 
 1. **Untied-Embedding Aware QMR Bit Allocation:** Add explicit vocab-table budget weighting (`lm_head` + `embed_tokens` consume `1.34B` parameters on 24B models with `131K` vocab) so `QMR-225`/`QMR-250` on large untied architectures avoids starving mid-stack MLP/attention matrices down to 2-bit.
 2. **Async CPU↔GPU Split-Resident Prefetch & Batched Layer Transfer:** Optimize `Split-Resident` CPU operator layers (`28/40` to `34/40` on 8 GiB VRAM) to raise `24B QMR-275` throughput beyond `0.73 tok/s`.
-3. **Resumed `Qwen3-32B` Campaign & HF QMR Publication:** Optionally complete the remaining 5 shards of `Qwen3-32B`, forge proprietary QMR with bounded checkpointing, and publish canonical QMR artifacts to Hugging Face using the preserved metadata in `D:\QML-HF-PUBLISH`.
+3. **Fresh `Qwen3-32B` QMR Campaign (`D:` / Cloud / Desktop):** Re-fetch `Qwen/Qwen3-32B` on demand (cleanly reclaimed during OPERATION CLEANSLATE) and forge bounded checkpointed proprietary QMR variants once 32B runtime optimization begins.

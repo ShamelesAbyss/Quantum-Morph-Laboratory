@@ -85,3 +85,17 @@ Unlike tied-embedding models (`vocab=152K`, `q_dim=5120`), `Mistral-Small-24B` a
 - **Large Container Reliability (`qml-format`):** Raised default QMF v1 limit to `64 GiB` (`128 GiB` scratch budget) and added a bounded single-retry re-seek on `QmfFileReader::read_blob` CRC-32 mismatch to guard against transient OS read glitches on 7–9 GiB random seeks without ever accepting unverified bytes.
 - **QMR-First & Storage Conservation Policy:** Established in [AGENTS.md](../AGENTS.md): `INT3` is the sole standard conventional baseline per source model; unsolicited conventional variants are discontinued; Tier 1 cleanup verified duplicate hashes via SHA-256 and recovered **92.38 GiB** on `D:` while preserving all source models (including `Qwen3-32B` 12/17 shards), unique QMR artifacts, single `INT3` baselines, benchmark records, and Hugging Face publication metadata (`D:\QML-HF-PUBLISH`).
 - **PRISM & Q-Synapse (`qml-desktop`):** Integrated `v0.8.0` TITAN Comparison Ladder overlays (`14B + 24B` curves), Compression Job Manager telemetry UI, expanded Hugging Face Q-Hub Discovery drawer, and authentic `2560×1440` native WGPU capture flags.
+
+---
+
+## 6. OPERATION CLEANSLATE — Hugging Face Archival & Storage Recovery
+
+Following `v0.8.0` GitHub Release publication, **OPERATION CLEANSLATE** verified per-blob/whole-file CRC-32 (`qml inspect-qmf`) and SHA-256 across all 12 QMF artifacts (`6` 14B + `3` 24B + `3` 7B), published them to public Hugging Face repositories inside the **`Quantum Morph Laboratory`** Collection ([https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)), independently verified remote LFS sizes, SHA-256 digests, sidecars, and anonymous public reachability, and recorded immutable commit pins in [`experiments/cleanslate-archival-manifest.json`](../experiments/cleanslate-archival-manifest.json):
+
+| Published Hugging Face Repository | Pinned Commit | Base Model (`Apache-2.0`) | Published QMF Artifacts |
+|---|---|---|---|
+| [`ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF`](https://huggingface.co/ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF) | `dbd6acf209adff2909c5ceda7c08796234f0cf2e` | `mistralai/Mistral-Small-24B-Instruct-2501` | `mistral-small-24b-qmr275.qmf`, `mistral-small-24b-qmr225.qmf`, `mistral-small-24b-int3.qmf` |
+| [`ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF`](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF) | `97d1452b06a9c17602e221a21359f2d56d3db9e5` | `Qwen/Qwen2.5-Coder-14B-Instruct` | `int3.qmf`, `int2.qmf`, `qmr200.qmf`, `qwen25-14b-qmr190.qmf`, `qwen25-14b-qmr175-v2.qmf`, `qwen25-14b-qmr200-v2.qmf` |
+| [`ShamelesAbyss/Qwen2.5-7B-Instruct-QMF`](https://huggingface.co/ShamelesAbyss/Qwen2.5-7B-Instruct-QMF) | `e5280e9e3aa8fe75b9a30977b591ff25bcbe3fd0` | `Qwen/Qwen2.5-7B-Instruct` | `int3_hadamard.qmf`, `qmr-200.qmf`, `qmr-175.qmf` |
+
+After remote verification passed, local copies of archived `.qmf` containers, duplicate staging directories, upstream BF16 checkpoints, deferred partial `Qwen3-32B` shards, Rust `target\` build caches, and HF Hub/Xet caches were safely reclaimed (`+52.97 GiB` on `C:`, `+190.68 GiB` during CLEANSLATE / `~283 GiB` total across TITAN + CLEANSLATE on `D:`), while preserving all benchmark JSON/CSV records, logs, screenshots, `D:\QML-HF-PUBLISH`, and source code.

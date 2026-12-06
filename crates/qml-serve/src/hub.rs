@@ -658,14 +658,7 @@ impl HuggingFaceClient {
             .siblings
             .iter()
             .any(|f| f.rfilename == "tokenizer.json");
-        let shards: Vec<&HubFile> = info
-            .siblings
-            .iter()
-            .filter(|f| {
-                !f.rfilename.contains('/')
-                    && f.rfilename.to_ascii_lowercase().ends_with(".safetensors")
-            })
-            .collect();
+        let shards = select_canonical_safetensors_shards(&info.siblings);
         let total_checkpoint_bytes: u64 = shards
             .iter()
             .map(|f| {
@@ -778,14 +771,17 @@ impl HuggingFaceClient {
         validate_repo_id(repo_id)?;
         let info = self.inspect_public_model(repo_id, revision)?;
         let commit = info.sha.clone();
+        let shards = select_canonical_safetensors_shards(&info.siblings);
         let mut selected: Vec<&HubFile> = Vec::new();
+        for f in shards {
+            validate_remote_filename(&f.rfilename)?;
+            selected.push(f);
+        }
         for f in &info.siblings {
             if f.rfilename.contains('/') {
                 continue;
             }
-            let lower = f.rfilename.to_ascii_lowercase();
-            let keep = lower.ends_with(".safetensors")
-                || f.rfilename == "model.safetensors.index.json"
+            let keep = f.rfilename == "model.safetensors.index.json"
                 || f.rfilename == "config.json"
                 || f.rfilename == "tokenizer.json"
                 || f.rfilename == "tokenizer_config.json"
@@ -1171,6 +1167,26 @@ fn is_hugging_face_host(host: &str) -> bool {
         || host.ends_with(".hf.co")
 }
 
+fn select_canonical_safetensors_shards(siblings: &[HubFile]) -> Vec<&HubFile> {
+    let has_index = siblings
+        .iter()
+        .any(|f| f.rfilename == "model.safetensors.index.json");
+    let has_numbered = has_index
+        && siblings.iter().any(|f| {
+            !f.rfilename.contains('/')
+                && f.rfilename.starts_with("model-")
+                && f.rfilename.to_ascii_lowercase().ends_with(".safetensors")
+        });
+    siblings
+        .iter()
+        .filter(|f| {
+            !f.rfilename.contains('/')
+                && f.rfilename.to_ascii_lowercase().ends_with(".safetensors")
+                && !(has_numbered && f.rfilename.eq_ignore_ascii_case("consolidated.safetensors"))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1369,5 +1385,38 @@ mod tests {
         assert!(downloaded.directory.join("qml-model-bundle.json").is_file());
         assert!(downloaded.config_path.is_file());
         assert!(downloaded.tokenizer_path.is_file());
+    }
+
+    #[test]
+    fn deduplicates_consolidated_safetensors_when_sharded_index_exists() {
+        let siblings = vec![
+            super::HubFile {
+                rfilename: "consolidated.safetensors".into(),
+                size: Some(47_000_000_000),
+                lfs: None,
+            },
+            super::HubFile {
+                rfilename: "model-00001-of-00002.safetensors".into(),
+                size: Some(23_500_000_000),
+                lfs: None,
+            },
+            super::HubFile {
+                rfilename: "model-00002-of-00002.safetensors".into(),
+                size: Some(23_500_000_000),
+                lfs: None,
+            },
+            super::HubFile {
+                rfilename: "model.safetensors.index.json".into(),
+                size: Some(128_000),
+                lfs: None,
+            },
+        ];
+        let picked = super::select_canonical_safetensors_shards(&siblings);
+        assert_eq!(picked.len(), 2);
+        assert!(
+            !picked
+                .iter()
+                .any(|f| f.rfilename == "consolidated.safetensors")
+        );
     }
 }

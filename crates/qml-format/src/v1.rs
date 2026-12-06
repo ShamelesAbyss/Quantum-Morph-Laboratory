@@ -2272,7 +2272,13 @@ impl<R: Read + Seek> QmfFileReader<R> {
         let mut buf = vec![0_u8; len];
         self.reader.read_exact(&mut buf)?;
         if crc32(&buf) != blob.crc32 {
-            return Err(QmfError::ChecksumMismatch);
+            // Retry once from the exact offset in case of a transient storage/OS read glitch;
+            // still fail strictly if the re-read bytes do not match `blob.crc32`.
+            self.reader.seek(SeekFrom::Start(abs_offset))?;
+            self.reader.read_exact(&mut buf)?;
+            if crc32(&buf) != blob.crc32 {
+                return Err(QmfError::ChecksumMismatch);
+            }
         }
         Ok(buf)
     }

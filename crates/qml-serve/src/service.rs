@@ -320,9 +320,9 @@ impl CoreInferenceService {
             .map_err(|err| format!("Q-Core rejected runtime config: {err}"))?;
         let tokenizer = BpeTokenizer::from_file(tokenizer_path)
             .map_err(|err| format!("cannot load supported tokenizer: {err}"))?;
-        if !tokenizer.supports_chatml() {
+        if !tokenizer.supports_chatml() && !tokenizer.supports_mistral_inst() {
             return Err(
-                "this Q-Synapse release requires a tokenizer with explicit ChatML special tokens; no alternate template is inferred".into(),
+                "this Q-Synapse release requires a tokenizer with explicit ChatML (<|im_start|>/<|im_end|>) or Mistral ([INST]/[/INST]) markers; no alternate template is inferred".into(),
             );
         }
         let qmf_file = File::open(qmf_path.as_ref()).map_err(|err| {
@@ -357,8 +357,11 @@ impl CoreInferenceService {
         model: QCoreModel,
         tokenizer: BpeTokenizer,
     ) -> Result<Self, String> {
-        if !tokenizer.supports_chatml() {
-            return Err("Q-Synapse currently requires explicit ChatML tokenizer tokens".into());
+        if !tokenizer.supports_chatml() && !tokenizer.supports_mistral_inst() {
+            return Err(
+                "Q-Synapse currently requires explicit ChatML or Mistral [INST] tokenizer tokens"
+                    .into(),
+            );
         }
         let config = model.config().clone();
         let kv_mode = if model.backend_stats().gpu_adapter.is_some() {

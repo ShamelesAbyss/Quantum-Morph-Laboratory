@@ -2631,8 +2631,10 @@ dependencies = [
  "qml-model",
  "qml-quant",
  "qml-scope",
+ "rayon",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
 ]
 

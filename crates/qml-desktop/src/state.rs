@@ -338,6 +338,7 @@ pub struct GpuSelfTestResult {
 pub enum WorkerEvent {
     Status(String),
     ForgeProgress(f32, String),
+    ForgeTelemetry(qml_forge::ForgeJobTelemetry),
     ScopeComplete(Box<ModelScopeReport>),
     ForgeComplete {
         report: Box<ForgeReport>,

@@ -10,7 +10,8 @@ use eframe::egui::{self, RichText, Vec2};
 use prism::scenes::ScopeVisualMode;
 use prism::{OrbitCamera, init_prism_renderer};
 use qml_forge::{
-    ForgeControl, ForgeReport, TransformStrategy, forge_path_to_file_atomic_with_options,
+    ForgeControl, ForgeJobTelemetry, ForgeReport, ForgeResourcePolicy, TransformStrategy,
+    forge_path_to_file_atomic_with_options,
 };
 use qml_format::{DiskBuildOptions, QmfBudget, QmfFileReader};
 use qml_genesis::{GenesisArchive, GenesisConfig, GenesisProfile, run_genesis};
@@ -196,6 +197,7 @@ pub struct QmlDesktopApp {
     pub activity_log: Vec<String>,
     pub busy_label: Option<String>,
     pub cancel_flag: Arc<AtomicBool>,
+    pub pause_flag: Arc<AtomicBool>,
     pub worker_rx: Option<Receiver<WorkerEvent>>,
     pub start_time: Instant,
 
@@ -214,6 +216,10 @@ pub struct QmlDesktopApp {
     pub forge_rank: usize,
     pub forge_sparse_pct: f64,
     pub forge_affinity_threshold: f64,
+    pub forge_max_threads: usize,
+    pub forge_min_free_ram_gib: f32,
+    pub forge_checkpoint_dir: String,
+    pub forge_telemetry: Option<ForgeJobTelemetry>,
     pub forge_report: Option<(ForgeReport, PathBuf)>,
 
     // Q-Genesis state
@@ -356,6 +362,7 @@ impl QmlDesktopApp {
             ],
             busy_label: None,
             cancel_flag: Arc::new(AtomicBool::new(false)),
+            pause_flag: Arc::new(AtomicBool::new(false)),
             worker_rx: None,
             start_time: Instant::now(),
 
@@ -372,6 +379,10 @@ impl QmlDesktopApp {
             forge_rank: 16,
             forge_sparse_pct: 1.0,
             forge_affinity_threshold: 0.25,
+            forge_max_threads: ForgeResourcePolicy::safe_default_threads(),
+            forge_min_free_ram_gib: 4.0,
+            forge_checkpoint_dir: String::new(),
+            forge_telemetry: None,
             forge_report: None,
 
             genesis_use_synthetic: true,
@@ -669,8 +680,19 @@ impl QmlDesktopApp {
         };
         let cancel = self.cancel_flag.clone();
         cancel.store(false, Ordering::SeqCst);
+        let pause = self.pause_flag.clone();
+        pause.store(false, Ordering::SeqCst);
+        let max_threads = self.forge_max_threads.max(1);
+        let min_free_ram_bytes =
+            (self.forge_min_free_ram_gib.max(0.0) as f64 * 1024.0 * 1024.0 * 1024.0) as u64;
+        let checkpoint_dir = if self.forge_checkpoint_dir.trim().is_empty() {
+            dst.parent().map(|p| p.join(".qml-forge-checkpoints"))
+        } else {
+            Some(PathBuf::from(self.forge_checkpoint_dir.trim()))
+        };
         let (tx, rx) = mpsc::channel();
         self.worker_rx = Some(rx);
+        self.forge_telemetry = None;
         self.busy_label = Some(format!(
             "Q-Forge transforming {} -> {}...",
             model_id,
@@ -680,8 +702,16 @@ impl QmlDesktopApp {
         std::thread::spawn(move || {
             let tx_prog = tx.clone();
             let ctx_prog = ctx.clone();
+            let tx_tel = tx.clone();
+            let ctx_tel = ctx.clone();
             let control = ForgeControl {
                 cancel,
+                pause,
+                resources: ForgeResourcePolicy {
+                    max_threads,
+                    min_free_ram_bytes,
+                    checkpoint_dir,
+                },
                 on_progress: Some(Arc::new(move |done, total, stage| {
                     let frac = if total > 0 {
                         (done as f32 / total as f32).clamp(0.0, 1.0)
@@ -693,6 +723,10 @@ impl QmlDesktopApp {
                         format!("Q-Forge [{done}/{total}] {stage}"),
                     ));
                     ctx_prog.request_repaint();
+                })),
+                on_telemetry: Some(Arc::new(move |telemetry| {
+                    let _ = tx_tel.send(WorkerEvent::ForgeTelemetry(telemetry.clone()));
+                    ctx_tel.request_repaint();
                 })),
             };
             let scratch_dir = dst
@@ -1456,6 +1490,10 @@ impl QmlDesktopApp {
                     self.forge_progress_frac = frac;
                     self.busy_label = Some(s.clone());
                     self.status_banner = s;
+                }
+                WorkerEvent::ForgeTelemetry(t) => {
+                    self.forge_progress_frac = (t.percent as f32 / 100.0).clamp(0.0, 1.0);
+                    self.forge_telemetry = Some(t);
                 }
                 WorkerEvent::ScopeComplete(rep) => {
                     let msg = format!(

@@ -3,8 +3,8 @@ mod serve_cli;
 
 use qml_core::{DenseMatrix, DeterministicRng};
 use qml_forge::{
-    ForgeControl, TransformStrategy, compare_safetensors_and_qmf, forge_path_to_file_atomic,
-    forge_path_to_file_atomic_with_options, forge_safetensors_to_qmf,
+    ForgeControl, ForgeResourcePolicy, TransformStrategy, compare_safetensors_and_qmf,
+    forge_path_to_file_atomic, forge_path_to_file_atomic_with_options, forge_safetensors_to_qmf,
 };
 use qml_format::{QmfArchiveV1, QmfBudget, QmfFileReader, QmfRankOne, peek_qmf_version};
 use qml_genesis::{GenesisConfig, run_genesis};
@@ -934,6 +934,9 @@ fn run_morph(args: Vec<String>) -> ExitCode {
     let mut json = false;
     let mut construction = qml_format::DiskBuildOptions::default();
     let mut overwrite = false;
+    let mut max_threads = ForgeResourcePolicy::safe_default_threads();
+    let mut min_free_ram_bytes: Option<u64> = None;
+    let mut checkpoint_dir: Option<PathBuf> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -1040,6 +1043,37 @@ fn run_morph(args: Vec<String>) -> ExitCode {
             "--json" => {
                 json = true;
                 i += 1;
+            }
+            "--max-threads" => {
+                let Some(v) = args
+                    .get(i + 1)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|&n| n > 0)
+                else {
+                    eprintln!("--max-threads requires a positive integer");
+                    return ExitCode::from(2);
+                };
+                max_threads = v;
+                i += 2;
+            }
+            "--min-free-ram-gib" => {
+                let Some(v) = args
+                    .get(i + 1)
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .filter(|&g| g >= 0.0)
+                else {
+                    eprintln!("--min-free-ram-gib requires a non-negative number");
+                    return ExitCode::from(2);
+                };
+                min_free_ram_bytes = Some((v * 1024.0 * 1024.0 * 1024.0) as u64);
+                i += 2;
+            }
+            "--checkpoint-dir" => {
+                let Some(p) = args.get(i + 1) else {
+                    return ExitCode::from(2);
+                };
+                checkpoint_dir = Some(PathBuf::from(p));
+                i += 2;
             }
             arg if arg.starts_with('-') => {
                 eprintln!("unknown morph option: {arg}");
@@ -1180,6 +1214,39 @@ fn run_morph(args: Vec<String>) -> ExitCode {
         }
         None => None,
     };
+    let last_pct_bucket = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+    let last_pct_cb = std::sync::Arc::clone(&last_pct_bucket);
+    let json_mode = json;
+    let resources = ForgeResourcePolicy {
+        max_threads,
+        min_free_ram_bytes: min_free_ram_bytes
+            .unwrap_or_else(|| ForgeResourcePolicy::default().min_free_ram_bytes),
+        checkpoint_dir,
+    };
+    let control = ForgeControl {
+        resources,
+        on_telemetry: Some(std::sync::Arc::new(move |t| {
+            let bucket = (t.percent / 5.0) as usize;
+            let prev = last_pct_cb.swap(bucket, std::sync::atomic::Ordering::Relaxed);
+            if !json_mode && (prev != bucket || t.pressure_warning || t.paused) {
+                let free_gib = t.host_free_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                let total_gib = t.host_total_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                eprintln!(
+                    "  [{:.1}% | {}/{} | threads={} | RAM {:.2}/{:.2} GiB free | {}] {} ({})",
+                    t.percent,
+                    t.completed_tensors,
+                    t.total_tensors,
+                    t.max_threads,
+                    free_gib,
+                    total_gib,
+                    t.checkpoint_status,
+                    t.stage,
+                    t.tensor_name,
+                );
+            }
+        })),
+        ..ForgeControl::default()
+    };
     let report = match forge_path_to_file_atomic_with_options(
         &source,
         &output,
@@ -1190,7 +1257,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
         &budget,
         seed,
         loaded_cal.as_ref(),
-        &ForgeControl::default(),
+        &control,
         &construction,
         overwrite,
     ) {

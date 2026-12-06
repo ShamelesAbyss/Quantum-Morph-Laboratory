@@ -17,9 +17,9 @@ use qml_quant::{
     BehaviorImportanceMap, Bf16Matrix, EchoBaseOperator, EchoCorrectedMatrix, FactorPrecision,
     Fp16Matrix, HadamardSpec, Int2AsymGroupMatrix, Int3AsymGroupMatrix, Int4AsymGroupMatrix,
     Int4SymGroupMatrix, Int8SymMatrix, LinearOperator, LowRankSvdMatrix, MapConfig,
-    ModelCalibrationProfile, ResonanceCandidateKind, ResonanceProfile, RmqResidualKind,
-    RmqSharedBasisCluster, RmqSharedBasisConfig, RmqSharedCoreCluster, TernaryPackedMatrix,
-    VectorQuantMatrix, allocate_from_profiles, allocate_resonance_map_b,
+    ModelCalibrationProfile, ResonanceCandidateKind, ResonanceProfile, ResonanceTensorProfile,
+    RmqResidualKind, RmqSharedBasisCluster, RmqSharedBasisConfig, RmqSharedCoreCluster,
+    TernaryPackedMatrix, VectorQuantMatrix, allocate_from_profiles, allocate_resonance_map_b,
     deterministic_probe_vectors, evaluate_operator, fit_echo_calibrated, fit_vq_calibrated,
     profile_layer_for_map, profile_tensor_for_resonance_calibrated, quantize_int2_gptq,
     quantize_int3_gptq, quantize_int4_sym_gptq, quantize_ternary_gptq,
@@ -29,10 +29,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
 /// Abstraction over single-file `SafetensorsFile<R>` and multi-shard `SafetensorsSource`.
 trait TensorStreamSource {
@@ -358,6 +359,11 @@ pub enum ForgeError {
     Qmf(QmfError),
     Matrix(qml_core::MatrixError),
     Cancelled,
+    ResourcePressure {
+        available_bytes: u64,
+        min_required_bytes: u64,
+        checkpoint_path: Option<PathBuf>,
+    },
     Message(String),
 }
 
@@ -368,25 +374,115 @@ impl fmt::Display for ForgeError {
             Self::Qmf(e) => write!(f, "QMF error: {e}"),
             Self::Matrix(e) => write!(f, "matrix error: {e}"),
             Self::Cancelled => write!(f, "transformation cancelled by user"),
+            Self::ResourcePressure {
+                available_bytes,
+                min_required_bytes,
+                checkpoint_path,
+            } => {
+                let avail_gib = *available_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                let min_gib = *min_required_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                match checkpoint_path {
+                    Some(p) => write!(
+                        f,
+                        "paused/stopped due to host memory pressure ({avail_gib:.2} GiB free < {min_gib:.2} GiB floor); checkpoint preserved at {}",
+                        p.display()
+                    ),
+                    None => write!(
+                        f,
+                        "paused/stopped due to host memory pressure ({avail_gib:.2} GiB free < {min_gib:.2} GiB floor)"
+                    ),
+                }
+            }
             Self::Message(m) => write!(f, "{m}"),
         }
     }
 }
 
+/// Hardware-aware thread, memory, and checkpoint policy for Q-Forge execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeResourcePolicy {
+    /// Maximum worker threads inside Q-Forge Rayon pools (prevents OS DPC/thermal saturation).
+    pub max_threads: usize,
+    /// Minimum host free RAM required to continue streaming heavy tensors (`0` disables guard).
+    pub min_free_ram_bytes: u64,
+    /// Optional directory where Pass-1 sensitivity profiles and job checkpoints are saved/resumed.
+    pub checkpoint_dir: Option<PathBuf>,
+}
+
+impl ForgeResourcePolicy {
+    /// Returns the default laptop-safe thread ceiling: half of logical cores, clamped to `4..=12`.
+    pub fn safe_default_threads() -> usize {
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        (cores / 2).clamp(4, 12)
+    }
+
+    /// Adaptive policy scaled to source size: large checkpoints (`>= 2 GiB`) require at least
+    /// `4 GiB` free host RAM by default; smaller fixtures require `256 MiB`.
+    pub fn adaptive_for_source(source_bytes: u64) -> Self {
+        let floor = if source_bytes >= 2 * 1024 * 1024 * 1024 {
+            4 * 1024 * 1024 * 1024
+        } else {
+            256 * 1024 * 1024
+        };
+        Self {
+            max_threads: Self::safe_default_threads(),
+            min_free_ram_bytes: floor,
+            checkpoint_dir: None,
+        }
+    }
+}
+
+impl Default for ForgeResourcePolicy {
+    fn default() -> Self {
+        Self {
+            max_threads: Self::safe_default_threads(),
+            min_free_ram_bytes: 256 * 1024 * 1024,
+            checkpoint_dir: None,
+        }
+    }
+}
+
+/// Live telemetry snapshot emitted between tensors during Q-Forge compression.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForgeJobTelemetry {
+    pub operation: String,
+    pub stage: String,
+    pub tensor_name: String,
+    pub completed_tensors: usize,
+    pub total_tensors: usize,
+    pub percent: f64,
+    pub host_free_ram_bytes: u64,
+    pub host_total_ram_bytes: u64,
+    pub min_free_ram_bytes: u64,
+    pub max_threads: usize,
+    pub pressure_warning: bool,
+    pub paused: bool,
+    pub checkpoint_status: String,
+}
+
 /// Progress callback invoked by Q-Forge as `(completed_tensors, total_tensors, stage_label)`.
 pub type ForgeProgressCallback = Arc<dyn Fn(usize, usize, &str) + Send + Sync>;
 
-/// Cooperative cancellation and progress reporting handle for [`forge_safetensors_to_qmf_with_control`].
+/// Rich live telemetry callback invoked by Q-Forge for CLI / GUI job managers.
+pub type ForgeTelemetryCallback = Arc<dyn Fn(&ForgeJobTelemetry) + Send + Sync>;
+
+/// Cooperative pause/cancellation, resource policy, and progress handle for Q-Forge.
 pub struct ForgeControl {
     pub cancel: Arc<AtomicBool>,
+    pub pause: Arc<AtomicBool>,
+    pub resources: ForgeResourcePolicy,
     pub on_progress: Option<ForgeProgressCallback>,
+    pub on_telemetry: Option<ForgeTelemetryCallback>,
 }
 
 impl Default for ForgeControl {
     fn default() -> Self {
         Self {
             cancel: Arc::new(AtomicBool::new(false)),
+            pause: Arc::new(AtomicBool::new(false)),
+            resources: ForgeResourcePolicy::default(),
             on_progress: None,
+            on_telemetry: None,
         }
     }
 }
@@ -400,11 +496,216 @@ impl ForgeControl {
         }
     }
 
+    fn effective_min_free_ram(&self, source_bytes: u64) -> u64 {
+        if source_bytes >= 2 * 1024 * 1024 * 1024
+            && self.resources.min_free_ram_bytes
+                == ForgeResourcePolicy::default().min_free_ram_bytes
+        {
+            4 * 1024 * 1024 * 1024
+        } else {
+            self.resources.min_free_ram_bytes
+        }
+    }
+
     fn report(&self, done: usize, total: usize, stage: &str) {
         if let Some(cb) = &self.on_progress {
             cb(done, total, stage);
         }
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_telemetry(
+        &self,
+        operation: &str,
+        stage: &str,
+        tensor_name: &str,
+        done: usize,
+        total: usize,
+        source_bytes: u64,
+        checkpoint_status: &str,
+    ) -> Result<(u64, bool), ForgeError> {
+        let mut sys = System::new_with_specifics(
+            RefreshKind::nothing().with_memory(MemoryRefreshKind::everything()),
+        );
+        sys.refresh_memory();
+        let avail = sys.available_memory();
+        let host_total = sys.total_memory();
+        let min_free = self.effective_min_free_ram(source_bytes);
+        let warn = min_free > 0 && avail < min_free.saturating_add(512 * 1024 * 1024);
+        let paused = self.pause.load(Ordering::Relaxed);
+        let pct = if total > 0 {
+            ((done as f64 / total as f64) * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        if let Some(cb) = &self.on_telemetry {
+            cb(&ForgeJobTelemetry {
+                operation: operation.to_owned(),
+                stage: stage.to_owned(),
+                tensor_name: tensor_name.to_owned(),
+                completed_tensors: done,
+                total_tensors: total,
+                percent: pct,
+                host_free_ram_bytes: avail,
+                host_total_ram_bytes: host_total,
+                min_free_ram_bytes: min_free,
+                max_threads: self.resources.max_threads.max(1),
+                pressure_warning: warn,
+                paused,
+                checkpoint_status: checkpoint_status.to_owned(),
+            });
+        }
+        Ok((avail, warn))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enforce_budget_and_pause(
+        &self,
+        operation: &str,
+        stage: &str,
+        tensor_name: &str,
+        done: usize,
+        total: usize,
+        source_bytes: u64,
+        checkpoint_status: &str,
+        checkpoint_file: Option<&Path>,
+    ) -> Result<(), ForgeError> {
+        self.check_cancelled()?;
+        let (avail, warn) = self.emit_telemetry(
+            operation,
+            stage,
+            tensor_name,
+            done,
+            total,
+            source_bytes,
+            checkpoint_status,
+        )?;
+        let min_free = self.effective_min_free_ram(source_bytes);
+        if min_free > 0 && avail < min_free {
+            let saved_status_path = self.resources.checkpoint_dir.as_deref().and_then(|dir| {
+                let mut sys = System::new_with_specifics(
+                    RefreshKind::nothing().with_memory(MemoryRefreshKind::everything()),
+                );
+                sys.refresh_memory();
+                let pct = if total > 0 {
+                    ((done as f64 / total as f64) * 100.0).clamp(0.0, 100.0)
+                } else {
+                    0.0
+                };
+                save_job_status_snapshot(
+                    Some(dir),
+                    &ForgeJobTelemetry {
+                        operation: operation.to_owned(),
+                        stage: stage.to_owned(),
+                        tensor_name: tensor_name.to_owned(),
+                        completed_tensors: done,
+                        total_tensors: total,
+                        percent: pct,
+                        host_free_ram_bytes: avail,
+                        host_total_ram_bytes: sys.total_memory(),
+                        min_free_ram_bytes: min_free,
+                        max_threads: self.resources.max_threads.max(1),
+                        pressure_warning: warn || true,
+                        paused: true,
+                        checkpoint_status: format!(
+                            "{checkpoint_status} (suspended on RAM pressure)"
+                        ),
+                    },
+                )
+            });
+            let resolved_ckpt = checkpoint_file
+                .filter(|p| p.is_file())
+                .map(Path::to_path_buf)
+                .or(saved_status_path);
+            return Err(ForgeError::ResourcePressure {
+                available_bytes: avail,
+                min_required_bytes: min_free,
+                checkpoint_path: resolved_ckpt,
+            });
+        }
+        while self.pause.load(Ordering::Relaxed) {
+            self.check_cancelled()?;
+            let _ = self.emit_telemetry(
+                operation,
+                stage,
+                tensor_name,
+                done,
+                total,
+                source_bytes,
+                checkpoint_status,
+            );
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ResonancePass1Checkpoint {
+    version: u32,
+    model_id: String,
+    strategy_name: String,
+    seed: u64,
+    source_file_bytes: u64,
+    total_matrices: usize,
+    completed_pass1: bool,
+    profiles: Vec<ResonanceTensorProfile>,
+}
+
+fn pass1_checkpoint_path(dir: &Path) -> PathBuf {
+    dir.join("resonance-pass1.ckpt.json")
+}
+
+pub fn forge_job_status_path(dir: &Path) -> PathBuf {
+    dir.join("forge-job-status.json")
+}
+
+fn save_job_status_snapshot(dir: Option<&Path>, telemetry: &ForgeJobTelemetry) -> Option<PathBuf> {
+    let dir = dir?;
+    std::fs::create_dir_all(dir).ok()?;
+    let path = forge_job_status_path(dir);
+    let tmp = dir.join("forge-job-status.json.tmp");
+    let bytes = serde_json::to_vec_pretty(telemetry).ok()?;
+    std::fs::write(&tmp, bytes).ok()?;
+    let _ = std::fs::rename(&tmp, &path);
+    Some(path)
+}
+
+fn load_pass1_checkpoint(
+    dir: Option<&Path>,
+    model_id: &str,
+    strategy_name: &str,
+    seed: u64,
+    source_file_bytes: u64,
+    total_matrices: usize,
+) -> Option<ResonancePass1Checkpoint> {
+    let dir = dir?;
+    let path = pass1_checkpoint_path(dir);
+    let raw = std::fs::read(&path).ok()?;
+    let parsed: ResonancePass1Checkpoint = serde_json::from_slice(&raw).ok()?;
+    if parsed.version == 1
+        && parsed.model_id == model_id
+        && parsed.strategy_name == strategy_name
+        && parsed.seed == seed
+        && parsed.source_file_bytes == source_file_bytes
+        && parsed.total_matrices == total_matrices
+        && parsed.profiles.len() <= total_matrices
+    {
+        Some(parsed)
+    } else {
+        None
+    }
+}
+
+fn save_pass1_checkpoint(dir: Option<&Path>, ckpt: &ResonancePass1Checkpoint) -> Option<PathBuf> {
+    let dir = dir?;
+    std::fs::create_dir_all(dir).ok()?;
+    let path = pass1_checkpoint_path(dir);
+    let tmp = dir.join("resonance-pass1.ckpt.json.tmp");
+    let bytes = serde_json::to_vec_pretty(ckpt).ok()?;
+    std::fs::write(&tmp, bytes).ok()?;
+    let _ = std::fs::rename(&tmp, &path);
+    Some(path)
 }
 
 impl std::error::Error for ForgeError {}
@@ -627,6 +928,13 @@ fn forge_source_internal<S: TensorStreamSource>(
     let descriptor = strategy.descriptor();
     let total_tensors = meta.tensors.len().max(1);
     let mut processed_tensors = 0usize;
+    let operation_label = descriptor.name.to_owned();
+    let ckpt_dir = control.resources.checkpoint_dir.as_deref();
+    let ckpt_file_hint = ckpt_dir.map(pass1_checkpoint_path);
+    let rayon_pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(control.resources.max_threads.max(1))
+        .build()
+        .map_err(|e| ForgeError::Message(format!("failed to build bounded worker pool: {e}")))?;
 
     let mut builder = match disk_options {
         Some(options) => QmfV1Builder::new_disk(
@@ -678,7 +986,16 @@ fn forge_source_internal<S: TensorStreamSource>(
 
     // 1. Stream 1D/non-2D vectors one by one and drop immediately after encoding.
     for info in &vector_infos {
-        control.check_cancelled()?;
+        control.enforce_budget_and_pause(
+            &operation_label,
+            "vectors",
+            &info.name,
+            processed_tensors,
+            total_tensors,
+            meta.file_bytes,
+            "streaming 1D tensors",
+            ckpt_file_hint.as_deref(),
+        )?;
         let vals = file.read_tensor_f64(&info.name, budget)?;
         let shape_usize: Vec<usize> = info.shape.iter().map(|&d| d as usize).collect();
         let f32_vals: Vec<f32> = vals.into_iter().map(|v| v as f32).collect();
@@ -709,12 +1026,21 @@ fn forge_source_internal<S: TensorStreamSource>(
         | TransformStrategy::Int2Echo { .. }
         | TransformStrategy::BehaviorProtected { .. } => {
             for (idx, info) in matrix_infos.iter().enumerate() {
-                control.check_cancelled()?;
+                control.enforce_budget_and_pause(
+                    &operation_label,
+                    "quantizing",
+                    &info.name,
+                    processed_tensors,
+                    total_tensors,
+                    meta.file_bytes,
+                    "single-pass streaming",
+                    ckpt_file_hint.as_deref(),
+                )?;
                 let mat = file.read_tensor_matrix(&info.name, budget)?;
                 let probes = deterministic_probe_vectors(mat.cols(), 4, seed);
                 let (rep_name, rel_frob, mv_err) = match strategy {
                     TransformStrategy::Fp16 => {
-                        let op = Fp16Matrix::quantize(&mat);
+                        let op = rayon_pool.install(|| Fp16Matrix::quantize(&mat));
                         let mv = if in_memory_roundtrip {
                             evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
                         } else {
@@ -724,7 +1050,7 @@ fn forge_source_internal<S: TensorStreamSource>(
                         ("QMF_FP16".to_owned(), mv, mv)
                     }
                     TransformStrategy::Bf16 => {
-                        let op = Bf16Matrix::quantize(&mat);
+                        let op = rayon_pool.install(|| Bf16Matrix::quantize(&mat));
                         let mv = if in_memory_roundtrip {
                             evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
                         } else {
@@ -734,7 +1060,8 @@ fn forge_source_internal<S: TensorStreamSource>(
                         ("QMF_BF16".to_owned(), mv, mv)
                     }
                     TransformStrategy::Int8Sym { group_size } => {
-                        let op = Int8SymMatrix::quantize(&mat, *group_size)?;
+                        let op =
+                            rayon_pool.install(|| Int8SymMatrix::quantize(&mat, *group_size))?;
                         let ev = evaluate_operator(&mat, &op, &probes, 0)?;
                         builder.add_int8_sym(info.name.clone(), &op)?;
                         (
@@ -747,11 +1074,13 @@ fn forge_source_internal<S: TensorStreamSource>(
                         let cal_stats = calibration
                             .and_then(|c| c.get(&info.name))
                             .filter(|s| s.cols == mat.cols());
-                        let op = if let Some(stats) = cal_stats {
-                            quantize_int4_sym_gptq(&mat, *group_size, stats, 0.01)?
-                        } else {
-                            Int4SymGroupMatrix::quantize(&mat, *group_size)?
-                        };
+                        let op = rayon_pool.install(|| {
+                            if let Some(stats) = cal_stats {
+                                quantize_int4_sym_gptq(&mat, *group_size, stats, 0.01)
+                            } else {
+                                Int4SymGroupMatrix::quantize(&mat, *group_size)
+                            }
+                        })?;
                         let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
                         builder.add_int4_sym(info.name.clone(), &op)?;
                         ("QMF_INT4_SYM".to_owned(), mv, mv)
@@ -793,11 +1122,13 @@ fn forge_source_internal<S: TensorStreamSource>(
                         let cal_stats = calibration
                             .and_then(|c| c.get(&info.name))
                             .filter(|s| s.cols == mat.cols());
-                        let op = if let Some(stats) = cal_stats {
-                            quantize_int3_gptq(&mat, *group_size, had, stats, 0.01)?
-                        } else {
-                            Int3AsymGroupMatrix::quantize(&mat, *group_size, had)?
-                        };
+                        let op = rayon_pool.install(|| {
+                            if let Some(stats) = cal_stats {
+                                quantize_int3_gptq(&mat, *group_size, had, stats, 0.01)
+                            } else {
+                                Int3AsymGroupMatrix::quantize(&mat, *group_size, had)
+                            }
+                        })?;
                         let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
                         builder.add_int3_asym(info.name.clone(), &op)?;
                         (op.method_name().to_owned(), mv, mv)
@@ -813,11 +1144,13 @@ fn forge_source_internal<S: TensorStreamSource>(
                         let cal_stats = calibration
                             .and_then(|c| c.get(&info.name))
                             .filter(|s| s.cols == mat.cols());
-                        let op = if let Some(stats) = cal_stats {
-                            quantize_int2_gptq(&mat, *group_size, had, stats, 0.01)?
-                        } else {
-                            Int2AsymGroupMatrix::quantize(&mat, *group_size, had)?
-                        };
+                        let op = rayon_pool.install(|| {
+                            if let Some(stats) = cal_stats {
+                                quantize_int2_gptq(&mat, *group_size, had, stats, 0.01)
+                            } else {
+                                Int2AsymGroupMatrix::quantize(&mat, *group_size, had)
+                            }
+                        })?;
                         let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
                         builder.add_int2_asym(info.name.clone(), &op)?;
                         (op.method_name().to_owned(), mv, mv)
@@ -833,11 +1166,13 @@ fn forge_source_internal<S: TensorStreamSource>(
                         let cal_stats = calibration
                             .and_then(|c| c.get(&info.name))
                             .filter(|s| s.cols == mat.cols());
-                        let op = if let Some(stats) = cal_stats {
-                            quantize_ternary_gptq(&mat, *group_size, had, stats, 0.01)?
-                        } else {
-                            TernaryPackedMatrix::quantize(&mat, *group_size, had)?
-                        };
+                        let op = rayon_pool.install(|| {
+                            if let Some(stats) = cal_stats {
+                                quantize_ternary_gptq(&mat, *group_size, had, stats, 0.01)
+                            } else {
+                                TernaryPackedMatrix::quantize(&mat, *group_size, had)
+                            }
+                        })?;
                         let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
                         builder.add_ternary_packed(info.name.clone(), &op)?;
                         (op.method_name().to_owned(), mv, mv)
@@ -949,6 +1284,17 @@ fn forge_source_internal<S: TensorStreamSource>(
                     mean_matvec_rel_error: Some(mv_err),
                 });
                 // `mat` drops here before loading the next tensor!
+                processed_tensors += 1;
+                control.report(processed_tensors, total_tensors, &info.name);
+                let _ = control.emit_telemetry(
+                    &operation_label,
+                    "quantizing",
+                    &info.name,
+                    processed_tensors,
+                    total_tensors,
+                    meta.file_bytes,
+                    "single-pass streaming",
+                );
             }
         }
         TransformStrategy::RmqSharedBasis {
@@ -1411,9 +1757,68 @@ fn forge_source_internal<S: TensorStreamSource>(
                 let fixed_overhead = vec_bytes.saturating_add(manifest_reserve);
 
                 // Pass 1 (constant-memory streaming): profile each 2D matrix across sub-3-bit menu
-                let mut profiles = Vec::with_capacity(matrix_infos.len());
-                for (idx, info) in matrix_infos.iter().enumerate() {
-                    control.check_cancelled()?;
+                // with atomic checkpoint save/auto-resume when `checkpoint_dir` is set.
+                let two_pass_total = total_tensors + matrix_infos.len();
+                let mut profiles = if let Some(ckpt) = load_pass1_checkpoint(
+                    ckpt_dir,
+                    model_id,
+                    descriptor.name,
+                    seed,
+                    meta.file_bytes,
+                    matrix_infos.len(),
+                ) {
+                    let count = ckpt.profiles.len();
+                    let label = if ckpt.completed_pass1 {
+                        format!("resumed Pass 1 cached ({count}/{})", matrix_infos.len())
+                    } else {
+                        format!("resumed at matrix {count}/{}", matrix_infos.len())
+                    };
+                    let _ = control.emit_telemetry(
+                        &operation_label,
+                        "MAP-B pass 1/2",
+                        "checkpoint",
+                        processed_tensors + count,
+                        two_pass_total,
+                        meta.file_bytes,
+                        &label,
+                    );
+                    ckpt.profiles
+                } else {
+                    Vec::with_capacity(matrix_infos.len())
+                };
+
+                let resume_start = profiles.len();
+                for (idx, info) in matrix_infos.iter().enumerate().skip(resume_start) {
+                    let ckpt_status = if ckpt_dir.is_some() {
+                        format!("checkpoint {idx}/{}", matrix_infos.len())
+                    } else {
+                        "no checkpoint dir".to_owned()
+                    };
+                    if let Err(err) = control.enforce_budget_and_pause(
+                        &operation_label,
+                        &format!("{} MAP-B pass 1/2", profile.code()),
+                        &info.name,
+                        processed_tensors + idx,
+                        two_pass_total,
+                        meta.file_bytes,
+                        &ckpt_status,
+                        ckpt_file_hint.as_deref(),
+                    ) {
+                        let _ = save_pass1_checkpoint(
+                            ckpt_dir,
+                            &ResonancePass1Checkpoint {
+                                version: 1,
+                                model_id: model_id.to_owned(),
+                                strategy_name: descriptor.name.to_owned(),
+                                seed,
+                                source_file_bytes: meta.file_bytes,
+                                total_matrices: matrix_infos.len(),
+                                completed_pass1: false,
+                                profiles,
+                            },
+                        );
+                        return Err(err);
+                    }
                     control.report(
                         processed_tensors,
                         total_tensors,
@@ -1425,16 +1830,37 @@ fn forge_source_internal<S: TensorStreamSource>(
                     let cal_stats = calibration
                         .and_then(|c| c.get(&info.name))
                         .filter(|s| s.cols == mat.cols());
-                    profiles.push(profile_tensor_for_resonance_calibrated(
-                        &info.name,
-                        idx,
-                        &mat,
-                        bw,
-                        *include_vq,
-                        *include_echo,
-                        cal_stats,
-                        seed,
-                    )?);
+                    let profiled = rayon_pool.install(|| {
+                        profile_tensor_for_resonance_calibrated(
+                            &info.name,
+                            idx,
+                            &mat,
+                            bw,
+                            *include_vq,
+                            *include_echo,
+                            cal_stats,
+                            seed,
+                        )
+                    })?;
+                    profiles.push(profiled);
+                    if ckpt_dir.is_some()
+                        && (profiles.len().is_multiple_of(8)
+                            || profiles.len() == matrix_infos.len())
+                    {
+                        let _ = save_pass1_checkpoint(
+                            ckpt_dir,
+                            &ResonancePass1Checkpoint {
+                                version: 1,
+                                model_id: model_id.to_owned(),
+                                strategy_name: descriptor.name.to_owned(),
+                                seed,
+                                source_file_bytes: meta.file_bytes,
+                                total_matrices: matrix_infos.len(),
+                                completed_pass1: profiles.len() == matrix_infos.len(),
+                                profiles: profiles.clone(),
+                            },
+                        );
+                    }
                 }
 
                 let plan = allocate_resonance_map_b(
@@ -1459,162 +1885,187 @@ fn forge_source_internal<S: TensorStreamSource>(
 
                 // Pass 2 (constant-memory streaming): encode each tensor ONLY with its MAP-B winner
                 for (idx, alloc) in plan.allocations.iter().enumerate() {
-                    control.check_cancelled()?;
                     let name = &matrix_infos[idx].name;
+                    let ckpt_status = if ckpt_dir.is_some() {
+                        "Pass 1 checkpoint saved".to_owned()
+                    } else {
+                        "no checkpoint dir".to_owned()
+                    };
+                    control.enforce_budget_and_pause(
+                        &operation_label,
+                        &format!("{} MAP-B pass 2/2", profile.code()),
+                        name,
+                        processed_tensors + matrix_infos.len(),
+                        two_pass_total,
+                        meta.file_bytes,
+                        &ckpt_status,
+                        ckpt_file_hint.as_deref(),
+                    )?;
                     let mat = file.read_tensor_matrix(name, budget)?;
                     let had = HadamardSpec::new(64, seed ^ (idx as u64).wrapping_mul(0x9e37_79b9));
                     let cal_stats = calibration
                         .and_then(|c| c.get(name))
                         .filter(|s| s.cols == mat.cols());
-                    let rep_name = match alloc.selected.kind {
-                        ResonanceCandidateKind::VqD8Hadamard => {
-                            let cb_k = if mat.rows() > 8192 || mat.cols() > 8192 {
-                                64
-                            } else {
-                                256
-                            };
-                            let op = if let Some(s) = cal_stats {
-                                fit_vq_calibrated(&mat, 8, cb_k, 1, 64, had, s, seed + idx as u64)?
-                            } else {
-                                VectorQuantMatrix::fit(
-                                    &mat,
-                                    8,
-                                    cb_k,
-                                    1,
-                                    64,
-                                    had,
-                                    seed + idx as u64,
-                                )?
-                            };
-                            builder.add_vector_quant(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::TernaryHadamardG128 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_ternary_gptq(&mat, 128, had, s, 0.01)?
-                            } else {
-                                TernaryPackedMatrix::quantize(&mat, 128, had)?
-                            };
-                            builder.add_ternary_packed(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::TernaryHadamardG64 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_ternary_gptq(&mat, 64, had, s, 0.01)?
-                            } else {
-                                TernaryPackedMatrix::quantize(&mat, 64, had)?
-                            };
-                            builder.add_ternary_packed(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::TernaryEchoR8 => {
-                            let op = if let Some(s) = cal_stats {
-                                let base = quantize_ternary_gptq(&mat, 128, had, s, 0.01)?;
-                                fit_echo_calibrated(
-                                    &mat,
-                                    EchoBaseOperator::Ternary(base),
-                                    s,
-                                    8,
-                                    0.0,
-                                    seed + idx as u64,
-                                )?
-                            } else {
-                                let base = TernaryPackedMatrix::quantize(&mat, 128, had)?;
-                                EchoCorrectedMatrix::fit(
-                                    &mat,
-                                    EchoBaseOperator::Ternary(base),
-                                    8,
-                                    0.0,
-                                    seed + idx as u64,
-                                )?
-                            };
-                            builder.add_echo_corrected(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::Int2HadamardG256 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_int2_gptq(&mat, 256, had, s, 0.01)?
-                            } else {
-                                Int2AsymGroupMatrix::quantize(&mat, 256, had)?
-                            };
-                            builder.add_int2_asym(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::Int2HadamardG128 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_int2_gptq(&mat, 128, had, s, 0.01)?
-                            } else {
-                                Int2AsymGroupMatrix::quantize(&mat, 128, had)?
-                            };
-                            builder.add_int2_asym(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::Int2HadamardG64 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_int2_gptq(&mat, 64, had, s, 0.01)?
-                            } else {
-                                Int2AsymGroupMatrix::quantize(&mat, 64, had)?
-                            };
-                            builder.add_int2_asym(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::Int2EchoR8 => {
-                            let op = if let Some(s) = cal_stats {
-                                let base = quantize_int2_gptq(&mat, 128, had, s, 0.01)?;
-                                fit_echo_calibrated(
-                                    &mat,
-                                    EchoBaseOperator::Int2Asym(base),
-                                    s,
-                                    8,
-                                    0.0,
-                                    seed + idx as u64,
-                                )?
-                            } else {
-                                let base = Int2AsymGroupMatrix::quantize(&mat, 128, had)?;
-                                EchoCorrectedMatrix::fit(
-                                    &mat,
-                                    EchoBaseOperator::Int2Asym(base),
-                                    8,
-                                    0.0,
-                                    seed + idx as u64,
-                                )?
-                            };
-                            builder.add_echo_corrected(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::Int3HadamardG128 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_int3_gptq(&mat, 128, had, s, 0.01)?
-                            } else {
-                                Int3AsymGroupMatrix::quantize(&mat, 128, had)?
-                            };
-                            builder.add_int3_asym(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::Int3HadamardG64 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_int3_gptq(&mat, 64, had, s, 0.01)?
-                            } else {
-                                Int3AsymGroupMatrix::quantize(&mat, 64, had)?
-                            };
-                            builder.add_int3_asym(name.clone(), &op)?;
-                            op.method_name().to_owned()
-                        }
-                        ResonanceCandidateKind::Int4SymG32 => {
-                            let op = if let Some(s) = cal_stats {
-                                quantize_int4_sym_gptq(&mat, 32, s, 0.01)?
-                            } else {
-                                Int4SymGroupMatrix::quantize(&mat, 32)?
-                            };
-                            builder.add_int4_sym(name.clone(), &op)?;
-                            "QMF_INT4_SYM".to_owned()
-                        }
-                        ResonanceCandidateKind::Int8SymG64 => {
-                            let op = Int8SymMatrix::quantize(&mat, 64)?;
-                            builder.add_int8_sym(name.clone(), &op)?;
-                            "QMF_INT8_SYM".to_owned()
-                        }
-                    };
+                    let rep_name = rayon_pool.install(|| -> Result<String, ForgeError> {
+                        Ok(match alloc.selected.kind {
+                            ResonanceCandidateKind::VqD8Hadamard => {
+                                let cb_k = if mat.rows() > 8192 || mat.cols() > 8192 {
+                                    64
+                                } else {
+                                    256
+                                };
+                                let op = if let Some(s) = cal_stats {
+                                    fit_vq_calibrated(
+                                        &mat,
+                                        8,
+                                        cb_k,
+                                        1,
+                                        64,
+                                        had,
+                                        s,
+                                        seed + idx as u64,
+                                    )?
+                                } else {
+                                    VectorQuantMatrix::fit(
+                                        &mat,
+                                        8,
+                                        cb_k,
+                                        1,
+                                        64,
+                                        had,
+                                        seed + idx as u64,
+                                    )?
+                                };
+                                builder.add_vector_quant(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::TernaryHadamardG128 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_ternary_gptq(&mat, 128, had, s, 0.01)?
+                                } else {
+                                    TernaryPackedMatrix::quantize(&mat, 128, had)?
+                                };
+                                builder.add_ternary_packed(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::TernaryHadamardG64 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_ternary_gptq(&mat, 64, had, s, 0.01)?
+                                } else {
+                                    TernaryPackedMatrix::quantize(&mat, 64, had)?
+                                };
+                                builder.add_ternary_packed(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::TernaryEchoR8 => {
+                                let op = if let Some(s) = cal_stats {
+                                    let base = quantize_ternary_gptq(&mat, 128, had, s, 0.01)?;
+                                    fit_echo_calibrated(
+                                        &mat,
+                                        EchoBaseOperator::Ternary(base),
+                                        s,
+                                        8,
+                                        0.0,
+                                        seed + idx as u64,
+                                    )?
+                                } else {
+                                    let base = TernaryPackedMatrix::quantize(&mat, 128, had)?;
+                                    EchoCorrectedMatrix::fit(
+                                        &mat,
+                                        EchoBaseOperator::Ternary(base),
+                                        8,
+                                        0.0,
+                                        seed + idx as u64,
+                                    )?
+                                };
+                                builder.add_echo_corrected(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::Int2HadamardG256 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_int2_gptq(&mat, 256, had, s, 0.01)?
+                                } else {
+                                    Int2AsymGroupMatrix::quantize(&mat, 256, had)?
+                                };
+                                builder.add_int2_asym(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::Int2HadamardG128 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_int2_gptq(&mat, 128, had, s, 0.01)?
+                                } else {
+                                    Int2AsymGroupMatrix::quantize(&mat, 128, had)?
+                                };
+                                builder.add_int2_asym(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::Int2HadamardG64 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_int2_gptq(&mat, 64, had, s, 0.01)?
+                                } else {
+                                    Int2AsymGroupMatrix::quantize(&mat, 64, had)?
+                                };
+                                builder.add_int2_asym(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::Int2EchoR8 => {
+                                let op = if let Some(s) = cal_stats {
+                                    let base = quantize_int2_gptq(&mat, 128, had, s, 0.01)?;
+                                    fit_echo_calibrated(
+                                        &mat,
+                                        EchoBaseOperator::Int2Asym(base),
+                                        s,
+                                        8,
+                                        0.0,
+                                        seed + idx as u64,
+                                    )?
+                                } else {
+                                    let base = Int2AsymGroupMatrix::quantize(&mat, 128, had)?;
+                                    EchoCorrectedMatrix::fit(
+                                        &mat,
+                                        EchoBaseOperator::Int2Asym(base),
+                                        8,
+                                        0.0,
+                                        seed + idx as u64,
+                                    )?
+                                };
+                                builder.add_echo_corrected(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::Int3HadamardG128 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_int3_gptq(&mat, 128, had, s, 0.01)?
+                                } else {
+                                    Int3AsymGroupMatrix::quantize(&mat, 128, had)?
+                                };
+                                builder.add_int3_asym(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::Int3HadamardG64 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_int3_gptq(&mat, 64, had, s, 0.01)?
+                                } else {
+                                    Int3AsymGroupMatrix::quantize(&mat, 64, had)?
+                                };
+                                builder.add_int3_asym(name.clone(), &op)?;
+                                op.method_name().to_owned()
+                            }
+                            ResonanceCandidateKind::Int4SymG32 => {
+                                let op = if let Some(s) = cal_stats {
+                                    quantize_int4_sym_gptq(&mat, 32, s, 0.01)?
+                                } else {
+                                    Int4SymGroupMatrix::quantize(&mat, 32)?
+                                };
+                                builder.add_int4_sym(name.clone(), &op)?;
+                                "QMF_INT4_SYM".to_owned()
+                            }
+                            ResonanceCandidateKind::Int8SymG64 => {
+                                let op = Int8SymMatrix::quantize(&mat, 64)?;
+                                builder.add_int8_sym(name.clone(), &op)?;
+                                "QMF_INT8_SYM".to_owned()
+                            }
+                        })
+                    })?;
                     let rel_frob = alloc.selected.rel_frob_error;
                     let mv_err = alloc.selected.matvec_rel_error;
                     sum_frob += rel_frob;
@@ -1622,6 +2073,19 @@ fn forge_source_internal<S: TensorStreamSource>(
                     mat_count += 1;
                     processed_tensors += 1;
                     control.report(processed_tensors, total_tensors, name);
+                    let _ = control.emit_telemetry(
+                        &operation_label,
+                        &format!("{} MAP-B pass 2/2", profile.code()),
+                        name,
+                        processed_tensors + matrix_infos.len(),
+                        two_pass_total,
+                        meta.file_bytes,
+                        if ckpt_dir.is_some() {
+                            "Pass 1 checkpoint saved"
+                        } else {
+                            "no checkpoint dir"
+                        },
+                    );
                     tensor_summaries.push(TransformedTensorSummary {
                         name: name.clone(),
                         shape: vec![mat.rows(), mat.cols()],
@@ -1924,7 +2388,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(true));
         let control = ForgeControl {
             cancel,
-            on_progress: None,
+            ..ForgeControl::default()
         };
         let err = forge_safetensors_to_qmf_with_control(
             Cursor::new(&model_bytes),
@@ -2120,6 +2584,7 @@ mod atlas_tests {
                         callback_flag.store(true, Ordering::Relaxed);
                     }
                 })),
+                ..ForgeControl::default()
             };
             let out = dir.path().join("out.qmf");
             std::fs::write(&out, b"existing").unwrap();
@@ -2179,6 +2644,7 @@ mod atlas_tests {
                     std::fs::hard_link(&callback_b, &callback_out).unwrap();
                 }
             })),
+            ..ForgeControl::default()
         };
         assert!(
             forge(
@@ -2299,5 +2765,206 @@ mod atlas_tests {
         )
         .unwrap();
         assert_eq!(std::fs::read(out).unwrap(), expected);
+    }
+
+    #[test]
+    fn forge_guards_against_resource_pressure_and_preserves_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("source.safetensors");
+        std::fs::write(
+            &src,
+            qml_scope::generate_synthetic_transformer_safetensors(2, 16, 32, 4, 7).unwrap(),
+        )
+        .unwrap();
+        let ckpt_dir = dir.path().join("ckpt");
+        let control = ForgeControl {
+            resources: ForgeResourcePolicy {
+                max_threads: 4,
+                min_free_ram_bytes: u64::MAX,
+                checkpoint_dir: Some(ckpt_dir.clone()),
+            },
+            ..ForgeControl::default()
+        };
+        let out = dir.path().join("out.qmf");
+        let err = forge_path_to_file_atomic_with_options(
+            &src,
+            &out,
+            "synthetic",
+            "MIT",
+            "llama",
+            &TransformStrategy::ResonanceMapB {
+                profile: ResonanceProfile::Qmr200,
+                include_vq: false,
+                include_echo: false,
+                behavior_weights: BehaviorImportanceMap::default_priors(),
+            },
+            &PayloadBudget::default(),
+            42,
+            None,
+            &control,
+            &options(dir.path()),
+            false,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ForgeError::ResourcePressure { .. }));
+        assert!(forge_job_status_path(&ckpt_dir).is_file());
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn resonance_map_b_resumes_from_saved_pass1_checkpoint_identically() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("source.safetensors");
+        std::fs::write(
+            &src,
+            qml_scope::generate_synthetic_transformer_safetensors(2, 16, 32, 4, 7).unwrap(),
+        )
+        .unwrap();
+        let ckpt_dir = dir.path().join("ckpt");
+        let strategy = TransformStrategy::ResonanceMapB {
+            profile: ResonanceProfile::Qmr200,
+            include_vq: false,
+            include_echo: false,
+            behavior_weights: BehaviorImportanceMap::default_priors(),
+        };
+
+        // First run: cancel partway through Pass 1 so partial checkpoint is persisted.
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_cb = Arc::clone(&cancel);
+        let control_partial = ForgeControl {
+            cancel,
+            resources: ForgeResourcePolicy {
+                max_threads: 4,
+                min_free_ram_bytes: 0,
+                checkpoint_dir: Some(ckpt_dir.clone()),
+            },
+            on_progress: Some(Arc::new(move |done, _, stage| {
+                if stage.contains("MAP-B pass 1/2") && done >= 2 {
+                    cancel_cb.store(true, Ordering::Relaxed);
+                }
+            })),
+            ..ForgeControl::default()
+        };
+        let out_resumed = dir.path().join("resumed.qmf");
+        let err = forge_path_to_file_atomic_with_options(
+            &src,
+            &out_resumed,
+            "synthetic",
+            "MIT",
+            "llama",
+            &strategy,
+            &PayloadBudget::default(),
+            42,
+            None,
+            &control_partial,
+            &options(dir.path()),
+            false,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ForgeError::Cancelled));
+        let ckpt_path = pass1_checkpoint_path(&ckpt_dir);
+        assert!(ckpt_path.is_file());
+
+        // Second run: resume from saved Pass 1 checkpoint and compare bit-for-bit with fresh run.
+        let control_resume = ForgeControl {
+            resources: ForgeResourcePolicy {
+                max_threads: 4,
+                min_free_ram_bytes: 0,
+                checkpoint_dir: Some(ckpt_dir),
+            },
+            ..ForgeControl::default()
+        };
+        let rep_resumed = forge_path_to_file_atomic_with_options(
+            &src,
+            &out_resumed,
+            "synthetic",
+            "MIT",
+            "llama",
+            &strategy,
+            &PayloadBudget::default(),
+            42,
+            None,
+            &control_resume,
+            &options(dir.path()),
+            false,
+        )
+        .unwrap();
+
+        let out_fresh = dir.path().join("fresh.qmf");
+        let rep_fresh = forge_path_to_file_atomic_with_options(
+            &src,
+            &out_fresh,
+            "synthetic",
+            "MIT",
+            "llama",
+            &strategy,
+            &PayloadBudget::default(),
+            42,
+            None,
+            &ForgeControl {
+                resources: ForgeResourcePolicy {
+                    max_threads: 4,
+                    min_free_ram_bytes: 0,
+                    checkpoint_dir: None,
+                },
+                ..ForgeControl::default()
+            },
+            &options(dir.path()),
+            false,
+        )
+        .unwrap();
+        assert_eq!(rep_resumed.qmf_sha256, rep_fresh.qmf_sha256);
+    }
+
+    #[test]
+    fn forge_honors_pause_and_resumes_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("source.safetensors");
+        std::fs::write(
+            &src,
+            qml_scope::generate_synthetic_transformer_safetensors(2, 16, 32, 4, 7).unwrap(),
+        )
+        .unwrap();
+        let pause = Arc::new(AtomicBool::new(true));
+        let pause_unblock = Arc::clone(&pause);
+        let saw_paused = Arc::new(AtomicBool::new(false));
+        let saw_paused_cb = Arc::clone(&saw_paused);
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(220));
+            pause_unblock.store(false, Ordering::Relaxed);
+        });
+        let control = ForgeControl {
+            pause,
+            resources: ForgeResourcePolicy {
+                max_threads: 4,
+                min_free_ram_bytes: 0,
+                checkpoint_dir: None,
+            },
+            on_telemetry: Some(Arc::new(move |t| {
+                if t.paused {
+                    saw_paused_cb.store(true, Ordering::Relaxed);
+                }
+            })),
+            ..ForgeControl::default()
+        };
+        let out = dir.path().join("paused.qmf");
+        let rep = forge_path_to_file_atomic_with_options(
+            &src,
+            &out,
+            "synthetic",
+            "MIT",
+            "llama",
+            &TransformStrategy::Bf16,
+            &PayloadBudget::default(),
+            42,
+            None,
+            &control,
+            &options(dir.path()),
+            false,
+        )
+        .unwrap();
+        handle.join().unwrap();
+        assert!(saw_paused.load(Ordering::Relaxed));
+        assert!(rep.transformed_tensor_count > 0);
     }
 }

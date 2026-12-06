@@ -1283,6 +1283,31 @@ pub fn show_qforge(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Conte
                     });
                 ui.label("");
                 ui.end_row();
+
+                ui.label("Resource Caps & Checkpoint:");
+                ui.horizontal(|ui| {
+                    ui.label("Max Threads:");
+                    ui.add(egui::DragValue::new(&mut app.forge_max_threads).range(1..=32));
+                    ui.label("Min Free RAM (GiB):");
+                    ui.add(
+                        egui::DragValue::new(&mut app.forge_min_free_ram_gib)
+                            .speed(0.5)
+                            .range(0.0..=24.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.forge_checkpoint_dir)
+                            .hint_text("Checkpoint dir (auto next to output QMF)")
+                            .desired_width(210.0),
+                    );
+                    if ui.button("Dir...").clicked()
+                        && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                    {
+                        app.forge_checkpoint_dir = dir.display().to_string();
+                    }
+                });
+                ui.end_row();
             });
 
         ui.add_space(6.0);
@@ -1336,6 +1361,85 @@ pub fn show_qforge(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Conte
             }
         });
     });
+
+    // TITAN II — Accessible Compression Job Manager (telemetry, budget, checkpoint, pause/resume/cancel)
+    if app.forge_telemetry.is_some() || app.is_busy() {
+        ui.add_space(10.0);
+        glass_card().show(ui, |ui| {
+            let is_paused = app.pause_flag.load(std::sync::atomic::Ordering::Relaxed);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("COMPRESSION JOB MANAGER")
+                        .color(CYAN)
+                        .size(12.5)
+                        .strong(),
+                );
+                if let Some(t) = &app.forge_telemetry {
+                    if t.pressure_warning {
+                        pill_badge(ui, "RAM PRESSURE WARNING", CRIMSON);
+                    }
+                    if t.paused || is_paused {
+                        pill_badge(ui, "PAUSED", AMETHYST);
+                    } else if app.is_busy() {
+                        pill_badge(ui, "RUNNING", EMERALD);
+                    } else {
+                        pill_badge(ui, "LAST JOB", TEXT_MUTED);
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if app.is_busy() {
+                        if ui.button("Cancel Job").clicked() {
+                            app.cancel_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                            app.pause_flag.store(false, std::sync::atomic::Ordering::SeqCst);
+                            app.status_banner = "Cancellation requested...".to_owned();
+                        }
+                        let pause_lbl = if is_paused { "Resume Job" } else { "Pause Job" };
+                        if ui.button(pause_lbl).clicked() {
+                            app.pause_flag.store(!is_paused, std::sync::atomic::Ordering::SeqCst);
+                        }
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            if let Some(t) = &app.forge_telemetry {
+                let frac = (t.percent as f32 / 100.0).clamp(0.0, 1.0);
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .text(format!(
+                            "{:.1}% — {}/{} tensors — {}",
+                            t.percent, t.completed_tensors, t.total_tensors, t.stage
+                        ))
+                        .animate(app.is_busy() && !is_paused),
+                );
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    let free_gib = t.host_free_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                    let total_gib = t.host_total_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                    let floor_gib = t.min_free_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Tensor: {} | Threads: {} | Host RAM Free: {:.2} / {:.2} GiB (Floor: {:.2} GiB) | Checkpoint: {}",
+                            t.tensor_name,
+                            t.max_threads,
+                            free_gib,
+                            total_gib,
+                            floor_gib,
+                            t.checkpoint_status
+                        ))
+                        .monospace()
+                        .size(11.0)
+                        .color(if t.pressure_warning {
+                            CRIMSON
+                        } else {
+                            TEXT_MUTED
+                        }),
+                    );
+                });
+            } else if let Some(busy) = &app.busy_label {
+                ui.label(RichText::new(busy).color(TEXT_MUTED).size(11.5));
+            }
+        });
+    }
 
     ui.add_space(12.0);
 

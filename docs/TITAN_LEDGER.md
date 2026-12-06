@@ -1,6 +1,6 @@
 # PROJECT TITAN (`v0.8.0`) — Development & Research Ledger
 
-**Campaign:** `PROJECT TITAN — Intelligence Beyond Hardware` (`v0.8.0`)  
+**Campaign:** `PROJECT TITAN — Operation Adaptive Evolution` (`v0.8.0`)  
 **Workspace:** `C:\Users\Shame\.gemini\antigravity\scratch\Quantum-Morph-Laboratory`  
 **Artifact Storage:** `D:\QML-TITAN\` (original models, compressed QMF, calibration caches, benchmarks, checkpoints, manifests)  
 **Target Hardware:** Intel Core i9-14900HX (32T), 32 GB RAM, NVIDIA GeForce RTX 4070 Laptop GPU (7.76 GiB VRAM, Vulkan), Windows 11, 2560×1440  
@@ -8,18 +8,34 @@
 
 ---
 
-## 1. Milestone Checklist
+## 1. Revised Milestone Checklist (Adaptive Evolution)
 
 | Milestone | Scope | Status | Commit / Notes |
 |---|---|---|---|
-| **TITAN I — Foundation** | Audit hardware/D: storage, create `D:\QML-TITAN\`, record Dec 5 14B baseline, implement `qml benchmark` (`titan-suite-v1`), CI clean | **COMPLETE** | Commit `30d35c0` (`D:\QML-TITAN\`, `421.31 GB` free) |
-| **TITAN II — Fidelity** | CPU/GPU prefix-reuse parity test, reproduce 14B baselines on `titan-suite-v1`, sharded calibration loader, engineer & test `QMR-200-v2` (Attempts #1 & #2) | **COMPLETE (Negative Result)** | Attempt #1/#2 scored `9/12` vs `QMR-200` `10/12` and `INT2` `11/12` eff.; documented honestly below |
-| **TITAN III — Transmutation** | Finalize 27B/32B Qwen target (`Qwen/Qwen3-32B` vs fallback), implement `Qwen3ForCausalLM` + adaptive GPU/RAM split, stream calibrate & forge QMF | Pending | Requires `head_dim=128`, `q_norm`/`k_norm`, 64 layers |
-| **TITAN IV — Deep Compression** | Layer sensitivity sweeps across `1.90`, `1.80`, `1.75`, `1.65`, `1.50` bpp; promote viable candidates; reject cliffed variants honestly | Pending | Measure full effective bpp & quality-vs-bpp curve |
-| **TITAN V — Acceleration** | Eliminate `INT2_ASYM`/`INT3_ASYM` inner-loop WGSL `workgroupBarrier()` stalls, verify parity, configurable 2048/4096/8192 context + VRAM KV budget | **COMPLETE** | `INT2` +5.9% (`8.20 tok/s`), `INT3` +7.4% (`4.22 tok/s`), TTFT `-9.2%/-9.4%`; `QMR-200` validated at `ctx=4096` (`396 MiB` KV, `13.85 tok/s`) |
-| **TITAN VI — Q-Synapse UX** | Spacious chat-first layout, Settings/Models drawer, native LaTeX math + table rendering, auto Q-Hub discovery/drag-drop/model cards, expanded Comparison charts, screenshots | **COMPLETE** | Right `Models & Serve Drawer` (cards + context rung + curl), `latex.rs` math+tables, drag-drop & `last_model.json`, dual `egui_plot` Comparison charts; live screenshots verified |
-| **TITAN VII — Verification** | Controlled benchmark campaigns, Linux/Windows CI green, strict Clippy & `cargo deny check`, `docs/PROJECT_TITAN_RESEARCH.md` | Pending | Reproducible JSON/CSV + unedited outputs |
-| **TITAN VIII — Publication** | Bump `0.8.0`, README/RELEASE_NOTES/CHANGELOG, tagged release CI + all 6 mandatory assets + unauthenticated verification | Pending | Preserve Ashlan's exact memorial verbatim |
+| **TITAN I — Recovery** | Kernel-crash audit (`0x133 DPC_WATCHDOG_VIOLATION`), preserve `Qwen3-32B` partial shards (12/17) & `14B QMR-175-v2` (`9/12`, `14.49 tok/s`), revise 20–24B strategy, push clean recovery state | **COMPLETE** | Crash `12/5/2026 4:47:44 PM` audited; `14B QMR-175-v2` + partial `Qwen3-32B` preserved intact on `D:\` |
+| **TITAN II — Stability** | Hardware-aware thread capping, free-RAM pressure guard, Pass-1/tensor checkpointing & auto-resume, `qml morph` live telemetry, Q-Forge Compression Job Manager (Pause/Resume/Cancel) | Pending | Prevents unconstrained 32-thread saturation on consumer laptops |
+| **TITAN III — Fidelity** | Validate checkpointed `14B QMR-190`, verify native inference correctness, preserve full 14B empirical frontier | Pending | `QMR-175-v2` already verified at `9/12 (75.0%)` vs `Ternary` `7/12 (58.3%)` |
+| **TITAN IV — Architectural Expansion** | Implement native `MistralForCausalLM` support (`head_dim=128`, `sliding_window=null`) + `[INST]` / `[SYSTEM_PROMPT]` tokenizer chat formatting | Pending | Selected primary 24B target: `mistralai/Mistral-Small-24B-Instruct-2501` |
+| **TITAN V — Transmutation** | Download, compress (`INT2` control + proprietary `QMR-225` / `QMR`), and execute `Mistral-Small-24B-Instruct-2501` natively on RTX 4070 | Pending | Sequential, resource-bounded, checkpointed |
+| **TITAN VI — Optimization** | WGSL barrier removal (`INT2`/`INT3` accelerated), configurable `2048/4096/8192` context, VRAM/Split-Residency tuning | **CORE COMPLETE** | `INT2` +5.9% (`8.20 tok/s`), `INT3` +7.4% (`4.22 tok/s`), `QMR-200 ctx=4096` (`13.85 tok/s`), `Qwen3` + Split-Residency implemented (`86f9446`) |
+| **TITAN VII — Synapse** | Spacious chat layout, right `Models & Serve` drawer, native LaTeX math/tables, drag-drop & autoload, `egui_plot` Comparison charts, Job Manager UI, fresh screenshots | **UX COMPLETE (Job UI next)** | UX shipped (`3d65992`); adding Compression Job Manager + final screenshots |
+| **TITAN VIII — Publication** | Controlled benchmark summaries, `docs/PROJECT_TITAN_RESEARCH.md`, bump `0.8.0`, Linux/Windows CI & `cargo-deny`, 6-asset GitHub Release + unauthenticated audit | Pending | Preserve Ashlan's exact memorial verbatim |
+
+---
+
+## 1A. Kernel Crash Recovery Audit & 20–24B Target Selection (December 5, 2026)
+
+1. **Incident Telemetry:** Windows System Event Log (`Microsoft-Windows-WER-SystemErrorReporting`, Event ID `1001`) recorded bugcheck **`0x00000133` (`DPC_WATCHDOG_VIOLATION`, `C:\Windows\Minidump\120526-24421-01.dmp`)** at `12/5/2026 4:47:44 PM` (unexpected shutdown `4:33:39 PM`), occurring after ~44 minutes of unconstrained 32-thread `14B QMR-190` (`ResonanceMapB`) saturation concurrent with `Qwen/Qwen3-32B` disk/network I/O.
+2. **Preserved Assets on `D:\QML-TITAN\`:**
+   - `compressed-qmf\qwen25-14b-qmr175-v2.qmf` (`3,230,839,644 B` = `3.01 GiB`, `1.750 complete bpp`, `mean_rel_frobenius_error = 0.4005`): verified **`9/12 (75.0%)`** on `titan-suite-v1` at **`14.49 tok/s`** decode (`20,160 ms` load, `3,529.7 ms` mean TTFT, `2,922 MiB` weights + `198 MiB` INT8 KV in RTX 4070 VRAM), recovering both `logic_syllogism` and `reading_comprehension_crates` over `14B Ternary-Hadamard` (`7/12 = 58.3%`).
+   - `compressed-qmf\qwen25-14b-ternary.qmf` (`3,188,161,323 B` = `2.97 GiB`, `1.727 bpp`), `qwen25-14b-qmr200-v2.qmf`, plus complete `14B INT3`/`INT2`/`QMR-200 ctx=4096` WGSL acceleration records.
+   - Partial `Qwen/Qwen3-32B` pull (12/17 completed shards, `46.9 GB` under `.qml-ckpt-stage-Qwen--Qwen3-32B--safetensors--9216db5781bf`) preserved untouched on `D:\` while the 32B campaign is deferred from `v0.8.0`.
+3. **20–24B Candidate Evaluation (Hugging Face API Inspection, 2026-12-05):**
+   - **`mistralai/Mistral-Small-24B-Instruct-2501` — SELECTED PRIMARY TARGET:** Apache-2.0, ungated (`73,207` monthly downloads), pure-text `MistralForCausalLM`, clean `bfloat16` across 11 shards (`47.14 GB` / `23.57B` parameters), 40 layers, `hidden_size=5120`, `intermediate_size=32768`, `32` attention heads, `8` KV heads, explicit `head_dim=128`, `sliding_window=null`, standard unscaled RoPE (`rope_theta=1e8`), and full `tokenizer.json` (`<s>`/`</s>`, `LlamaTokenizer` / `[INST]`). At `2.00–2.25 bpp` (`~5.49–6.18 GiB` + `160 MiB` INT8 KV at `ctx=2048`), it targets **Full-Resident / near-full Split-Resident RTX 4070 execution**.
+   - `mistralai/Devstral-Small-2-24B-Instruct-2512` (Apache-2.0): `Mistral3ForConditionalGeneration` multimodal wrapper (`ministral3` + `pixtral`), static `fp8` quantized source weights + `yarn` RoPE (`factor=48`, `llama_4_scaling_beta=0.1`).
+   - `mistralai/Mistral-Small-3.2-24B-Instruct-2506` (Apache-2.0): `Mistral3ForConditionalGeneration` multimodal wrapper (`pixtral` + `tekken.json`, no `tokenizer.json`).
+   - `mistralai/Devstral-Small-2507` (Apache-2.0): clean pure-text `MistralForCausalLM` BF16 (`40` layers, `head_dim=128`), immediate follow-on candidate once `tekken.json` or tokenizer support is added.
+   - `mistralai/Codestral-22B-v0.1`: non-Apache license (`other`). `openai/gpt-oss-20b`: 32-expert MoE + `mxfp4` + `yarn` + `sliding_window=128`.
 
 ---
 

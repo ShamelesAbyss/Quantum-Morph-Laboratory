@@ -1,3 +1,43 @@
+# v0.8.0 | PROJECT TITAN — Adaptive Evolution
+
+**Quantum Morph Laboratory `v0.8.0` (PROJECT TITAN — Adaptive Evolution)** strengthens host-safe compression resilience, accelerates native WGPU sub-3-bit inference kernels, improves sub-2-bit proprietary **QMR (Quantum-Morph Resonance)** fidelity on 14B models, and expands native compression and GPU/Split inference into the **24B model class** (`mistralai/Mistral-Small-24B-Instruct-2501`), while establishing a permanent **QMR-first & single-`INT3`-baseline** storage conservation discipline.
+
+> **Experimental Status:** QMF v0/v1, QMR, RMQ, MAP, Q-Core, Q-Genesis, and Q-Synapse Agent workflows remain active experimental research prototypes evaluated via deterministic local suites (`titan-suite-v1`), not production-certified LLM runtimes.
+
+---
+
+## Highlights in `v0.8.0`
+
+### 1. Host-Safe Checkpointed Compression & Q-Forge Job Manager
+- **Kernel Watchdog Recovery & Guardrails:** Following a host `DPC_WATCHDOG_VIOLATION` (`0x00000133`) during unconstrained 32-thread `ResonanceMapB` probing on an aborted `Qwen3-32B` campaign, `Qwen3-32B` (12/17 partial shards retained on disk) was deferred out of `v0.8.0` in favor of a hardware-aware 20–24B target (`Mistral-Small-24B-Instruct-2501`).
+- **`ForgeResourcePolicy` & Live Telemetry:** Added bounded Rayon worker pools (`--max-threads`, safe host default clamping), a hard host free-RAM floor (`--min-free-ram-gib`), cooperative `pause` / `cancel` flags, and atomic Pass-1 checkpointing (`--checkpoint-dir` writing `resonance-pass1.ckpt.json` for bit-identical resume).
+- **Desktop Job Manager UI:** `Q-Forge Studio` displays live tensor progress, active thread count, free RAM vs configured floor, resource-pressure warnings, checkpoint resume indicators, and **Pause Job / Resume / Cancel Job** controls.
+
+### 2. Native `MistralForCausalLM` (24B) & `Qwen3` Runtime Expansion
+- **Runtime Admission (`qml-runtime`):** Admitted `MistralForCausalLM` / `"mistral"` (unscaled RoPE `rope_theta=1e8`, explicit `head_dim=128 != hidden_size/num_heads`, untied `131,072` embeddings, `sliding_window: null` with explicit rejection of active sliding-window configs) alongside `Qwen3ForCausalLM` (`q_norm`/`k_norm`).
+- **Mistral `[INST]` / `[SYSTEM_PROMPT]` Tokenization (`qml-tokenizer`, `qml-serve`):** Added `supports_mistral_inst()`, `supports_mistral_system_prompt()`, single/multi-turn `[INST]` formatting, and `QSynapseEngine` admission for both ChatML and Mistral `[INST]` tokenizers.
+- **HF Canonical Shard Deduplication (`qml-serve`):** `select_canonical_safetensors_shards` skips duplicate monolithic `consolidated.safetensors` payloads when indexed numbered shards exist.
+- **64 GiB QMF v1 Container Scale-Up (`qml-format`):** Raised `DEFAULT_QMF_V1_MAX_FILE_BYTES` to `64 GiB` (`128 GiB` temporary atomic staging limit) to support 24B+ `INT3`/`QMR` artifacts, plus a bounded single re-seek/re-read CRC-32 retry on transient `QmfFileReader::read_blob` read mismatches.
+
+### 3. WGSL Sub-3-Bit Acceleration & Verified 14B / 24B Empirical Curves (`titan-suite-v1`, RTX 4070)
+- **L1-Unrolled WGSL Kernels:** Eliminated shared-memory staging and inner-loop `workgroupBarrier()` synchronization from `MATVEC_INT2_ASYM_WGSL` and `MATVEC_INT3_ASYM_WGSL`, boosting 14B `INT3` decode throughput `+7.4%` (`4.22 tok/s`) and `INT2` `+5.9%` (`8.20 tok/s`) while making context limits configurable (`--context-limit`).
+- **14B `Qwen2.5-Coder-14B-Instruct` Verified Results (`7.76 GiB` RTX 4070 VRAM, `kv=int8`):**
+  - `INT3-Hadamard` (3.252 bpp, 5.59 GiB): **`11/12 (91.7%)`**, `0` loops, `4.22 tok/s` decode, `9,145.7 ms` TTFT.
+  - `QMR-200` (2.000 bpp, 3.44 GiB, `ctx=4096`): **`10/12 (83.3%)`**, `0` loops, **`13.85 tok/s`** decode.
+  - `QMR-190` (1.900 bpp, 3.27 GiB, 10T checkpointed): **`9/12 (75.0%)`**, **`0` loops**, **`13.30 tok/s`** decode.
+  - `QMR-175-v2` (1.750 bpp, 3.01 GiB): **`9/12 (75.0%)`**, `1` loop, **`14.49 tok/s`** decode — outperforms uniform `14B-Ternary` (`7/12 = 58.3%` at `1.727 bpp`), recovering `logic_syllogism` and `reading_comprehension_crates`.
+  - Documented negative `QMR-200-v2` role-floor attempts (`9/12`) alongside `2.252 bpp` pre-policy `INT2` (`11/12 @ 8.20 tok/s`).
+- **24B `Mistral-Small-24B-Instruct-2501` Verified Results (`7.76 GiB` RTX 4070 VRAM, `ctx=2048`, `kv=int8`):**
+  - `INT3-Hadamard` (`int3` standard baseline, 3.251 bpp, 8.92 GiB, Split `28/40`): **`10/12 (83.3%)`**, `0` loops, `0.39 tok/s` decode.
+  - **`QMR-275`** (2.750 bpp, **7.55 GiB**, Split `34/40`, `241` GPU / `40` CPU ops): **`9/12 (75.0%)`**, **`0` loops**, **`0.73 tok/s` (`1.86x` faster decode & `1.92x` faster TTFT than `INT3`)**.
+  - **`QMR-225`** (2.250 bpp, **6.17 GiB**, Full GPU `40/40`, `281` GPU / `0` CPU ops): **`3/12 (25.0%)`**, `1` loop, **`6.80 tok/s`** decode (**3x pass rate & 5x fewer loops & `+35.1%` faster** than pre-policy equal-bitrate `int2` `1/12`, `5` loops, `5.04 tok/s`).
+
+### 4. QMR-First & Storage Conservation Policy + `2560×1440` Visual Showcase
+- Established `INT3` as the sole conventional quantization baseline per source model in `AGENTS.md`, focusing research and Hugging Face publication on native QMR formats and reclaiming **`92.38 GiB`** of verified duplicates and superseded non-INT3 caches on `D:`.
+- Added 6 authentic `2560×1440` WGPU screenshots in `assets/screenshots/titan/` and updated `Q-Synapse Comparison` with live `14B + 24B` measured curves.
+
+---
+
 # v0.7.0 | PROJECT NEXUS — The Independent Intelligence Ecosystem
 
 **PROJECT NEXUS (`v0.7.0`)** elevates Quantum Morph Laboratory into a fast, native, local-first AI ecosystem powered by our own experimental compression technology (`QMF v1` / `QMR-200`) and hardware-accelerated safe-Rust inference engine — with **zero Python**, **`#![forbid(unsafe_code)]`**, and **MIT licensing**.

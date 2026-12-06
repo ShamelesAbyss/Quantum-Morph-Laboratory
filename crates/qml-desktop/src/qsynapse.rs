@@ -123,6 +123,7 @@ pub struct QSynapseState {
     comparison_expected: String,
     hub_query: String,
     hub_token_in_memory: String,
+    hub_auto_expand: bool,
     hub_results: Vec<HubModelSummary>,
     hub_inventory: Option<HubModelInfo>,
     hub_model_card: Option<String>,
@@ -247,6 +248,7 @@ impl Default for QSynapseState {
             comparison_expected: String::new(),
             hub_query: String::new(),
             hub_token_in_memory: String::new(),
+            hub_auto_expand: false,
             hub_results: Vec::new(),
             hub_inventory: None,
             hub_model_card: None,
@@ -371,6 +373,41 @@ impl QSynapseState {
 
     pub fn disable_startup_autoload(&mut self) {
         self.auto_load_pending = false;
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.worker_active || self.is_generating()
+    }
+
+    pub fn is_model_loaded(&self) -> bool {
+        self.service.is_some()
+    }
+
+    pub fn configure_auto_load(&mut self, qmf: PathBuf, config: PathBuf, tokenizer: PathBuf) {
+        self.new_conversation();
+        self.qmf_path = qmf.display().to_string();
+        self.config_path = config.display().to_string();
+        self.tokenizer_path = tokenizer.display().to_string();
+        if let Some(stem) = qmf.file_stem().and_then(|s| s.to_str()) {
+            self.model_id = stem.to_owned();
+        }
+        self.minimal_mode = false;
+        self.show_model_drawer = false;
+        self.auto_load_pending = true;
+    }
+
+    pub fn trigger_prompt(&mut self, prompt: String, ctx: &egui::Context) {
+        self.composer = prompt;
+        self.begin_chat(ctx, false);
+    }
+
+    pub fn trigger_hub_search(&mut self, query: String, ctx: &egui::Context) {
+        self.new_conversation();
+        self.minimal_mode = false;
+        self.show_model_drawer = true;
+        self.hub_auto_expand = true;
+        self.hub_query = query;
+        self.start_hub_search(ctx);
     }
 
     pub fn refresh_qhub(&mut self) {
@@ -1502,6 +1539,7 @@ impl QSynapseState {
         let mut fetch_card = false;
         egui::CollapsingHeader::new("Discover Hugging Face models (QMF & Q-Forge Safetensors)")
             .default_open(!self.hub_results.is_empty() || self.hub_inventory.is_some())
+            .open(self.hub_auto_expand.then_some(true))
             .show(ui, |ui| {
                 ui.label("Search sends only your query. Inspecting fetches bounded metadata at a pinned commit SHA; weights download only when explicitly started.");
                 ui.horizontal(|ui| {
@@ -1756,7 +1794,7 @@ impl QSynapseState {
         } else {
             egui::ScrollArea::vertical()
                 .id_salt("discovered_qmf_cards")
-                .max_height(210.0)
+                .max_height(125.0)
                 .show(ui, |ui| {
                     for item in &self.discovered_qmfs {
                         let gib = item.qmf_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
@@ -2262,12 +2300,15 @@ impl QSynapseState {
         ui.columns(2, |cols| {
             theme::glass_card().show(&mut cols[0], |ui| {
                 ui.strong("Decode Throughput (tok/s) vs Complete BPP");
-                let baseline_speed = PlotPoints::new(vec![
+                let qwen14b_speed_pts = vec![
                     [1.727, 15.90],
+                    [1.750, 14.49],
+                    [1.900, 13.30],
                     [2.000, 13.85],
                     [2.252, 8.20],
                     [3.252, 4.22],
-                ]);
+                ];
+                let mistral24b_speed_pts = vec![[2.250, 6.80], [2.750, 0.73], [3.251, 0.39]];
                 let live_points: Vec<[f64; 2]> = self
                     .comparison_report
                     .as_ref()
@@ -2294,18 +2335,28 @@ impl QSynapseState {
                     .y_axis_label("Decode tok/s")
                     .legend(egui_plot::Legend::default())
                     .show(ui, |plot_ui| {
-                        let pts =
-                            vec![[1.727, 15.90], [2.000, 13.85], [2.252, 8.20], [3.252, 4.22]];
                         plot_ui.line(
-                            Line::new(baseline_speed)
-                                .name("RTX 4070 14B Ladder")
+                            Line::new(PlotPoints::new(qwen14b_speed_pts.clone()))
+                                .name("Qwen2.5-14B Ladder (RTX 4070)")
                                 .color(theme::CYAN)
                                 .width(2.0_f32),
                         );
                         plot_ui.points(
-                            Points::new(PlotPoints::new(pts))
-                                .name("Baseline")
+                            Points::new(PlotPoints::new(qwen14b_speed_pts))
+                                .name("14B Measured")
                                 .color(theme::AMETHYST)
+                                .radius(4.5_f32),
+                        );
+                        plot_ui.line(
+                            Line::new(PlotPoints::new(mistral24b_speed_pts.clone()))
+                                .name("Mistral-24B Ladder (RTX 4070)")
+                                .color(Color32::from_rgb(245, 185, 66))
+                                .width(2.0_f32),
+                        );
+                        plot_ui.points(
+                            Points::new(PlotPoints::new(mistral24b_speed_pts))
+                                .name("24B Measured")
+                                .color(Color32::from_rgb(245, 185, 66))
                                 .radius(4.5_f32),
                         );
                         if !live_points.is_empty() {
@@ -2320,36 +2371,46 @@ impl QSynapseState {
             });
             theme::glass_card().show(&mut cols[1], |ui| {
                 ui.strong("titan-suite-v1 Accuracy (%) vs Complete BPP");
-                let baseline_acc = PlotPoints::new(vec![
+                let qwen14b_acc_pts = vec![
                     [1.727, 58.3],
+                    [1.750, 75.0],
+                    [1.900, 75.0],
                     [2.000, 83.3],
                     [2.252, 91.7],
                     [3.252, 91.7],
-                ]);
+                ];
+                let mistral24b_acc_pts = vec![[2.250, 25.0], [2.750, 75.0], [3.251, 83.3]];
                 Plot::new("titan_cmp_acc_plot")
                     .height(210.0)
-                    .include_y(50.0)
+                    .include_y(15.0)
                     .include_y(100.0)
                     .x_axis_label("Effective bits / param")
                     .y_axis_label("Accuracy (%)")
                     .legend(egui_plot::Legend::default())
                     .show(ui, |plot_ui| {
                         plot_ui.line(
-                            Line::new(baseline_acc)
-                                .name("14B Quality Curve")
+                            Line::new(PlotPoints::new(qwen14b_acc_pts.clone()))
+                                .name("Qwen2.5-14B Accuracy")
                                 .color(theme::AMETHYST)
                                 .width(2.0_f32),
                         );
                         plot_ui.points(
-                            Points::new(PlotPoints::new(vec![
-                                [1.727, 58.3],
-                                [2.000, 83.3],
-                                [2.252, 91.7],
-                                [3.252, 91.7],
-                            ]))
-                            .name("Measured Points")
-                            .color(theme::CYAN)
-                            .radius(4.5_f32),
+                            Points::new(PlotPoints::new(qwen14b_acc_pts))
+                                .name("14B Measured")
+                                .color(theme::CYAN)
+                                .radius(4.5_f32),
+                        );
+                        plot_ui.line(
+                            Line::new(PlotPoints::new(mistral24b_acc_pts.clone()))
+                                .name("Mistral-24B Accuracy")
+                                .color(Color32::from_rgb(245, 185, 66))
+                                .width(2.0_f32),
+                        );
+                        plot_ui.points(
+                            Points::new(PlotPoints::new(mistral24b_acc_pts))
+                                .name("24B Measured")
+                                .color(Color32::from_rgb(245, 185, 66))
+                                .radius(4.5_f32),
                         );
                     });
             });

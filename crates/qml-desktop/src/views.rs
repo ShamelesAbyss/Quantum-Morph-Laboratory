@@ -223,7 +223,7 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
         accent_card().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("WELCOME TO PROJECT NEXUS — LOCAL AI QUICK START")
+                    RichText::new("WELCOME TO PROJECT TITAN — ADAPTIVE LOCAL AI")
                         .color(EMERALD)
                         .size(12.5)
                         .strong(),

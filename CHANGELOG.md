@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.8.0 — PROJECT TITAN: Adaptive Evolution (2026-12-06)
+
+- **Host-Safe Checkpointed Compression (`qml-forge`, `qml-cli`, `qml-desktop`):**
+  - Added [`ForgeResourcePolicy`](crates/qml-forge/src/lib.rs) (`--max-threads`, `--min-free-ram-gib`), `ForgeJobTelemetry`, `ForgeError::ResourcePressure`, cooperative `pause`/`cancel`, atomic Pass-1 checkpoint persistence & bit-identical resume (`--checkpoint-dir`, `resonance-pass1.ckpt.json`), and the desktop **Compression Job Manager** UI.
+- **24B Cross-Architecture Support (`qml-runtime`, `qml-tokenizer`, `qml-serve`, `qml-format`):**
+  - Admitted `MistralForCausalLM` (`head_dim`, `rope_theta=1e8`, `sliding_window: null`) and `Qwen3ForCausalLM` (`q_norm`/`k_norm`), plus Mistral `[INST]` / `[SYSTEM_PROMPT]` tokenization (`supports_mistral_inst()`, `supports_mistral_system_prompt()`).
+  - Deduplicated monolithic `consolidated.safetensors` during indexed HF shard selection (`select_canonical_safetensors_shards`).
+  - Raised `DEFAULT_QMF_V1_MAX_FILE_BYTES` to `64 GiB` and `ArtifactLimits::max_temporary_bytes` to `128 GiB`; added bounded single re-seek/re-read CRC-32 retry in `QmfFileReader::read_blob`.
+- **WGSL Acceleration & Verified 14B/24B Empirical Results (`titan-suite-v1`, RTX 4070):**
+  - Removed shared-memory staging and inner-loop `workgroupBarrier()` synchronization from `MATVEC_INT2_ASYM_WGSL` and `MATVEC_INT3_ASYM_WGSL` (`+7.4%` decode on 14B `INT3`, `+5.9%` on 14B `INT2`); exposed configurable `--context-limit`.
+  - **14B `Qwen2.5-Coder-14B-Instruct`:** `QMR-175-v2` (`1.750 bpp`, `3.01 GiB`) scored **`9/12 (75.0%)` @ `14.49 tok/s`**, beating uniform ternary (`7/12 = 58.3%`); `QMR-190` (`1.900 bpp`, `3.27 GiB`) achieved **`9/12` @ `13.30 tok/s` with `0` loops**; documented negative `QMR-200-v2` role-floor attempts (`9/12`).
+  - **24B `Mistral-Small-24B-Instruct-2501`:** `QMR-275` (`2.750 bpp`, `7.55 GiB`, `Split 34/40`) scored **`9/12 (75.0%)` with `0` loops at `0.73 tok/s`** (`1.86x` faster & `1.37 GiB` smaller than `INT3` `10/12` @ `0.39 tok/s`); `QMR-225` (`2.250 bpp`, `6.17 GiB`, `Full 40/40`) ran at **`6.80 tok/s`** (`3x` accuracy & `5x` fewer loops vs pre-policy `int2`).
+- **QMR-First Policy, Research Docs & Visual Showcase:**
+  - Established permanent QMR-first & single-`INT3`-baseline conservation rules in [`AGENTS.md`](AGENTS.md); verified duplicates and reclaimed `92.38 GiB` on `D:`.
+  - Added [`docs/PROJECT_TITAN_RESEARCH.md`](docs/PROJECT_TITAN_RESEARCH.md), updated [`docs/TITAN_LEDGER.md`](docs/TITAN_LEDGER.md), captured 6 `2560×1440` screenshots in `assets/screenshots/titan/`, added `14B + 24B` charts to `Q-Synapse Comparison`, and bumped workspace/packaging identifiers to `0.8.0`.
+
 ## v0.7.0 — PROJECT NEXUS: The Independent Intelligence Ecosystem (2026-12-05)
 
 - **Inference Performance Revolution (`qml-format`, `qml-hardware`, `qml-runtime`):**

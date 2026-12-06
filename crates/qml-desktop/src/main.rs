@@ -292,6 +292,8 @@ pub struct QmlDesktopApp {
     pub behavior_selected_layer: usize,
     pub capture_png_path: Option<PathBuf>,
     pub capture_requested: bool,
+    pub capture_on_forge_telemetry: bool,
+    pub pending_auto_prompt: Option<String>,
     pub frames_rendered: u32,
 }
 
@@ -354,10 +356,10 @@ impl QmlDesktopApp {
             persisted,
             hardware,
             status_banner:
-                "NEXUS Observatory online — PRISM WGPU 3D Renderer & Q-Core Hardware GPU ready (source models opened read-only)."
+                "TITAN Observatory online — PRISM WGPU 3D Renderer & Q-Core Hardware GPU ready (source models opened read-only)."
                     .to_owned(),
             activity_log: vec![
-                "Quantum Morph Laboratory v0.7.0 (PROJECT NEXUS — The Independent Intelligence Ecosystem) initialized."
+                "Quantum Morph Laboratory v0.8.0 (PROJECT TITAN — Adaptive Evolution) initialized."
                     .to_owned(),
             ],
             busy_label: None,
@@ -448,6 +450,8 @@ impl QmlDesktopApp {
             behavior_selected_layer: 0,
             capture_png_path,
             capture_requested: false,
+            capture_on_forge_telemetry: false,
+            pending_auto_prompt: None,
             frames_rendered: 0,
         };
 
@@ -1644,6 +1648,14 @@ impl eframe::App for QmlDesktopApp {
         self.handle_global_shortcuts(ctx);
         self.frames_rendered = self.frames_rendered.saturating_add(1);
 
+        if let Some(prompt) = self.pending_auto_prompt.take() {
+            if self.qsynapse.is_model_loaded() && !self.qsynapse.is_busy() {
+                self.qsynapse.trigger_prompt(prompt, ctx);
+            } else {
+                self.pending_auto_prompt = Some(prompt);
+            }
+        }
+
         // Optional automated native GPU screenshot capture (`--capture-png PATH`)
         if let Some(out_path) = self.capture_png_path.clone() {
             let mut captured_img: Option<Arc<egui::ColorImage>> = None;
@@ -1654,6 +1666,14 @@ impl eframe::App for QmlDesktopApp {
                     }
                 }
             });
+            let capture_ready = if self.capture_on_forge_telemetry {
+                self.forge_telemetry.is_some() && self.frames_rendered >= 24
+            } else {
+                !self.is_busy()
+                    && !self.qsynapse.is_busy()
+                    && self.pending_auto_prompt.is_none()
+                    && self.frames_rendered >= 16
+            };
             if let Some(img) = captured_img {
                 if let Err(err) = save_color_image_png(&out_path, &img) {
                     append_log_line("ERROR", &format!("Screenshot save failed: {err}"));
@@ -1668,9 +1688,12 @@ impl eframe::App for QmlDesktopApp {
                         ),
                     );
                 }
+                if self.capture_on_forge_telemetry {
+                    self.cancel_flag.store(true, Ordering::SeqCst);
+                }
                 self.capture_png_path = None;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if !self.capture_requested && !self.is_busy() && self.frames_rendered >= 12 {
+            } else if !self.capture_requested && capture_ready {
                 self.capture_requested = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             }
@@ -1746,7 +1769,7 @@ impl eframe::App for QmlDesktopApp {
                                 .size(13.5)
                                 .strong(),
                         );
-                        theme::pill_badge(ui, "v0.7.0 PROJECT NEXUS", theme::ULTRAVIOLET);
+                        theme::pill_badge(ui, "v0.8.0 PROJECT TITAN", theme::ULTRAVIOLET);
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let gpu_label = self
@@ -1977,6 +2000,13 @@ struct LaunchOptions {
     qsynapse_mode: Option<String>,
     qsynapse_drawer: Option<bool>,
     no_autoload: bool,
+    auto_qmf: Option<PathBuf>,
+    auto_config: Option<PathBuf>,
+    auto_tokenizer: Option<PathBuf>,
+    auto_prompt: Option<String>,
+    auto_hub_search: Option<String>,
+    auto_forge_source: Option<PathBuf>,
+    auto_forge_output: Option<PathBuf>,
 }
 
 fn parse_launch_options() -> LaunchOptions {
@@ -1989,6 +2019,13 @@ fn parse_launch_options() -> LaunchOptions {
         qsynapse_mode: None,
         qsynapse_drawer: None,
         no_autoload: false,
+        auto_qmf: None,
+        auto_config: None,
+        auto_tokenizer: None,
+        auto_prompt: None,
+        auto_hub_search: None,
+        auto_forge_source: None,
+        auto_forge_output: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -2038,7 +2075,7 @@ fn parse_launch_options() -> LaunchOptions {
                     opts.qsynapse_mode = Some(val);
                 }
             }
-            "--drawer" => {
+            "--drawer" | "--qsynapse-drawer" => {
                 if let Some(val) = args.next() {
                     opts.qsynapse_drawer = match val.to_lowercase().as_str() {
                         "open" | "true" | "1" => Some(true),
@@ -2049,6 +2086,41 @@ fn parse_launch_options() -> LaunchOptions {
             }
             "--no-autoload" => {
                 opts.no_autoload = true;
+            }
+            "--auto-qmf" => {
+                if let Some(val) = args.next() {
+                    opts.auto_qmf = Some(PathBuf::from(val));
+                }
+            }
+            "--auto-config" => {
+                if let Some(val) = args.next() {
+                    opts.auto_config = Some(PathBuf::from(val));
+                }
+            }
+            "--auto-tokenizer" => {
+                if let Some(val) = args.next() {
+                    opts.auto_tokenizer = Some(PathBuf::from(val));
+                }
+            }
+            "--auto-prompt" => {
+                if let Some(val) = args.next() {
+                    opts.auto_prompt = Some(val);
+                }
+            }
+            "--auto-hub-search" => {
+                if let Some(val) = args.next() {
+                    opts.auto_hub_search = Some(val);
+                }
+            }
+            "--auto-forge-source" => {
+                if let Some(val) = args.next() {
+                    opts.auto_forge_source = Some(PathBuf::from(val));
+                }
+            }
+            "--auto-forge-output" => {
+                if let Some(val) = args.next() {
+                    opts.auto_forge_output = Some(PathBuf::from(val));
+                }
             }
             _ => {}
         }
@@ -2114,6 +2186,13 @@ fn main() -> eframe::Result<()> {
     let qsyn_mode = launch.qsynapse_mode;
     let qsyn_drawer = launch.qsynapse_drawer;
     let no_autoload = launch.no_autoload;
+    let auto_qmf = launch.auto_qmf;
+    let auto_config = launch.auto_config;
+    let auto_tokenizer = launch.auto_tokenizer;
+    let auto_prompt = launch.auto_prompt;
+    let auto_hub_search = launch.auto_hub_search;
+    let auto_forge_source = launch.auto_forge_source;
+    let auto_forge_output = launch.auto_forge_output;
     eframe::run_native(
         "Quantum Morph Laboratory",
         options,
@@ -2122,11 +2201,30 @@ fn main() -> eframe::Result<()> {
             if no_autoload {
                 app.qsynapse.disable_startup_autoload();
             }
+            if let (Some(qmf), Some(cfg), Some(tok)) = (auto_qmf, auto_config, auto_tokenizer) {
+                app.qsynapse.configure_auto_load(qmf, cfg, tok);
+                app.pending_auto_prompt = auto_prompt;
+            }
             if let Some(mode) = qsyn_mode.as_deref() {
                 app.qsynapse.set_mode_by_name(mode);
             }
             if let Some(open) = qsyn_drawer {
                 app.qsynapse.set_drawer_open(open);
+            }
+            if let Some(query) = auto_hub_search {
+                app.qsynapse.trigger_hub_search(query, &cc.egui_ctx);
+            }
+            if let (Some(src), Some(dst)) = (auto_forge_source, auto_forge_output) {
+                if dst.exists() {
+                    let _ = std::fs::remove_file(&dst);
+                }
+                app.forge_source_path = src.display().to_string();
+                app.forge_output_path = dst.display().to_string();
+                app.forge_method = ForgeMethodChoice::Qmr175;
+                app.forge_max_threads = 10;
+                app.forge_min_free_ram_gib = 6.0;
+                app.capture_on_forge_telemetry = true;
+                app.start_forge_job(cc.egui_ctx.clone());
             }
             Ok(Box::new(app))
         }),

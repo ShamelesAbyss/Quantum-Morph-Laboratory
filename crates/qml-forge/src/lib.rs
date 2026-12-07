@@ -970,7 +970,10 @@ fn forge_source_internal<S: TensorStreamSource>(
     let mut mat_count = 0_usize;
 
     // Separate tensor names by dimensionality using metadata only (zero payload loaded yet).
+    // Protected 2D control weights (MoE routers, LFM3 attention head gates) are routed
+    // through `protected_2d_infos` so they stay high-precision FP16/BF16 in all compression strategies.
     let mut matrix_infos = Vec::new();
+    let mut protected_2d_infos = Vec::new();
     let mut vector_infos = Vec::new();
     for info in &meta.tensors {
         let count = qml_model::tensor_element_count(info)?;
@@ -978,13 +981,20 @@ fn forge_source_internal<S: TensorStreamSource>(
             .checked_add(count)
             .ok_or(QmfError::PayloadTooLarge)?;
         if info.shape.len() == 2 && info.shape[0] > 0 && info.shape[1] > 0 {
-            matrix_infos.push(info.clone());
+            if classify_tensor_name(&info.name)
+                .1
+                .is_protected_control_weight()
+            {
+                protected_2d_infos.push(info.clone());
+            } else {
+                matrix_infos.push(info.clone());
+            }
         } else {
             vector_infos.push(info.clone());
         }
     }
 
-    // 1. Stream 1D/non-2D vectors one by one and drop immediately after encoding.
+    // 1. Stream 1D/non-2D vectors and protected 2D control weights cleanly, then drop immediately.
     for info in &vector_infos {
         control.enforce_budget_and_pause(
             &operation_label,
@@ -1006,6 +1016,52 @@ fn forge_source_internal<S: TensorStreamSource>(
             representation: "QMF_DENSE_F32".to_owned(),
             relative_frobenius_error: Some(0.0),
             mean_matvec_rel_error: None,
+        });
+        processed_tensors += 1;
+        control.report(processed_tensors, total_tensors, &info.name);
+    }
+
+    for info in &protected_2d_infos {
+        control.enforce_budget_and_pause(
+            &operation_label,
+            "control-2d",
+            &info.name,
+            processed_tensors,
+            total_tensors,
+            meta.file_bytes,
+            "streaming protected control matrices",
+            ckpt_file_hint.as_deref(),
+        )?;
+        let mat = file.read_tensor_matrix(&info.name, budget)?;
+        let probes = deterministic_probe_vectors(mat.cols(), 4, seed);
+        let (rep_name, mv) = if matches!(strategy, TransformStrategy::Fp16) {
+            let op = rayon_pool.install(|| Fp16Matrix::quantize(&mat));
+            let mv = if in_memory_roundtrip {
+                evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+            } else {
+                0.0
+            };
+            builder.add_fp16(info.name.clone(), &op)?;
+            ("QMF_FP16_PROTECTED".to_owned(), mv)
+        } else {
+            let op = rayon_pool.install(|| Bf16Matrix::quantize(&mat));
+            let mv = if in_memory_roundtrip {
+                evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+            } else {
+                0.0
+            };
+            builder.add_bf16(info.name.clone(), &op)?;
+            ("QMF_BF16_PROTECTED".to_owned(), mv)
+        };
+        sum_frob += mv;
+        sum_mv += mv;
+        mat_count += 1;
+        tensor_summaries.push(TransformedTensorSummary {
+            name: info.name.clone(),
+            shape: vec![mat.rows(), mat.cols()],
+            representation: rep_name,
+            relative_frobenius_error: Some(mv),
+            mean_matvec_rel_error: Some(mv),
         });
         processed_tensors += 1;
         control.report(processed_tensors, total_tensors, &info.name);
@@ -1748,13 +1804,21 @@ fn forge_source_internal<S: TensorStreamSource>(
                     .max()
                     .map_or(1, |m| m + 1);
 
-                // Estimate fixed overhead: 1D vector payloads + QMF header/manifest/CRC reserve
+                // Estimate fixed overhead: 1D vector payloads + protected 2D control weights + manifest reserve
                 let vec_bytes: usize = vector_infos
                     .iter()
                     .map(|v| (v.shape.iter().copied().product::<u64>() as usize).saturating_mul(4))
                     .sum();
-                let manifest_reserve = matrix_infos.len() * 320 + vector_infos.len() * 140 + 4096;
-                let fixed_overhead = vec_bytes.saturating_add(manifest_reserve);
+                let protected_2d_bytes: usize = protected_2d_infos
+                    .iter()
+                    .map(|v| (v.shape.iter().copied().product::<u64>() as usize).saturating_mul(2))
+                    .sum();
+                let manifest_reserve = (matrix_infos.len() + protected_2d_infos.len()) * 320
+                    + vector_infos.len() * 140
+                    + 4096;
+                let fixed_overhead = vec_bytes
+                    .saturating_add(protected_2d_bytes)
+                    .saturating_add(manifest_reserve);
 
                 // Pass 1 (constant-memory streaming): profile each 2D matrix across sub-3-bit menu
                 // with atomic checkpoint save/auto-resume when `checkpoint_dir` is set.

@@ -1990,7 +1990,15 @@ impl BehaviorImportanceMap {
         if lower.contains("embed") || lower.contains("lm_head") {
             w *= self.embedding_multiplier.max(1.0);
         }
-        if lower.contains("v_proj") || lower.contains("o_proj") || lower.contains("down_proj") {
+        if lower.contains("conv.in_proj") || lower.contains("conv.out_proj") {
+            w *= 1.6;
+        }
+        if lower.contains("v_proj")
+            || lower.contains("o_proj")
+            || lower.contains("out_proj")
+            || lower.contains("down_proj")
+            || lower.ends_with(".w2.weight")
+        {
             w *= 1.25;
         }
         if let Some(l) = layer_idx {
@@ -2221,10 +2229,14 @@ pub fn allocate_resonance_map_b(
     let mut chosen: Vec<usize> = vec![0; profiles.len()];
     let mut current_bytes: usize = profiles.iter().map(|p| p.candidates[0].total_bytes).sum();
 
-    // PROJECT TITAN V2: role-protected minimum representation floors + sensitivity boosting.
-    // Legacy QMR-300..QMR-150 profiles keep exact historical behavior unmodified.
+    // PROJECT TITAN V2 (+ PROJECT CHIMERA Liquid hybrid protection):
+    // Legacy non-Liquid QMR-300..QMR-150 profiles keep exact historical behavior unmodified.
+    let is_liquid_hybrid = profiles
+        .iter()
+        .any(|p| p.tensor_name.contains("conv.in_proj"));
+    let is_moe_model = profiles.iter().any(|p| p.tensor_name.contains(".experts."));
     let mut eff_weights: Vec<f64> = profiles.iter().map(|p| p.behavioral_weight).collect();
-    if profile.is_v2() {
+    if profile.is_v2() || is_liquid_hybrid || is_moe_model {
         fn extract_layer_idx(name: &str) -> Option<usize> {
             for pat in ["layers.", "layer."] {
                 if let Some(rest) = name.split(pat).nth(1)
@@ -2249,16 +2261,24 @@ pub fn allocate_resonance_map_b(
             let is_embed = lower.contains("embed");
             let is_head = lower.contains("lm_head");
             let is_kv = lower.contains("k_proj") || lower.contains("v_proj");
-            let is_qo = lower.contains("q_proj") || lower.contains("o_proj");
-            let is_down = lower.contains("down_proj");
+            let is_qo = lower.contains("q_proj")
+                || lower.contains("o_proj")
+                || lower.contains("self_attn.out_proj");
+            let is_conv_proj = lower.contains("conv.in_proj") || lower.contains("conv.out_proj");
+            let is_down = lower.contains("down_proj") || lower.ends_with(".w2.weight");
+            let is_expert = lower.contains(".experts.");
             let is_first = layer_idx == Some(0);
             let is_last = max_layer > 1 && layer_idx.is_some_and(|l| l + 1 >= max_layer);
             let is_second_last = max_layer > 2 && layer_idx.is_some_and(|l| l + 2 >= max_layer);
 
-            let role_boost = if is_head {
+            let mut role_boost = if is_head {
                 3.5
-            } else if is_kv {
+            } else if is_liquid_hybrid && is_kv {
+                3.0
+            } else if is_kv || is_conv_proj {
                 2.8
+            } else if is_liquid_hybrid && is_qo {
+                2.5
             } else if is_embed || is_first || is_last {
                 2.4
             } else if is_qo || is_second_last {
@@ -2268,13 +2288,54 @@ pub fn allocate_resonance_map_b(
             } else {
                 1.0
             };
+            // On sparse MoE models, non-expert tensors execute on every single token (100% activation),
+            // whereas individual routed experts activate sparsely (e.g. top-4 of 32 or 64).
+            if is_moe_model && !is_expert {
+                role_boost *= 2.5;
+            }
             eff_weights[i] *= role_boost;
 
             let floor_spec: Option<(u8, ResonanceCandidateKind)> = match profile {
+                ResonanceProfile::Qmr300 if is_liquid_hybrid => {
+                    if is_embed || is_head || is_kv || is_qo {
+                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                    } else if is_conv_proj || is_first || is_last {
+                        Some((9, ResonanceCandidateKind::Int3HadamardG128))
+                    } else {
+                        Some((4, ResonanceCandidateKind::Int2HadamardG128))
+                    }
+                }
+                ResonanceProfile::Qmr275 if is_liquid_hybrid => {
+                    if is_embed || is_head || is_kv {
+                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                    } else if is_qo || is_conv_proj || is_first || is_last {
+                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                    } else {
+                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    }
+                }
+                ResonanceProfile::Qmr250 if is_liquid_hybrid => {
+                    if is_embed || is_head || is_kv {
+                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                    } else if is_qo || is_conv_proj || is_first || is_last {
+                        Some((8, ResonanceCandidateKind::Int2HadamardG128))
+                    } else {
+                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    }
+                }
+                ResonanceProfile::Qmr225 if is_liquid_hybrid => {
+                    if is_embed || is_head || is_kv || is_conv_proj {
+                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                    } else if is_qo || is_first || is_last {
+                        Some((7, ResonanceCandidateKind::Int2HadamardG256))
+                    } else {
+                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    }
+                }
                 ResonanceProfile::Qmr200V2 => {
                     if is_embed || is_head {
                         Some((10, ResonanceCandidateKind::Int3HadamardG128))
-                    } else if is_kv || is_first || is_last {
+                    } else if is_kv || is_conv_proj || is_first || is_last {
                         Some((9, ResonanceCandidateKind::Int2HadamardG128))
                     } else if is_qo {
                         Some((8, ResonanceCandidateKind::Int2HadamardG128))
@@ -2285,7 +2346,7 @@ pub fn allocate_resonance_map_b(
                 ResonanceProfile::Qmr190 => {
                     if is_embed || is_head {
                         Some((10, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_kv || is_first || is_last {
+                    } else if is_kv || is_conv_proj || is_first || is_last {
                         Some((9, ResonanceCandidateKind::Int2HadamardG128))
                     } else if is_qo {
                         Some((7, ResonanceCandidateKind::Int2HadamardG256))
@@ -2296,7 +2357,7 @@ pub fn allocate_resonance_map_b(
                 ResonanceProfile::Qmr180 => {
                     if is_embed || is_head {
                         Some((10, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_kv || is_first || is_last {
+                    } else if is_kv || is_conv_proj || is_first || is_last {
                         Some((9, ResonanceCandidateKind::Int2HadamardG256))
                     } else if is_qo {
                         Some((6, ResonanceCandidateKind::TernaryHadamardG64))
@@ -2305,7 +2366,7 @@ pub fn allocate_resonance_map_b(
                     }
                 }
                 ResonanceProfile::Qmr175V2 => {
-                    if is_kv || is_head {
+                    if is_kv || is_conv_proj || is_head {
                         Some((10, ResonanceCandidateKind::Int2HadamardG128))
                     } else if is_embed || is_first || is_last || is_qo {
                         Some((6, ResonanceCandidateKind::TernaryHadamardG128))

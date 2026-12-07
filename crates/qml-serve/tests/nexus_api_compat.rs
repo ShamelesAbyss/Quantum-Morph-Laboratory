@@ -88,6 +88,7 @@ fn nexus_daemon_supports_openai_ollama_kv_reuse_and_management_auth() {
         rope_theta: 10_000.0,
         max_seq_len: 128,
         tie_word_embeddings: false,
+        hybrid: None,
     };
     let model_bytes = generate_synthetic_llama_safetensors(&cfg, 4, 2026).unwrap();
     let (archive, _) = forge_safetensors_to_qmf(

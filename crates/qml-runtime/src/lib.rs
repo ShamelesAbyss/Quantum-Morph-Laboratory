@@ -11,9 +11,13 @@
 
 mod admission;
 mod bias;
+pub mod moe;
 #[cfg(test)]
 mod sentinel_tests;
 pub mod streaming;
+pub use moe::{
+    GpuExpertSlotCache, SparseMoeTelemetry, SparseMoeTelemetrySnapshot, compute_lfm2_moe_routing,
+};
 pub use streaming::{StreamingCalibAndRefResult, stream_calibrate_and_reference};
 
 use qml_core::{DeterministicRng, MatrixError};
@@ -41,7 +45,88 @@ pub struct QCoreLoadOptions {
     pub vram_budget_bytes: Option<u64>,
 }
 
-/// Architecture hyperparameters for a Llama-style decoder-only transformer.
+fn default_unit_scale() -> f64 {
+    1.0
+}
+
+/// Supported high-level model architecture families in Q-Core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchitectureFamily {
+    #[default]
+    StandardTransformer,
+    Lfm2,
+    Lfm2Moe,
+    Lfm3,
+}
+
+/// Per-layer operator kind for hybrid and recurrent-attention architectures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerKind {
+    Conv,
+    FullAttention,
+    SlidingAttention,
+}
+
+/// Hybrid short-convolution, sandwich-norm, and sparse MoE parameters for Liquid architectures.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HybridConfig {
+    pub family: ArchitectureFamily,
+    pub layer_types: Vec<LayerKind>,
+    pub conv_l_cache: usize,
+    #[serde(default)]
+    pub conv_bias: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sliding_window: Option<usize>,
+    #[serde(default)]
+    pub use_sandwich_norm: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_attn_partial_rotary_factor: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sliding_attn_rope_theta: Option<f64>,
+    #[serde(default)]
+    pub has_attn_output_gate: bool,
+    #[serde(default)]
+    pub num_dense_layers: usize,
+    #[serde(default)]
+    pub num_experts: usize,
+    #[serde(default)]
+    pub num_experts_per_tok: usize,
+    #[serde(default)]
+    pub moe_intermediate_size: usize,
+    #[serde(default)]
+    pub norm_topk_prob: bool,
+    #[serde(default = "default_unit_scale")]
+    pub routed_scaling_factor: f64,
+    #[serde(default)]
+    pub use_expert_bias: bool,
+}
+
+impl Default for HybridConfig {
+    fn default() -> Self {
+        Self {
+            family: ArchitectureFamily::StandardTransformer,
+            layer_types: Vec::new(),
+            conv_l_cache: 0,
+            conv_bias: false,
+            sliding_window: None,
+            use_sandwich_norm: false,
+            full_attn_partial_rotary_factor: None,
+            sliding_attn_rope_theta: None,
+            has_attn_output_gate: false,
+            num_dense_layers: 0,
+            num_experts: 0,
+            num_experts_per_tok: 0,
+            moe_intermediate_size: 0,
+            norm_topk_prob: false,
+            routed_scaling_factor: 1.0,
+            use_expert_bias: false,
+        }
+    }
+}
+
+/// Architecture hyperparameters for a standard or Liquid hybrid decoder model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransformerConfig {
     pub vocab_size: usize,
@@ -57,6 +142,8 @@ pub struct TransformerConfig {
     pub max_seq_len: usize,
     #[serde(default)]
     pub tie_word_embeddings: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid: Option<HybridConfig>,
 }
 
 impl TransformerConfig {
@@ -187,7 +274,81 @@ impl TransformerConfig {
                 "RoPE angle exceeds finite GPU precision".into(),
             ));
         }
+        if let Some(hyb) = &self.hybrid {
+            if hyb.layer_types.len() != self.num_layers {
+                return Err(RuntimeError::InvalidConfig(format!(
+                    "hybrid layer_types length {} does not match num_layers {}",
+                    hyb.layer_types.len(),
+                    self.num_layers
+                )));
+            }
+            if hyb.layer_types.contains(&LayerKind::Conv) && hyb.conv_l_cache == 0 {
+                return Err(RuntimeError::InvalidConfig(
+                    "hybrid conv layers require conv_l_cache > 0".into(),
+                ));
+            }
+            if hyb.layer_types.contains(&LayerKind::SlidingAttention)
+                && hyb.sliding_window.is_none_or(|w| w == 0)
+            {
+                return Err(RuntimeError::InvalidConfig(
+                    "hybrid sliding_attention layers require non-zero sliding_window".into(),
+                ));
+            }
+            if let Some(p) = hyb.full_attn_partial_rotary_factor
+                && (!p.is_finite() || p <= 0.0 || p > 1.0)
+            {
+                return Err(RuntimeError::InvalidConfig(
+                    "partial_rotary_factor must be in (0, 1]".into(),
+                ));
+            }
+            if let Some(st) = hyb.sliding_attn_rope_theta
+                && (!st.is_finite() || st <= 0.0 || !(st as f32).is_finite() || st as f32 <= 0.0)
+            {
+                return Err(RuntimeError::InvalidConfig(
+                    "sliding_attn_rope_theta must be positive and finite".into(),
+                ));
+            }
+            if hyb.family == ArchitectureFamily::Lfm2Moe {
+                if hyb.num_experts == 0
+                    || hyb.num_experts_per_tok == 0
+                    || hyb.num_experts_per_tok > hyb.num_experts
+                    || hyb.moe_intermediate_size == 0
+                {
+                    return Err(RuntimeError::InvalidConfig(
+                        "invalid MoE expert/top-k/intermediate dimensions".into(),
+                    ));
+                }
+                if !hyb.routed_scaling_factor.is_finite() {
+                    return Err(RuntimeError::InvalidConfig(
+                        "routed_scaling_factor must be finite".into(),
+                    ));
+                }
+            }
+        }
         Ok(())
+    }
+
+    pub fn is_hybrid(&self) -> bool {
+        self.hybrid.is_some()
+    }
+
+    pub fn has_conv_layers(&self) -> bool {
+        self.hybrid
+            .as_ref()
+            .is_some_and(|h| h.layer_types.contains(&LayerKind::Conv))
+    }
+
+    pub fn family(&self) -> ArchitectureFamily {
+        self.hybrid
+            .as_ref()
+            .map_or(ArchitectureFamily::StandardTransformer, |h| h.family)
+    }
+
+    pub fn effective_layer_kind(&self, layer_idx: usize) -> LayerKind {
+        self.hybrid
+            .as_ref()
+            .and_then(|h| h.layer_types.get(layer_idx).copied())
+            .unwrap_or(LayerKind::FullAttention)
     }
 
     pub fn head_dim(&self) -> usize {
@@ -199,12 +360,18 @@ impl TransformerConfig {
         self.num_heads * self.head_dim()
     }
 
-    /// Estimate exact INT8 GPU KV-cache bytes required per context position across all layers.
+    /// Estimate exact INT8 GPU KV-cache bytes required per context position across all attention layers.
     pub fn int8_kv_bytes_per_token(&self) -> u64 {
         let kv_dim = self.num_kv_heads * self.head_dim();
         let data_bytes = (kv_dim as u64).saturating_mul(2);
         let scale_bytes = (self.num_kv_heads as u64).saturating_mul(8);
-        (self.num_layers as u64).saturating_mul(data_bytes + scale_bytes)
+        let attn_layers = self.hybrid.as_ref().map_or(self.num_layers, |h| {
+            h.layer_types
+                .iter()
+                .filter(|&&k| k != LayerKind::Conv)
+                .count()
+        });
+        (attn_layers as u64).saturating_mul(data_bytes + scale_bytes)
     }
 
     /// Select effective context window length honoring an explicit override or VRAM-safe auto rung.
@@ -332,13 +499,15 @@ impl Int8KvEntry {
     }
 }
 
-/// Incremental key-value cache for autoregressive decoding (supports FP64, INT8, and GPU-resident KV).
+/// Incremental key-value and convolutional state cache for autoregressive decoding
+/// (supports FP64, INT8, recurrent short-conv states, and GPU-resident KV).
 pub struct KvCache {
     mode: KvCacheMode,
     keys: Vec<Vec<Vec<f64>>>,   // [layer][pos][kv_dim] (Fp64 mode)
     values: Vec<Vec<Vec<f64>>>, // [layer][pos][kv_dim] (Fp64 mode)
     keys_i8: Vec<Vec<Int8KvEntry>>,
     values_i8: Vec<Vec<Int8KvEntry>>,
+    conv_states: Vec<Vec<f64>>, // [layer][hidden_size * (conv_l_cache - 1)]
     gpu_kv: Option<GpuKvCache>,
 }
 
@@ -358,6 +527,7 @@ impl KvCache {
             values: (0..num_layers).map(|_| Vec::new()).collect(),
             keys_i8: (0..num_layers).map(|_| Vec::new()).collect(),
             values_i8: (0..num_layers).map(|_| Vec::new()).collect(),
+            conv_states: (0..num_layers).map(|_| Vec::new()).collect(),
             gpu_kv: None,
         }
     }
@@ -371,12 +541,13 @@ impl KvCache {
             return g.seq_len();
         }
         match self.mode {
-            KvCacheMode::Fp64 => self.keys.first().map_or(0, Vec::len),
-            KvCacheMode::Int8 => self.keys_i8.first().map_or(0, Vec::len),
+            KvCacheMode::Fp64 => self.keys.iter().map(Vec::len).max().unwrap_or(0),
+            KvCacheMode::Int8 => self.keys_i8.iter().map(Vec::len).max().unwrap_or(0),
         }
     }
 
     /// Rewind the KV cache to `new_seq_len` entries for safe prefix reuse.
+    /// Zeroes recurrent conv states whenever `new_seq_len == 0`.
     pub fn truncate(&mut self, new_seq_len: usize) {
         if let Some(g) = &mut self.gpu_kv {
             g.truncate(new_seq_len);
@@ -392,6 +563,11 @@ impl KvCache {
         }
         for layer in &mut self.values_i8 {
             layer.truncate(new_seq_len);
+        }
+        if new_seq_len == 0 {
+            for state in &mut self.conv_states {
+                state.fill(0.0);
+            }
         }
     }
 
@@ -506,6 +682,7 @@ pub struct QCoreBackendStats {
     pub fallback_reason: Option<String>,
 }
 
+#[derive(Clone)]
 enum GpuOperator {
     Single(Arc<PersistentGpuMatrix>),
     LowRankSvd {
@@ -669,192 +846,271 @@ impl GpuUploadContext {
         total.saturating_sub(kv_est.saturating_add(runtime_pad))
     }
 
-    fn upload_or_cache_latent(
-        &mut self,
-        factor: &Arc<QuantizedFactor>,
-    ) -> Option<Arc<PersistentGpuMatrix>> {
-        let key = Arc::as_ptr(factor) as usize;
-        if let Some(existing) = self.latent_gpu_cache.get(&key) {
-            return Some(Arc::clone(existing));
-        }
-        let uploaded = Arc::new(self.engine.upload_quantized_factor(factor).ok()?);
-        self.vram_weight_bytes += uploaded.vram_bytes();
-        self.latent_gpu_cache.insert(key, Arc::clone(&uploaded));
-        Some(uploaded)
-    }
-
     fn wrap(&mut self, cpu: QmfOperator) -> RuntimeOperator {
         if self.vram_weight_bytes >= self.vram_weight_budget_bytes {
             self.cpu_fallback_operators += 1;
             return RuntimeOperator::cpu_only(cpu);
         }
-        let gpu_op = match &cpu {
-            QmfOperator::DenseF32(m) => self.engine.upload_f32(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::DenseF16(m) => self.engine.upload_fp16(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::DenseBf16(m) => self.engine.upload_bf16(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::Int8Sym(m) => self.engine.upload_int8_sym(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::Int4Sym(m) => self.engine.upload_int4_sym(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::Int4Asym(m) => self.engine.upload_int4_asym(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::LowRankSvd(svd) => {
-                let left = self.engine.upload_quantized_factor(svd.left()).ok();
-                let right = self.engine.upload_quantized_factor(svd.right()).ok();
-                match (left, right) {
-                    (Some(l), Some(r)) => {
-                        self.vram_weight_bytes += l.vram_bytes() + r.vram_bytes();
-                        Some(GpuOperator::LowRankSvd {
-                            left: Arc::new(l),
-                            right: Arc::new(r),
-                        })
-                    }
-                    _ => None,
-                }
+        let mut cache_opt = Some(&mut self.latent_gpu_cache);
+        let uploaded = upload_operator_stateless(&self.engine, &cpu, &mut cache_opt);
+        let gpu_op = match uploaded {
+            Some((op, added_bytes)) => {
+                self.vram_weight_bytes += added_bytes;
+                self.gpu_resident_operators += 1;
+                Some(op)
             }
-            QmfOperator::RmqSharedBasis {
-                u_shared,
-                core,
-                vt_shared,
-                sparse_residual,
-                ..
-            } => {
-                let u_gpu = self.upload_or_cache_latent(u_shared);
-                let vt_gpu = self.upload_or_cache_latent(vt_shared);
-                let c_gpu = self.engine.upload_quantized_factor(core).ok();
-                match (u_gpu, c_gpu, vt_gpu) {
-                    (Some(u), Some(c), Some(vt)) => {
-                        self.vram_weight_bytes += c.vram_bytes();
-                        Some(GpuOperator::RmqSharedBasis {
-                            u_shared: u,
-                            core: Arc::new(c),
-                            vt_shared: vt,
-                            sparse_residual: sparse_residual.clone(),
-                        })
-                    }
-                    _ => None,
-                }
-            }
-            QmfOperator::RmqSharedCore {
-                left,
-                shared_core,
-                right,
-                sparse_residual,
-                ..
-            } => {
-                let s_gpu = self.upload_or_cache_latent(shared_core);
-                let l_gpu = self.engine.upload_quantized_factor(left).ok();
-                let r_gpu = self.engine.upload_quantized_factor(right).ok();
-                match (l_gpu, s_gpu, r_gpu) {
-                    (Some(l), Some(s), Some(r)) => {
-                        self.vram_weight_bytes += l.vram_bytes() + r.vram_bytes();
-                        Some(GpuOperator::RmqSharedCore {
-                            left: Arc::new(l),
-                            shared_core: s,
-                            right: Arc::new(r),
-                            sparse_residual: sparse_residual.clone(),
-                        })
-                    }
-                    _ => None,
-                }
-            }
-            QmfOperator::Int3Asym(m) => self.engine.upload_int3_asym(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::Int2Asym(m) => self.engine.upload_int2_asym(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::TernaryPacked(m) => self.engine.upload_ternary_packed(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::VectorQuant(m) => self.engine.upload_vector_quant(m).ok().map(|p| {
-                self.vram_weight_bytes += p.vram_bytes();
-                GpuOperator::Single(Arc::new(p))
-            }),
-            QmfOperator::EchoCorrected(echo) => {
-                let base_gpu = match echo.base() {
-                    EchoBaseOperator::Int3Asym(m) => self.engine.upload_int3_asym(m).ok(),
-                    EchoBaseOperator::Int2Asym(m) => self.engine.upload_int2_asym(m).ok(),
-                    EchoBaseOperator::Ternary(m) => self.engine.upload_ternary_packed(m).ok(),
-                    EchoBaseOperator::VectorQuant(m) => self.engine.upload_vector_quant(m).ok(),
-                };
-                if let Some(base) = base_gpu {
-                    self.vram_weight_bytes += base.vram_bytes();
-                    let low_rank = if let Some(lr) = echo.low_rank_adapter() {
-                        match (
-                            self.engine.upload_quantized_factor(lr.left()).ok(),
-                            self.engine.upload_quantized_factor(lr.right()).ok(),
-                        ) {
-                            (Some(l), Some(r)) => {
-                                self.vram_weight_bytes += l.vram_bytes() + r.vram_bytes();
-                                Some((Arc::new(l), Arc::new(r)))
-                            }
-                            _ => None,
-                        }
-                    } else {
-                        None
-                    };
-                    Some(GpuOperator::EchoCorrected {
-                        base: Arc::new(base),
-                        low_rank,
-                        sparse_residual: echo.sparse_residual().cloned(),
-                    })
-                } else {
-                    None
-                }
+            None => {
+                self.cpu_fallback_operators += 1;
+                None
             }
         };
-        if gpu_op.is_some() {
-            self.gpu_resident_operators += 1;
-        } else {
-            self.cpu_fallback_operators += 1;
-        }
         RuntimeOperator { cpu, gpu: gpu_op }
     }
 }
 
-struct TransformerBlock {
-    input_norm: Vec<f64>,
-    q_proj: RuntimeOperator,
-    q_bias: Option<Vec<f64>>,
-    q_norm: Option<Vec<f64>>,
-    k_proj: RuntimeOperator,
-    k_bias: Option<Vec<f64>>,
-    k_norm: Option<Vec<f64>>,
-    v_proj: RuntimeOperator,
-    v_bias: Option<Vec<f64>>,
-    o_proj: RuntimeOperator,
-    post_attn_norm: Vec<f64>,
-    gate_proj: RuntimeOperator,
-    up_proj: RuntimeOperator,
-    down_proj: RuntimeOperator,
+fn upload_operator_stateless(
+    engine: &Arc<WgpuMatvecEngine>,
+    cpu: &QmfOperator,
+    latent_cache: &mut Option<&mut std::collections::HashMap<usize, Arc<PersistentGpuMatrix>>>,
+) -> Option<(GpuOperator, u64)> {
+    match cpu {
+        QmfOperator::DenseF32(m) => engine
+            .upload_f32(m)
+            .ok()
+            .map(|p| (GpuOperator::Single(Arc::new(p)), 0))
+            .map(|(op, _)| {
+                let b = match &op {
+                    GpuOperator::Single(p) => p.vram_bytes(),
+                    _ => 0,
+                };
+                (op, b)
+            }),
+        QmfOperator::DenseF16(m) => engine.upload_fp16(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::DenseBf16(m) => engine.upload_bf16(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::Int8Sym(m) => engine.upload_int8_sym(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::Int4Sym(m) => engine.upload_int4_sym(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::Int4Asym(m) => engine.upload_int4_asym(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::LowRankSvd(svd) => {
+            let left = engine.upload_quantized_factor(svd.left()).ok()?;
+            let right = engine.upload_quantized_factor(svd.right()).ok()?;
+            let b = left.vram_bytes() + right.vram_bytes();
+            Some((
+                GpuOperator::LowRankSvd {
+                    left: Arc::new(left),
+                    right: Arc::new(right),
+                },
+                b,
+            ))
+        }
+        QmfOperator::RmqSharedBasis {
+            u_shared,
+            core,
+            vt_shared,
+            sparse_residual,
+            ..
+        } => {
+            let mut added = 0u64;
+            let upload_latent =
+                |f: &Arc<QuantizedFactor>,
+                 lc: &mut Option<&mut std::collections::HashMap<usize, Arc<PersistentGpuMatrix>>>,
+                 acc: &mut u64|
+                 -> Option<Arc<PersistentGpuMatrix>> {
+                    if let Some(map) = lc.as_mut() {
+                        let key = Arc::as_ptr(f) as usize;
+                        if let Some(existing) = map.get(&key) {
+                            return Some(Arc::clone(existing));
+                        }
+                        let up = Arc::new(engine.upload_quantized_factor(f).ok()?);
+                        *acc += up.vram_bytes();
+                        map.insert(key, Arc::clone(&up));
+                        Some(up)
+                    } else {
+                        let up = Arc::new(engine.upload_quantized_factor(f).ok()?);
+                        *acc += up.vram_bytes();
+                        Some(up)
+                    }
+                };
+            let u_gpu = upload_latent(u_shared, latent_cache, &mut added)?;
+            let vt_gpu = upload_latent(vt_shared, latent_cache, &mut added)?;
+            let c_gpu = engine.upload_quantized_factor(core).ok()?;
+            added += c_gpu.vram_bytes();
+            Some((
+                GpuOperator::RmqSharedBasis {
+                    u_shared: u_gpu,
+                    core: Arc::new(c_gpu),
+                    vt_shared: vt_gpu,
+                    sparse_residual: sparse_residual.clone(),
+                },
+                added,
+            ))
+        }
+        QmfOperator::RmqSharedCore {
+            left,
+            shared_core,
+            right,
+            sparse_residual,
+            ..
+        } => {
+            let mut added = 0u64;
+            let s_gpu = if let Some(map) = latent_cache.as_mut() {
+                let key = Arc::as_ptr(shared_core) as usize;
+                if let Some(existing) = map.get(&key) {
+                    Arc::clone(existing)
+                } else {
+                    let up = Arc::new(engine.upload_quantized_factor(shared_core).ok()?);
+                    added += up.vram_bytes();
+                    map.insert(key, Arc::clone(&up));
+                    up
+                }
+            } else {
+                let up = Arc::new(engine.upload_quantized_factor(shared_core).ok()?);
+                added += up.vram_bytes();
+                up
+            };
+            let l_gpu = engine.upload_quantized_factor(left).ok()?;
+            let r_gpu = engine.upload_quantized_factor(right).ok()?;
+            added += l_gpu.vram_bytes() + r_gpu.vram_bytes();
+            Some((
+                GpuOperator::RmqSharedCore {
+                    left: Arc::new(l_gpu),
+                    shared_core: s_gpu,
+                    right: Arc::new(r_gpu),
+                    sparse_residual: sparse_residual.clone(),
+                },
+                added,
+            ))
+        }
+        QmfOperator::Int3Asym(m) => engine.upload_int3_asym(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::Int2Asym(m) => engine.upload_int2_asym(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::TernaryPacked(m) => engine.upload_ternary_packed(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::VectorQuant(m) => engine.upload_vector_quant(m).ok().map(|p| {
+            let b = p.vram_bytes();
+            (GpuOperator::Single(Arc::new(p)), b)
+        }),
+        QmfOperator::EchoCorrected(echo) => {
+            let base = match echo.base() {
+                EchoBaseOperator::Int3Asym(m) => engine.upload_int3_asym(m).ok(),
+                EchoBaseOperator::Int2Asym(m) => engine.upload_int2_asym(m).ok(),
+                EchoBaseOperator::Ternary(m) => engine.upload_ternary_packed(m).ok(),
+                EchoBaseOperator::VectorQuant(m) => engine.upload_vector_quant(m).ok(),
+            }?;
+            let mut added = base.vram_bytes();
+            let low_rank = if let Some(lr) = echo.low_rank_adapter() {
+                match (
+                    engine.upload_quantized_factor(lr.left()).ok(),
+                    engine.upload_quantized_factor(lr.right()).ok(),
+                ) {
+                    (Some(l), Some(r)) => {
+                        added += l.vram_bytes() + r.vram_bytes();
+                        Some((Arc::new(l), Arc::new(r)))
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            Some((
+                GpuOperator::EchoCorrected {
+                    base: Arc::new(base),
+                    low_rank,
+                    sparse_residual: echo.sparse_residual().cloned(),
+                },
+                added,
+            ))
+        }
+    }
 }
 
-/// Executable decoder-only transformer loaded directly from a QMF v1 container.
-///
-/// Retains embeddings and linear projections in their native compressed `QmfOperator`
-/// form (zero dense `f64` reconstruction of embeddings or weights), deduplicates
-/// shared RMQ latent structures across layers via `Arc`, supports Qwen2 attention
-/// biases, Qwen3 explicit `head_dim` + per-head `q_norm`/`k_norm`, INT8 KV-cache, and
-/// Full (`QCoreBackend::GpuFull`), Adaptive Split (`0 < gpu_layers < num_layers`), or Hybrid GPU execution.
+enum LayerOperator {
+    Attention {
+        q_proj: RuntimeOperator,
+        q_bias: Option<Vec<f64>>,
+        q_norm: Option<Vec<f64>>,
+        k_proj: RuntimeOperator,
+        k_bias: Option<Vec<f64>>,
+        k_norm: Option<Vec<f64>>,
+        v_proj: RuntimeOperator,
+        v_bias: Option<Vec<f64>>,
+        o_proj: RuntimeOperator,
+        gate_proj: Option<RuntimeOperator>,
+        sliding_window: Option<usize>,
+        rope_theta: f64,
+        partial_rotary_factor: Option<f64>,
+    },
+    ShortConv {
+        in_proj: RuntimeOperator,
+        in_proj_bias: Option<Vec<f64>>,
+        conv_kernel: Vec<f64>,
+        conv_l_cache: usize,
+        conv_bias: Option<Vec<f64>>,
+        out_proj: RuntimeOperator,
+        out_proj_bias: Option<Vec<f64>>,
+    },
+}
+
+struct MoeExpertOps {
+    w1: QmfOperator,
+    w2: QmfOperator,
+    w3: QmfOperator,
+}
+
+#[derive(Clone)]
+struct CachedGpuExpert {
+    w1: GpuOperator,
+    w2: GpuOperator,
+    w3: GpuOperator,
+}
+
+enum LayerFfn {
+    Dense {
+        gate_proj: RuntimeOperator,
+        up_proj: RuntimeOperator,
+        down_proj: RuntimeOperator,
+    },
+    Moe {
+        gate: RuntimeOperator,
+        expert_bias: Option<Vec<f64>>,
+        experts: Vec<MoeExpertOps>,
+        num_experts_per_tok: usize,
+        norm_topk_prob: bool,
+        routed_scaling_factor: f64,
+    },
+}
+
+struct TransformerBlock {
+    input_norm: Vec<f64>,
+    post_operator_norm: Option<Vec<f64>>,
+    operator: LayerOperator,
+    post_attn_norm: Vec<f64>,
+    post_ffn_norm: Option<Vec<f64>>,
+    ffn: LayerFfn,
+}
+
+/// Executable decoder-only, Liquid hybrid, or Liquid sparse-MoE model loaded directly from QMF v1.
 pub struct QCoreModel {
     config: TransformerConfig,
     embed_tokens: Arc<RuntimeOperator>,
@@ -865,6 +1121,9 @@ pub struct QCoreModel {
     gpu_layers: usize,
     shared_latents_deduped: usize,
     backend_stats: QCoreBackendStats,
+    gpu_engine: Option<Arc<WgpuMatvecEngine>>,
+    expert_cache: Option<Arc<GpuExpertSlotCache<CachedGpuExpert>>>,
+    sparse_telemetry: Arc<SparseMoeTelemetry>,
 }
 
 fn try_build_gpu_full_or_split(
@@ -874,6 +1133,11 @@ fn try_build_gpu_full_or_split(
     final_norm: &[f64],
     lm_head: &RuntimeOperator,
 ) -> Result<(Arc<GpuFullModel>, usize), String> {
+    if config.is_hybrid() {
+        return Err(
+            "Liquid hybrid single-submission GpuFull pending conv kernel wiring".to_owned(),
+        );
+    }
     let to_spec = |idx: usize, blk: &TransformerBlock| -> Result<GpuFullLayerSpec, String> {
         let req = |op: &RuntimeOperator, name: &str| {
             op.gpu
@@ -885,21 +1149,51 @@ fn try_build_gpu_full_or_split(
                     )
                 })
         };
+        let (q_proj, q_bias, q_norm, k_proj, k_bias, k_norm, v_proj, v_bias, o_proj) =
+            match &blk.operator {
+                LayerOperator::Attention {
+                    q_proj,
+                    q_bias,
+                    q_norm,
+                    k_proj,
+                    k_bias,
+                    k_norm,
+                    v_proj,
+                    v_bias,
+                    o_proj,
+                    ..
+                } => (
+                    q_proj, q_bias, q_norm, k_proj, k_bias, k_norm, v_proj, v_bias, o_proj,
+                ),
+                LayerOperator::ShortConv { .. } => {
+                    return Err("ShortConv layer not eligible for standard GpuFull".to_owned());
+                }
+            };
+        let (gate_proj, up_proj, down_proj) = match &blk.ffn {
+            LayerFfn::Dense {
+                gate_proj,
+                up_proj,
+                down_proj,
+            } => (gate_proj, up_proj, down_proj),
+            LayerFfn::Moe { .. } => {
+                return Err("MoE layer not eligible for standard GpuFull".to_owned());
+            }
+        };
         Ok(GpuFullLayerSpec {
             input_norm: blk.input_norm.clone(),
-            q_proj: req(&blk.q_proj, "q_proj")?,
-            q_bias: blk.q_bias.clone(),
-            q_norm: blk.q_norm.clone(),
-            k_proj: req(&blk.k_proj, "k_proj")?,
-            k_bias: blk.k_bias.clone(),
-            k_norm: blk.k_norm.clone(),
-            v_proj: req(&blk.v_proj, "v_proj")?,
-            v_bias: blk.v_bias.clone(),
-            o_proj: req(&blk.o_proj, "o_proj")?,
+            q_proj: req(q_proj, "q_proj")?,
+            q_bias: q_bias.clone(),
+            q_norm: q_norm.clone(),
+            k_proj: req(k_proj, "k_proj")?,
+            k_bias: k_bias.clone(),
+            k_norm: k_norm.clone(),
+            v_proj: req(v_proj, "v_proj")?,
+            v_bias: v_bias.clone(),
+            o_proj: req(o_proj, "o_proj")?,
             post_attn_norm: blk.post_attn_norm.clone(),
-            gate_proj: req(&blk.gate_proj, "gate_proj")?,
-            up_proj: req(&blk.up_proj, "up_proj")?,
-            down_proj: req(&blk.down_proj, "down_proj")?,
+            gate_proj: req(gate_proj, "gate_proj")?,
+            up_proj: req(up_proj, "up_proj")?,
+            down_proj: req(down_proj, "down_proj")?,
         })
     };
 
@@ -1095,222 +1389,36 @@ impl QCoreModel {
     /// Load an executable model lazily from a file-backed [`QmfFileReader`] with explicit load options.
     pub fn from_qmf_reader_with_options<R: std::io::Read + std::io::Seek>(
         reader: &mut QmfFileReader<R>,
-        mut config: TransformerConfig,
+        config: TransformerConfig,
         backend: QCoreBackend,
         options: QCoreLoadOptions,
     ) -> Result<Self, RuntimeError> {
-        let mut latent_cache = QmfLatentCache::new();
-        if let Some(ctx_override) = options.context_limit_override {
-            config.max_seq_len = ctx_override.max(1);
-        }
-        config.validate()?;
-        let weight_budget = GpuUploadContext::recommended_weight_budget(&config, options);
-        let (mut gpu_ctx, gpu_init_err) = match backend {
-            QCoreBackend::Cpu => (None, None),
-            QCoreBackend::Auto | QCoreBackend::GpuHybrid | QCoreBackend::GpuFull => {
-                match WgpuMatvecEngine::try_new() {
-                    Ok(engine) => (
-                        Some(GpuUploadContext::new_with_budget(
-                            Arc::new(engine),
-                            weight_budget,
-                        )),
-                        None,
-                    ),
-                    Err(err) => (
-                        None,
-                        Some(format!(
-                            "hardware GPU unavailable ({err}); fell back to Rayon CPU"
-                        )),
-                    ),
-                }
-            }
-        };
-        let mut wrap_op = |op: QmfOperator| -> RuntimeOperator {
-            if let Some(ctx) = gpu_ctx.as_mut() {
-                ctx.wrap(op)
-            } else {
-                RuntimeOperator::cpu_only(op)
-            }
-        };
-
-        let embed_raw =
-            reader.load_operator_cached("model.embed_tokens.weight", &mut latent_cache)?;
-        if embed_raw.rows() != config.vocab_size || embed_raw.cols() != config.hidden_size {
-            return Err(RuntimeError::InvalidConfig(format!(
-                "embed_tokens shape {}x{} does not match vocab_size={} hidden_size={}",
-                embed_raw.rows(),
-                embed_raw.cols(),
-                config.vocab_size,
-                config.hidden_size
-            )));
-        }
-        let embed_op = if config.tie_word_embeddings {
-            Arc::new(wrap_op(embed_raw))
-        } else {
-            Arc::new(RuntimeOperator::cpu_only(embed_raw))
-        };
-
-        // Grow only after real layers load; a declared count alone must not reserve enormous RAM.
-        let mut layers = Vec::new();
-        for l in 0..config.num_layers {
-            let p = format!("model.layers.{l}");
-            layers.push(TransformerBlock {
-                input_norm: reader.load_vector_f64(&format!("{p}.input_layernorm.weight"))?,
-                q_proj: wrap_op(reader.load_operator_cached(
-                    &format!("{p}.self_attn.q_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                q_bias: bias::from_reader(
-                    reader,
-                    &format!("{p}.self_attn.q_proj.bias"),
-                    config.q_dim(),
-                )?,
-                q_norm: bias::from_reader(
-                    reader,
-                    &format!("{p}.self_attn.q_norm.weight"),
-                    config.head_dim(),
-                )?,
-                k_proj: wrap_op(reader.load_operator_cached(
-                    &format!("{p}.self_attn.k_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                k_bias: bias::from_reader(
-                    reader,
-                    &format!("{p}.self_attn.k_proj.bias"),
-                    config.num_kv_heads * config.head_dim(),
-                )?,
-                k_norm: bias::from_reader(
-                    reader,
-                    &format!("{p}.self_attn.k_norm.weight"),
-                    config.head_dim(),
-                )?,
-                v_proj: wrap_op(reader.load_operator_cached(
-                    &format!("{p}.self_attn.v_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                v_bias: bias::from_reader(
-                    reader,
-                    &format!("{p}.self_attn.v_proj.bias"),
-                    config.num_kv_heads * config.head_dim(),
-                )?,
-                o_proj: wrap_op(reader.load_operator_cached(
-                    &format!("{p}.self_attn.o_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                post_attn_norm: reader
-                    .load_vector_f64(&format!("{p}.post_attention_layernorm.weight"))?,
-                gate_proj: wrap_op(reader.load_operator_cached(
-                    &format!("{p}.mlp.gate_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                up_proj: wrap_op(
-                    reader.load_operator_cached(
-                        &format!("{p}.mlp.up_proj.weight"),
-                        &mut latent_cache,
-                    )?,
-                ),
-                down_proj: wrap_op(reader.load_operator_cached(
-                    &format!("{p}.mlp.down_proj.weight"),
-                    &mut latent_cache,
-                )?),
-            });
-        }
-
-        let final_norm = reader.load_vector_f64("model.norm.weight")?;
-        let lm_head = if config.tie_word_embeddings {
-            Arc::clone(&embed_op)
-        } else {
-            Arc::new(wrap_op(
-                reader.load_operator_cached("lm_head.weight", &mut latent_cache)?,
-            ))
-        };
-
-        config.max_seq_len = config
-            .resolve_context_limit(gpu_ctx.as_ref().map_or(0, |c| c.vram_weight_bytes), options);
-
-        let wants_full = matches!(backend, QCoreBackend::Auto | QCoreBackend::GpuFull);
-        let (gpu_full, gpu_layers, full_fallback_reason) = if wants_full {
-            if let Some(ctx) = gpu_ctx.as_ref() {
-                match try_build_gpu_full_or_split(
-                    Arc::clone(&ctx.engine),
-                    &config,
-                    &layers,
-                    &final_norm,
-                    &lm_head,
-                ) {
-                    Ok((full, k)) => (Some(full), k, None),
-                    Err(reason) => (
-                        None,
-                        0,
-                        Some(format!(
-                            "WGPU Full-Resident unavailable ({reason}); running WGPU Hybrid"
-                        )),
-                    ),
-                }
-            } else {
-                (None, 0, None)
-            }
-        } else {
-            (None, 0, None)
-        };
-
-        let backend_stats = match gpu_ctx {
-            Some(ctx) => {
-                let mode_tag = match (&gpu_full, gpu_layers) {
-                    (Some(_), k) if k == config.num_layers => "WGPU Full-Resident".to_owned(),
-                    (Some(_), k) => format!("WGPU Split-Resident ({k}/{})", config.num_layers),
-                    (None, _) => "WGPU Hybrid".to_owned(),
-                };
-                QCoreBackendStats {
-                    backend: format!(
-                        "{mode_tag} ({} / {})",
-                        ctx.engine.adapter_name(),
-                        ctx.engine.backend_name()
-                    ),
-                    gpu_adapter: Some(ctx.engine.adapter_name().to_owned()),
-                    gpu_resident_operators: ctx.gpu_resident_operators,
-                    cpu_fallback_operators: ctx.cpu_fallback_operators,
-                    vram_weight_bytes: ctx.vram_weight_bytes
-                        + gpu_full.as_ref().map_or(0, |f| f.vram_runtime_bytes()),
-                    shared_latents_deduped_gpu: ctx.latent_gpu_cache.len(),
-                    fallback_reason: full_fallback_reason,
-                }
-            }
-            None => QCoreBackendStats {
-                backend: "Rayon Multi-Threaded CPU".to_owned(),
-                gpu_adapter: None,
-                gpu_resident_operators: 0,
-                cpu_fallback_operators: config.num_layers * 7 + 1,
-                vram_weight_bytes: 0,
-                shared_latents_deduped_gpu: 0,
-                fallback_reason: gpu_init_err,
-            },
-        };
-
-        Ok(Self {
+        let cell = std::cell::RefCell::new(reader);
+        Self::build_model(
             config,
-            embed_tokens: embed_op,
-            layers,
-            final_norm,
-            lm_head,
-            gpu_full,
-            gpu_layers,
-            shared_latents_deduped: latent_cache.len(),
-            backend_stats,
-        })
+            backend,
+            options,
+            |name, cache| cell.borrow_mut().load_operator_cached(name, cache),
+            |name| cell.borrow_mut().load_vector_f64(name),
+            |name, expected| {
+                let mut r = cell.borrow_mut();
+                bias::from_reader(&mut r, name, expected)
+            },
+        )
     }
 
-    fn build_model<FOp, FVec>(
+    fn build_model<FOp, FVec, FBias>(
         mut config: TransformerConfig,
         backend: QCoreBackend,
         options: QCoreLoadOptions,
-        load_op: FOp,
-        load_vec: FVec,
-        load_bias: impl Fn(&str, usize) -> Result<Option<Vec<f64>>, RuntimeError>,
+        mut load_op: FOp,
+        mut load_vec: FVec,
+        mut load_bias: FBias,
     ) -> Result<Self, RuntimeError>
     where
-        FOp: Fn(&str, &mut QmfLatentCache) -> Result<QmfOperator, QmfError>,
-        FVec: Fn(&str) -> Result<Vec<f64>, QmfError>,
+        FOp: FnMut(&str, &mut QmfLatentCache) -> Result<QmfOperator, QmfError>,
+        FVec: FnMut(&str) -> Result<Vec<f64>, QmfError>,
+        FBias: FnMut(&str, usize) -> Result<Option<Vec<f64>>, RuntimeError>,
     {
         if let Some(ctx_override) = options.context_limit_override {
             config.max_seq_len = ctx_override.max(1);
@@ -1362,65 +1470,249 @@ impl QCoreModel {
             Arc::new(RuntimeOperator::cpu_only(embed_raw))
         };
 
+        let is_liquid = config.is_hybrid();
+        let hyb_cfg = config.hybrid.as_ref();
+        let is_lfm3 = config.family() == ArchitectureFamily::Lfm3;
+
         let mut layers = Vec::new();
         for l in 0..config.num_layers {
+            let p = format!("model.layers.{l}");
+            let input_norm = if is_liquid {
+                load_vec(&format!("{p}.operator_norm.weight"))?
+            } else {
+                load_vec(&format!("{p}.input_layernorm.weight"))?
+            };
+            let post_operator_norm = if hyb_cfg.is_some_and(|h| h.use_sandwich_norm) {
+                Some(load_vec(&format!("{p}.post_operator_norm.weight"))?)
+            } else {
+                None
+            };
+
+            let layer_kind = config.effective_layer_kind(l);
+            let operator = match layer_kind {
+                LayerKind::Conv => {
+                    let k = hyb_cfg.map_or(3, |h| h.conv_l_cache);
+                    let has_conv_bias = hyb_cfg.is_some_and(|h| h.conv_bias);
+                    let in_proj =
+                        wrap_op(load_op(&format!("{p}.conv.in_proj.weight"), &mut latent_cache)?);
+                    let in_proj_bias = if has_conv_bias {
+                        load_bias(&format!("{p}.conv.in_proj.bias"), 3 * config.hidden_size)?
+                    } else {
+                        None
+                    };
+                    let conv_kernel = load_vec(&format!("{p}.conv.conv.weight"))?;
+                    if conv_kernel.len() != config.hidden_size * k {
+                        return Err(RuntimeError::InvalidConfig(format!(
+                            "{p}.conv.conv.weight len {} != hidden_size {} * conv_L_cache {k}",
+                            conv_kernel.len(),
+                            config.hidden_size
+                        )));
+                    }
+                    let conv_bias = if has_conv_bias {
+                        load_bias(&format!("{p}.conv.conv.bias"), config.hidden_size)?
+                    } else {
+                        None
+                    };
+                    let out_proj =
+                        wrap_op(load_op(&format!("{p}.conv.out_proj.weight"), &mut latent_cache)?);
+                    let out_proj_bias = if has_conv_bias {
+                        load_bias(&format!("{p}.conv.out_proj.bias"), config.hidden_size)?
+                    } else {
+                        None
+                    };
+                    LayerOperator::ShortConv {
+                        in_proj,
+                        in_proj_bias,
+                        conv_kernel,
+                        conv_l_cache: k,
+                        conv_bias,
+                        out_proj,
+                        out_proj_bias,
+                    }
+                }
+                LayerKind::FullAttention | LayerKind::SlidingAttention => {
+                    let q_proj = wrap_op(load_op(
+                        &format!("{p}.self_attn.q_proj.weight"),
+                        &mut latent_cache,
+                    )?);
+                    let q_bias =
+                        load_bias(&format!("{p}.self_attn.q_proj.bias"), config.q_dim())?;
+                    let q_norm = if matches!(
+                        config.family(),
+                        ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
+                    ) {
+                        load_bias(&format!("{p}.self_attn.q_layernorm.weight"), config.head_dim())?
+                    } else {
+                        load_bias(&format!("{p}.self_attn.q_norm.weight"), config.head_dim())?
+                    };
+                    let k_proj = wrap_op(load_op(
+                        &format!("{p}.self_attn.k_proj.weight"),
+                        &mut latent_cache,
+                    )?);
+                    let k_bias = load_bias(
+                        &format!("{p}.self_attn.k_proj.bias"),
+                        config.num_kv_heads * config.head_dim(),
+                    )?;
+                    let k_norm = if matches!(
+                        config.family(),
+                        ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
+                    ) {
+                        load_bias(&format!("{p}.self_attn.k_layernorm.weight"), config.head_dim())?
+                    } else {
+                        load_bias(&format!("{p}.self_attn.k_norm.weight"), config.head_dim())?
+                    };
+                    let v_proj = wrap_op(load_op(
+                        &format!("{p}.self_attn.v_proj.weight"),
+                        &mut latent_cache,
+                    )?);
+                    let v_bias = load_bias(
+                        &format!("{p}.self_attn.v_proj.bias"),
+                        config.num_kv_heads * config.head_dim(),
+                    )?;
+                    let o_name = if matches!(
+                        config.family(),
+                        ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
+                    ) {
+                        format!("{p}.self_attn.out_proj.weight")
+                    } else {
+                        format!("{p}.self_attn.o_proj.weight")
+                    };
+                    let o_proj = wrap_op(load_op(&o_name, &mut latent_cache)?);
+                    let gate_proj = if is_lfm3 {
+                        Some(wrap_op(load_op(
+                            &format!("{p}.self_attn.gate_proj.weight"),
+                            &mut latent_cache,
+                        )?))
+                    } else {
+                        None
+                    };
+                    let (sliding_window, rope_theta, partial_rotary_factor) =
+                        match layer_kind {
+                            LayerKind::SlidingAttention => (
+                                hyb_cfg.and_then(|h| h.sliding_window),
+                                hyb_cfg
+                                    .and_then(|h| h.sliding_attn_rope_theta)
+                                    .unwrap_or(config.rope_theta),
+                                None,
+                            ),
+                            _ => (
+                                None,
+                                config.rope_theta,
+                                hyb_cfg.and_then(|h| h.full_attn_partial_rotary_factor),
+                            ),
+                        };
+                    LayerOperator::Attention {
+                        q_proj,
+                        q_bias,
+                        q_norm,
+                        k_proj,
+                        k_bias,
+                        k_norm,
+                        v_proj,
+                        v_bias,
+                        o_proj,
+                        gate_proj,
+                        sliding_window,
+                        rope_theta,
+                        partial_rotary_factor,
+                    }
+                }
+            };
+
+            let post_attn_norm = if is_liquid {
+                load_vec(&format!("{p}.ffn_norm.weight"))?
+            } else {
+                load_vec(&format!("{p}.post_attention_layernorm.weight"))?
+            };
+            let post_ffn_norm = if hyb_cfg.is_some_and(|h| h.use_sandwich_norm) {
+                Some(load_vec(&format!("{p}.post_ffn_norm.weight"))?)
+            } else {
+                None
+            };
+            let ffn = if let Some(hm) = hyb_cfg
+                && hm.family == ArchitectureFamily::Lfm2Moe
+                && l >= hm.num_dense_layers
+            {
+                let gate = wrap_op(load_op(
+                    &format!("{p}.feed_forward.gate.weight"),
+                    &mut latent_cache,
+                )?);
+                let expert_bias = if hm.use_expert_bias {
+                    load_bias(&format!("{p}.feed_forward.expert_bias"), hm.num_experts)?
+                } else {
+                    None
+                };
+                let mut experts = Vec::with_capacity(hm.num_experts);
+                for e in 0..hm.num_experts {
+                    experts.push(MoeExpertOps {
+                        w1: load_op(
+                            &format!("{p}.feed_forward.experts.{e}.w1.weight"),
+                            &mut latent_cache,
+                        )?,
+                        w2: load_op(
+                            &format!("{p}.feed_forward.experts.{e}.w2.weight"),
+                            &mut latent_cache,
+                        )?,
+                        w3: load_op(
+                            &format!("{p}.feed_forward.experts.{e}.w3.weight"),
+                            &mut latent_cache,
+                        )?,
+                    });
+                }
+                LayerFfn::Moe {
+                    gate,
+                    expert_bias,
+                    experts,
+                    num_experts_per_tok: hm.num_experts_per_tok,
+                    norm_topk_prob: hm.norm_topk_prob,
+                    routed_scaling_factor: hm.routed_scaling_factor,
+                }
+            } else if is_liquid {
+                LayerFfn::Dense {
+                    gate_proj: wrap_op(load_op(
+                        &format!("{p}.feed_forward.w1.weight"),
+                        &mut latent_cache,
+                    )?),
+                    up_proj: wrap_op(load_op(
+                        &format!("{p}.feed_forward.w3.weight"),
+                        &mut latent_cache,
+                    )?),
+                    down_proj: wrap_op(load_op(
+                        &format!("{p}.feed_forward.w2.weight"),
+                        &mut latent_cache,
+                    )?),
+                }
+            } else {
+                LayerFfn::Dense {
+                    gate_proj: wrap_op(load_op(
+                        &format!("{p}.mlp.gate_proj.weight"),
+                        &mut latent_cache,
+                    )?),
+                    up_proj: wrap_op(load_op(
+                        &format!("{p}.mlp.up_proj.weight"),
+                        &mut latent_cache,
+                    )?),
+                    down_proj: wrap_op(load_op(
+                        &format!("{p}.mlp.down_proj.weight"),
+                        &mut latent_cache,
+                    )?),
+                }
+            };
             layers.push(TransformerBlock {
-                input_norm: load_vec(&format!("model.layers.{l}.input_layernorm.weight"))?,
-                q_proj: wrap_op(load_op(
-                    &format!("model.layers.{l}.self_attn.q_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                q_bias: load_bias(
-                    &format!("model.layers.{l}.self_attn.q_proj.bias"),
-                    config.q_dim(),
-                )?,
-                q_norm: load_bias(
-                    &format!("model.layers.{l}.self_attn.q_norm.weight"),
-                    config.head_dim(),
-                )?,
-                k_proj: wrap_op(load_op(
-                    &format!("model.layers.{l}.self_attn.k_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                k_bias: load_bias(
-                    &format!("model.layers.{l}.self_attn.k_proj.bias"),
-                    config.num_kv_heads * config.head_dim(),
-                )?,
-                k_norm: load_bias(
-                    &format!("model.layers.{l}.self_attn.k_norm.weight"),
-                    config.head_dim(),
-                )?,
-                v_proj: wrap_op(load_op(
-                    &format!("model.layers.{l}.self_attn.v_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                v_bias: load_bias(
-                    &format!("model.layers.{l}.self_attn.v_proj.bias"),
-                    config.num_kv_heads * config.head_dim(),
-                )?,
-                o_proj: wrap_op(load_op(
-                    &format!("model.layers.{l}.self_attn.o_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                post_attn_norm: load_vec(&format!(
-                    "model.layers.{l}.post_attention_layernorm.weight"
-                ))?,
-                gate_proj: wrap_op(load_op(
-                    &format!("model.layers.{l}.mlp.gate_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                up_proj: wrap_op(load_op(
-                    &format!("model.layers.{l}.mlp.up_proj.weight"),
-                    &mut latent_cache,
-                )?),
-                down_proj: wrap_op(load_op(
-                    &format!("model.layers.{l}.mlp.down_proj.weight"),
-                    &mut latent_cache,
-                )?),
+                input_norm,
+                post_operator_norm,
+                operator,
+                post_attn_norm,
+                post_ffn_norm,
+                ffn,
             });
         }
 
-        let final_norm = load_vec("model.norm.weight")?;
+        let final_norm = if is_liquid {
+            load_vec("model.embedding_norm.weight")?
+        } else {
+            load_vec("model.norm.weight")?
+        };
         let lm_head = if config.tie_word_embeddings {
             Arc::clone(&embed_op)
         } else {
@@ -1455,6 +1747,96 @@ impl QCoreModel {
         } else {
             (None, 0, None)
         };
+
+        let (gpu_engine, expert_budget_bytes) = if let Some(ctx) = gpu_ctx.as_ref() {
+            (
+                Some(Arc::clone(&ctx.engine)),
+                ctx.vram_weight_budget_bytes
+                    .saturating_sub(ctx.vram_weight_bytes) as usize,
+            )
+        } else {
+            (None, 0usize)
+        };
+        let has_moe = layers
+            .iter()
+            .any(|blk| matches!(blk.ffn, LayerFfn::Moe { .. }));
+        let expert_cache = if has_moe && gpu_engine.is_some() && expert_budget_bytes > 0 {
+            Some(Arc::new(GpuExpertSlotCache::new(expert_budget_bytes)))
+        } else {
+            None
+        };
+        let sparse_telemetry = Arc::new(SparseMoeTelemetry::default());
+        {
+            let op_params = |op: &QmfOperator| (op.rows() * op.cols()) as u64;
+            let mut total_p = op_params(&embed_op.cpu) + final_norm.len() as u64;
+            if !config.tie_word_embeddings {
+                total_p += op_params(&lm_head.cpu);
+            }
+            let mut active_p = total_p;
+            for blk in &layers {
+                let norm_p = (blk.input_norm.len()
+                    + blk.post_attn_norm.len()
+                    + blk.post_operator_norm.as_ref().map_or(0, Vec::len)
+                    + blk.post_ffn_norm.as_ref().map_or(0, Vec::len)) as u64;
+                let op_p = match &blk.operator {
+                    LayerOperator::Attention {
+                        q_proj,
+                        k_proj,
+                        v_proj,
+                        o_proj,
+                        gate_proj,
+                        ..
+                    } => {
+                        op_params(&q_proj.cpu)
+                            + op_params(&k_proj.cpu)
+                            + op_params(&v_proj.cpu)
+                            + op_params(&o_proj.cpu)
+                            + gate_proj.as_ref().map_or(0, |g| op_params(&g.cpu))
+                    }
+                    LayerOperator::ShortConv {
+                        in_proj,
+                        conv_kernel,
+                        out_proj,
+                        ..
+                    } => {
+                        op_params(&in_proj.cpu) + conv_kernel.len() as u64 + op_params(&out_proj.cpu)
+                    }
+                };
+                total_p += norm_p + op_p;
+                active_p += norm_p + op_p;
+                match &blk.ffn {
+                    LayerFfn::Dense {
+                        gate_proj,
+                        up_proj,
+                        down_proj,
+                    } => {
+                        let ffn_p =
+                            op_params(&gate_proj.cpu) + op_params(&up_proj.cpu) + op_params(&down_proj.cpu);
+                        total_p += ffn_p;
+                        active_p += ffn_p;
+                    }
+                    LayerFfn::Moe {
+                        gate,
+                        expert_bias,
+                        experts,
+                        num_experts_per_tok,
+                        ..
+                    } => {
+                        let router_p = op_params(&gate.cpu) + expert_bias.as_ref().map_or(0, Vec::len) as u64;
+                        let one_expert_p = experts.first().map_or(0, |ex| {
+                            op_params(&ex.w1) + op_params(&ex.w2) + op_params(&ex.w3)
+                        });
+                        total_p += router_p + one_expert_p * experts.len() as u64;
+                        active_p += router_p + one_expert_p * (*num_experts_per_tok as u64);
+                    }
+                }
+            }
+            sparse_telemetry.configure_model_params(
+                total_p,
+                active_p,
+                expert_cache.as_ref().map_or(0, |c| c.budget_bytes() as u64),
+            );
+        }
 
         let backend_stats = match gpu_ctx {
             Some(ctx) => {
@@ -1499,11 +1881,121 @@ impl QCoreModel {
             gpu_layers,
             shared_latents_deduped: latent_cache.len(),
             backend_stats,
+            gpu_engine,
+            expert_cache,
+            sparse_telemetry,
         })
     }
 
     pub fn backend_stats(&self) -> &QCoreBackendStats {
         &self.backend_stats
+    }
+
+    pub fn sparse_telemetry(&self) -> SparseMoeTelemetrySnapshot {
+        self.sparse_telemetry.snapshot()
+    }
+
+    pub fn reset_sparse_telemetry(&self) {
+        self.sparse_telemetry.reset_counters();
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn eval_moe_layer(
+        &self,
+        layer_idx: usize,
+        gate: &RuntimeOperator,
+        expert_bias: Option<&[f64]>,
+        experts: &[MoeExpertOps],
+        num_experts_per_tok: usize,
+        norm_topk_prob: bool,
+        routed_scaling_factor: f64,
+        mlp_in: &[f64],
+        capture_activated: bool,
+    ) -> Result<(Vec<f64>, Vec<(usize, Vec<f64>)>), RuntimeError> {
+        let gate_logits = gate.matvec(mlp_in)?;
+        let selected = compute_lfm2_moe_routing(
+            &gate_logits,
+            expert_bias,
+            num_experts_per_tok,
+            norm_topk_prob,
+            routed_scaling_factor,
+        )
+        .map_err(RuntimeError::InvalidConfig)?;
+        self.sparse_telemetry
+            .record_routing_step(selected.len(), experts.len());
+
+        let mut acc = vec![0.0_f64; mlp_in.len()];
+        let mut captured = if capture_activated {
+            Vec::with_capacity(selected.len())
+        } else {
+            Vec::new()
+        };
+
+        for (expert_idx, weight) in selected {
+            let ex = experts.get(expert_idx).ok_or_else(|| {
+                RuntimeError::InvalidConfig(format!(
+                    "routed expert index {expert_idx} >= experts.len() {}",
+                    experts.len()
+                ))
+            })?;
+
+            let cached_gpu = if let Some(cache) = &self.expert_cache {
+                if let Some(hit) = cache.get((layer_idx, expert_idx), &self.sparse_telemetry) {
+                    Some(hit)
+                } else if let Some(engine) = &self.gpu_engine {
+                    let mut no_lc = None;
+                    if let (Some((gw1, b1)), Some((gw2, b2)), Some((gw3, b3))) = (
+                        upload_operator_stateless(engine, &ex.w1, &mut no_lc),
+                        upload_operator_stateless(engine, &ex.w2, &mut no_lc),
+                        upload_operator_stateless(engine, &ex.w3, &mut no_lc),
+                    ) {
+                        let entry = CachedGpuExpert {
+                            w1: gw1,
+                            w2: gw2,
+                            w3: gw3,
+                        };
+                        let total_bytes = (b1 + b2 + b3) as usize;
+                        cache.insert_uploaded(
+                            (layer_idx, expert_idx),
+                            entry.clone(),
+                            total_bytes,
+                            &self.sparse_telemetry,
+                        );
+                        Some(entry)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
+            let (gate_v, up_v) = if let Some(gpu) = &cached_gpu {
+                (gpu.w1.matvec(mlp_in)?, gpu.w3.matvec(mlp_in)?)
+            } else {
+                (ex.w1.matvec(mlp_in)?, ex.w3.matvec(mlp_in)?)
+            };
+            let activated: Vec<f64> = gate_v
+                .iter()
+                .zip(up_v)
+                .map(|(&g, u)| silu(g) * u)
+                .collect();
+            let expert_out = if let Some(gpu) = &cached_gpu {
+                gpu.w2.matvec(&activated)?
+            } else {
+                ex.w2.matvec(&activated)?
+            };
+            if capture_activated {
+                captured.push((expert_idx, activated));
+            }
+            for (dst, y) in acc.iter_mut().zip(expert_out) {
+                *dst += weight * y;
+            }
+        }
+
+        Ok((acc, captured))
     }
 
     pub fn shared_latents_deduped(&self) -> usize {
@@ -1526,6 +2018,9 @@ impl QCoreModel {
         position: usize,
         cache: &mut KvCache,
     ) -> Result<Vec<f64>, RuntimeError> {
+        if self.config.family() == ArchitectureFamily::Lfm2Moe {
+            self.sparse_telemetry.record_token_forward();
+        }
         if let Some(full) = &self.gpu_full {
             if token_id >= self.config.vocab_size {
                 return Err(RuntimeError::TokenOutOfRange {
@@ -1588,16 +2083,31 @@ impl QCoreModel {
         let h = self.config.hidden_size;
         let q_dim = self.config.q_dim();
         let inter = self.config.intermediate_size;
-        let mut attn_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
-            .map(|l| LayerCalibrationAccumulator::new(format!("layer.{l}.attn_in"), h, bs))
+        let is_liquid = self.config.is_hybrid();
+        let mut op_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
+            .map(|l| LayerCalibrationAccumulator::new(format!("layer.{l}.op_in"), h, bs))
             .collect();
-        let mut o_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
-            .map(|l| {
-                LayerCalibrationAccumulator::new(
-                    format!("model.layers.{l}.self_attn.o_proj.weight"),
-                    q_dim,
+        let mut o_in_accs: Vec<Option<LayerCalibrationAccumulator>> = self
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(l, blk)| match &blk.operator {
+                LayerOperator::Attention { .. } => {
+                    let name = if matches!(
+                        self.config.family(),
+                        ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
+                    ) {
+                        format!("model.layers.{l}.self_attn.out_proj.weight")
+                    } else {
+                        format!("model.layers.{l}.self_attn.o_proj.weight")
+                    };
+                    Some(LayerCalibrationAccumulator::new(name, q_dim, bs))
+                }
+                LayerOperator::ShortConv { .. } => Some(LayerCalibrationAccumulator::new(
+                    format!("model.layers.{l}.conv.out_proj.weight"),
+                    h,
                     bs,
-                )
+                )),
             })
             .collect();
         let mut mlp_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
@@ -1605,11 +2115,39 @@ impl QCoreModel {
             .collect();
         let mut down_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
             .map(|l| {
-                LayerCalibrationAccumulator::new(
-                    format!("model.layers.{l}.mlp.down_proj.weight"),
-                    inter,
-                    bs,
-                )
+                let name = if is_liquid {
+                    format!("model.layers.{l}.feed_forward.w2.weight")
+                } else {
+                    format!("model.layers.{l}.mlp.down_proj.weight")
+                };
+                LayerCalibrationAccumulator::new(name, inter, bs)
+            })
+            .collect();
+        let mut moe_down_accs: Vec<Vec<(LayerCalibrationAccumulator, usize)>> = self
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(l, blk)| match &blk.ffn {
+                LayerFfn::Moe { experts, .. } => {
+                    let moe_inter = self
+                        .config
+                        .hybrid
+                        .as_ref()
+                        .map_or(inter, |hm| hm.moe_intermediate_size);
+                    (0..experts.len())
+                        .map(|e| {
+                            (
+                                LayerCalibrationAccumulator::new(
+                                    format!("model.layers.{l}.feed_forward.experts.{e}.w2.weight"),
+                                    moe_inter,
+                                    bs,
+                                ),
+                                0usize,
+                            )
+                        })
+                        .collect()
+                }
+                LayerFfn::Dense { .. } => Vec::new(),
             })
             .collect();
         let mut lm_head_acc = LayerCalibrationAccumulator::new("lm_head.weight", h, bs);
@@ -1629,91 +2167,189 @@ impl QCoreModel {
                 let mut hidden = self.embed_tokens.decode_row(tok)?;
                 for (layer_idx, block) in self.layers.iter().enumerate() {
                     let normed = rms_norm(&hidden, &block.input_norm, self.config.rms_norm_eps);
-                    attn_in_accs[layer_idx].observe(&normed);
+                    op_in_accs[layer_idx].observe(&normed);
 
-                    let mut q = block.q_proj.matvec(&normed)?;
-                    if let Some(b) = &block.q_bias {
-                        for (qv, &bv) in q.iter_mut().zip(b) {
-                            *qv += bv;
-                        }
-                    }
-                    if let Some(qn) = &block.q_norm {
-                        for hd in 0..self.config.num_heads {
-                            let slot = &mut q[hd * head_dim..(hd + 1) * head_dim];
-                            let norm_h = rms_norm(slot, qn, self.config.rms_norm_eps);
-                            slot.copy_from_slice(&norm_h);
-                        }
-                    }
-                    let mut k = block.k_proj.matvec(&normed)?;
-                    if let Some(b) = &block.k_bias {
-                        for (kv, &bv) in k.iter_mut().zip(b) {
-                            *kv += bv;
-                        }
-                    }
-                    if let Some(kn) = &block.k_norm {
-                        for kh in 0..self.config.num_kv_heads {
-                            let slot = &mut k[kh * head_dim..(kh + 1) * head_dim];
-                            let norm_h = rms_norm(slot, kn, self.config.rms_norm_eps);
-                            slot.copy_from_slice(&norm_h);
-                        }
-                    }
-                    let mut v = block.v_proj.matvec(&normed)?;
-                    if let Some(b) = &block.v_bias {
-                        for (vv, &bv) in v.iter_mut().zip(b) {
-                            *vv += bv;
-                        }
-                    }
-                    for hd in 0..self.config.num_heads {
-                        apply_rope(
-                            &mut q[hd * head_dim..(hd + 1) * head_dim],
-                            pos,
-                            self.config.rope_theta,
-                        );
-                    }
-                    for kh in 0..self.config.num_kv_heads {
-                        apply_rope(
-                            &mut k[kh * head_dim..(kh + 1) * head_dim],
-                            pos,
-                            self.config.rope_theta,
-                        );
-                    }
-                    cache.keys[layer_idx].push(k);
-                    cache.values[layer_idx].push(v);
-                    let seq_len = cache.keys[layer_idx].len();
-                    let mut attn_out = vec![0.0_f64; q_dim];
-                    for hd in 0..self.config.num_heads {
-                        let kv_h = hd / kv_groups;
-                        let q_head = &q[hd * head_dim..(hd + 1) * head_dim];
-                        let mut scores = Vec::with_capacity(seq_len);
-                        for k_vec in &cache.keys[layer_idx] {
-                            let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
-                            let dot: f64 = q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
-                            scores.push(dot * scale);
-                        }
-                        let probs = softmax(&scores);
-                        let out_head = &mut attn_out[hd * head_dim..(hd + 1) * head_dim];
-                        for (t, &p) in probs.iter().enumerate() {
-                            let v_head =
-                                &cache.values[layer_idx][t][kv_h * head_dim..(kv_h + 1) * head_dim];
-                            for (o, &vv) in out_head.iter_mut().zip(v_head) {
-                                *o += p * vv;
+                    let mut op_out = match &block.operator {
+                        LayerOperator::ShortConv {
+                            in_proj,
+                            in_proj_bias,
+                            conv_kernel,
+                            conv_l_cache,
+                            conv_bias,
+                            out_proj,
+                            out_proj_bias,
+                        } => {
+                            let y = short_conv_step(
+                                in_proj,
+                                in_proj_bias.as_deref(),
+                                conv_kernel,
+                                *conv_l_cache,
+                                conv_bias.as_deref(),
+                                &normed,
+                                &mut cache.conv_states[layer_idx],
+                            )?;
+                            if let Some(acc) = o_in_accs[layer_idx].as_mut() {
+                                acc.observe(&y);
                             }
+                            let mut out = out_proj.matvec(&y)?;
+                            if let Some(b) = out_proj_bias {
+                                add_bias(&mut out, b);
+                            }
+                            out
                         }
+                        LayerOperator::Attention {
+                            q_proj,
+                            q_bias,
+                            q_norm,
+                            k_proj,
+                            k_bias,
+                            k_norm,
+                            v_proj,
+                            v_bias,
+                            o_proj,
+                            gate_proj,
+                            sliding_window,
+                            rope_theta,
+                            partial_rotary_factor,
+                        } => {
+                            let mut q = q_proj.matvec(&normed)?;
+                            if let Some(b) = q_bias {
+                                add_bias(&mut q, b);
+                            }
+                            if let Some(qn) = q_norm {
+                                apply_head_rmsnorm(
+                                    &mut q,
+                                    self.config.num_heads,
+                                    head_dim,
+                                    qn,
+                                    self.config.rms_norm_eps,
+                                );
+                            }
+                            let mut k = k_proj.matvec(&normed)?;
+                            if let Some(b) = k_bias {
+                                add_bias(&mut k, b);
+                            }
+                            if let Some(kn) = k_norm {
+                                apply_head_rmsnorm(
+                                    &mut k,
+                                    self.config.num_kv_heads,
+                                    head_dim,
+                                    kn,
+                                    self.config.rms_norm_eps,
+                                );
+                            }
+                            let mut v = v_proj.matvec(&normed)?;
+                            if let Some(b) = v_bias {
+                                add_bias(&mut v, b);
+                            }
+                            for hd in 0..self.config.num_heads {
+                                apply_rope_partial(
+                                    &mut q[hd * head_dim..(hd + 1) * head_dim],
+                                    pos,
+                                    *rope_theta,
+                                    *partial_rotary_factor,
+                                );
+                            }
+                            for kh in 0..self.config.num_kv_heads {
+                                apply_rope_partial(
+                                    &mut k[kh * head_dim..(kh + 1) * head_dim],
+                                    pos,
+                                    *rope_theta,
+                                    *partial_rotary_factor,
+                                );
+                            }
+                            cache.keys[layer_idx].push(k);
+                            cache.values[layer_idx].push(v);
+                            let seq_len = cache.keys[layer_idx].len();
+                            let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
+                            let mut attn_out = vec![0.0_f64; q_dim];
+                            for hd in 0..self.config.num_heads {
+                                let kv_h = hd / kv_groups;
+                                let q_head = &q[hd * head_dim..(hd + 1) * head_dim];
+                                let mut scores = Vec::with_capacity(seq_len - start);
+                                for k_vec in &cache.keys[layer_idx][start..seq_len] {
+                                    let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                    let dot: f64 = q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
+                                    scores.push(dot * scale);
+                                }
+                                let probs = softmax(&scores);
+                                let out_head = &mut attn_out[hd * head_dim..(hd + 1) * head_dim];
+                                for (rel_t, &p) in probs.iter().enumerate() {
+                                    let v_head = &cache.values[layer_idx][start + rel_t]
+                                        [kv_h * head_dim..(kv_h + 1) * head_dim];
+                                    for (o, &vv) in out_head.iter_mut().zip(v_head) {
+                                        *o += p * vv;
+                                    }
+                                }
+                            }
+                            if let Some(gp) = gate_proj {
+                                let gates = gp.matvec(&normed)?;
+                                for (hd, &gl) in gates.iter().enumerate() {
+                                    let g = sigmoid(gl);
+                                    for v in &mut attn_out[hd * head_dim..(hd + 1) * head_dim] {
+                                        *v *= g;
+                                    }
+                                }
+                            }
+                            if let Some(acc) = o_in_accs[layer_idx].as_mut() {
+                                acc.observe(&attn_out);
+                            }
+                            o_proj.matvec(&attn_out)?
+                        }
+                    };
+                    if let Some(post_op) = &block.post_operator_norm {
+                        op_out = rms_norm(&op_out, post_op, self.config.rms_norm_eps);
                     }
-                    o_in_accs[layer_idx].observe(&attn_out);
-                    let proj_out = block.o_proj.matvec(&attn_out)?;
-                    for (hv, pv) in hidden.iter_mut().zip(proj_out) {
+                    for (hv, pv) in hidden.iter_mut().zip(op_out) {
                         *hv += pv;
                     }
 
                     let mlp_in = rms_norm(&hidden, &block.post_attn_norm, self.config.rms_norm_eps);
                     mlp_in_accs[layer_idx].observe(&mlp_in);
-                    let gate = block.gate_proj.matvec(&mlp_in)?;
-                    let up = block.up_proj.matvec(&mlp_in)?;
-                    let activated: Vec<f64> =
-                        gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
-                    down_in_accs[layer_idx].observe(&activated);
-                    let mlp_out = block.down_proj.matvec(&activated)?;
+                    let mut mlp_out = match &block.ffn {
+                        LayerFfn::Dense {
+                            gate_proj,
+                            up_proj,
+                            down_proj,
+                        } => {
+                            let gate = gate_proj.matvec(&mlp_in)?;
+                            let up = up_proj.matvec(&mlp_in)?;
+                            let activated: Vec<f64> =
+                                gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
+                            down_in_accs[layer_idx].observe(&activated);
+                            down_proj.matvec(&activated)?
+                        }
+                        LayerFfn::Moe {
+                            gate,
+                            expert_bias,
+                            experts,
+                            num_experts_per_tok,
+                            norm_topk_prob,
+                            routed_scaling_factor,
+                        } => {
+                            let (out, captured) = self.eval_moe_layer(
+                                layer_idx,
+                                gate,
+                                expert_bias.as_deref(),
+                                experts,
+                                *num_experts_per_tok,
+                                *norm_topk_prob,
+                                *routed_scaling_factor,
+                                &mlp_in,
+                                true,
+                            )?;
+                            for (e, act) in captured {
+                                if let Some((acc, hits)) = moe_down_accs[layer_idx].get_mut(e) {
+                                    acc.observe(&act);
+                                    *hits += 1;
+                                }
+                            }
+                            out
+                        }
+                    };
+                    if let Some(post_ffn) = &block.post_ffn_norm {
+                        mlp_out = rms_norm(&mlp_out, post_ffn, self.config.rms_norm_eps);
+                    }
                     for (hv, mv) in hidden.iter_mut().zip(mlp_out) {
                         *hv += mv;
                     }
@@ -1724,31 +2360,79 @@ impl QCoreModel {
         }
 
         let mut layers_map = BTreeMap::new();
-        for (l, ((a_acc, o_acc), (m_acc, d_acc))) in attn_in_accs
+        for (l, ((a_acc, o_acc_opt), (m_acc, d_acc))) in op_in_accs
             .into_iter()
             .zip(o_in_accs)
             .zip(mlp_in_accs.into_iter().zip(down_in_accs))
             .enumerate()
         {
             let a_stats = a_acc.finalize();
-            for proj in ["q_proj", "k_proj", "v_proj"] {
-                let name = format!("model.layers.{l}.self_attn.{proj}.weight");
-                let mut s = a_stats.clone();
-                s.tensor_name = name.clone();
-                layers_map.insert(name, s);
+            match &self.layers[l].operator {
+                LayerOperator::Attention { .. } => {
+                    for proj in ["q_proj", "k_proj", "v_proj"] {
+                        let name = format!("model.layers.{l}.self_attn.{proj}.weight");
+                        let mut s = a_stats.clone();
+                        s.tensor_name = name.clone();
+                        layers_map.insert(name, s);
+                    }
+                    if is_liquid && matches!(self.config.family(), ArchitectureFamily::Lfm3) {
+                        let name = format!("model.layers.{l}.self_attn.gate_proj.weight");
+                        let mut s = a_stats.clone();
+                        s.tensor_name = name.clone();
+                        layers_map.insert(name, s);
+                    }
+                }
+                LayerOperator::ShortConv { .. } => {
+                    let name = format!("model.layers.{l}.conv.in_proj.weight");
+                    let mut s = a_stats;
+                    s.tensor_name = name.clone();
+                    layers_map.insert(name, s);
+                }
             }
-            let o_stats = o_acc.finalize();
-            layers_map.insert(o_stats.tensor_name.clone(), o_stats);
+            if let Some(o_acc) = o_acc_opt {
+                let o_stats = o_acc.finalize();
+                layers_map.insert(o_stats.tensor_name.clone(), o_stats);
+            }
 
             let m_stats = m_acc.finalize();
-            for proj in ["gate_proj", "up_proj"] {
-                let name = format!("model.layers.{l}.mlp.{proj}.weight");
-                let mut s = m_stats.clone();
-                s.tensor_name = name.clone();
-                layers_map.insert(name, s);
+            match &self.layers[l].ffn {
+                LayerFfn::Dense { .. } => {
+                    let ffn_projs = if is_liquid {
+                        ["feed_forward.w1", "feed_forward.w3"]
+                    } else {
+                        ["mlp.gate_proj", "mlp.up_proj"]
+                    };
+                    for proj in ffn_projs {
+                        let name = format!("model.layers.{l}.{proj}.weight");
+                        let mut s = m_stats.clone();
+                        s.tensor_name = name.clone();
+                        layers_map.insert(name, s);
+                    }
+                    let d_stats = d_acc.finalize();
+                    layers_map.insert(d_stats.tensor_name.clone(), d_stats);
+                }
+                LayerFfn::Moe { experts, .. } => {
+                    let g_name = format!("model.layers.{l}.feed_forward.gate.weight");
+                    let mut gs = m_stats.clone();
+                    gs.tensor_name = g_name.clone();
+                    layers_map.insert(g_name, gs);
+                    for e in 0..experts.len() {
+                        for proj in ["w1", "w3"] {
+                            let name =
+                                format!("model.layers.{l}.feed_forward.experts.{e}.{proj}.weight");
+                            let mut s = m_stats.clone();
+                            s.tensor_name = name.clone();
+                            layers_map.insert(name, s);
+                        }
+                    }
+                    for (acc, hits) in moe_down_accs.get_mut(l).into_iter().flat_map(|v| v.drain(..)) {
+                        if hits > 0 {
+                            let ds = acc.finalize();
+                            layers_map.insert(ds.tensor_name.clone(), ds);
+                        }
+                    }
+                }
             }
-            let d_stats = d_acc.finalize();
-            layers_map.insert(d_stats.tensor_name.clone(), d_stats);
         }
         let lm_stats = lm_head_acc.finalize();
         if self.config.tie_word_embeddings {
@@ -1822,141 +2506,229 @@ impl QCoreModel {
         let scale = 1.0 / (head_dim as f64).sqrt();
 
         for (layer_idx, block) in self.layers.iter().enumerate().skip(start_layer) {
-            // Pre-attention RMSNorm
             let normed = rms_norm(&hidden, &block.input_norm, self.config.rms_norm_eps);
 
-            // Direct compressed linear projections (+ optional Qwen2 biases & Qwen3 per-head RMSNorm)
-            let mut q = block.q_proj.matvec(&normed)?;
-            if let Some(b) = &block.q_bias {
-                for (qv, &bv) in q.iter_mut().zip(b) {
-                    *qv += bv;
-                }
-            }
-            if let Some(qn) = &block.q_norm {
-                for h in 0..self.config.num_heads {
-                    let slot = &mut q[h * head_dim..(h + 1) * head_dim];
-                    let norm_h = rms_norm(slot, qn, self.config.rms_norm_eps);
-                    slot.copy_from_slice(&norm_h);
-                }
-            }
-            let mut k = block.k_proj.matvec(&normed)?;
-            if let Some(b) = &block.k_bias {
-                for (kv, &bv) in k.iter_mut().zip(b) {
-                    *kv += bv;
-                }
-            }
-            if let Some(kn) = &block.k_norm {
-                for kh in 0..self.config.num_kv_heads {
-                    let slot = &mut k[kh * head_dim..(kh + 1) * head_dim];
-                    let norm_h = rms_norm(slot, kn, self.config.rms_norm_eps);
-                    slot.copy_from_slice(&norm_h);
-                }
-            }
-            let mut v = block.v_proj.matvec(&normed)?;
-            if let Some(b) = &block.v_bias {
-                for (vv, &bv) in v.iter_mut().zip(b) {
-                    *vv += bv;
-                }
-            }
-
-            // Apply RoPE to each Q and K head
-            for h in 0..self.config.num_heads {
-                apply_rope(
-                    &mut q[h * head_dim..(h + 1) * head_dim],
-                    position,
-                    self.config.rope_theta,
-                );
-            }
-            for kh in 0..self.config.num_kv_heads {
-                apply_rope(
-                    &mut k[kh * head_dim..(kh + 1) * head_dim],
-                    position,
-                    self.config.rope_theta,
-                );
-            }
-
-            // Multi-head / Grouped-query causal attention (supports both FP64 and INT8 KV-cache)
-            let mut attn_out = vec![0.0_f64; q_dim];
-            match cache.mode {
-                KvCacheMode::Fp64 => {
-                    cache.keys[layer_idx].push(k);
-                    cache.values[layer_idx].push(v);
-                    let seq_len = cache.keys[layer_idx].len();
-                    for h in 0..self.config.num_heads {
-                        let kv_h = h / kv_groups;
-                        let q_head = &q[h * head_dim..(h + 1) * head_dim];
-                        let mut scores = Vec::with_capacity(seq_len);
-                        for k_vec in &cache.keys[layer_idx] {
-                            let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
-                            let dot: f64 = q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
-                            scores.push(dot * scale);
-                        }
-                        let probs = softmax(&scores);
-                        let out_head = &mut attn_out[h * head_dim..(h + 1) * head_dim];
-                        for (t, &p) in probs.iter().enumerate() {
-                            let v_head =
-                                &cache.values[layer_idx][t][kv_h * head_dim..(kv_h + 1) * head_dim];
-                            for (o, &vv) in out_head.iter_mut().zip(v_head) {
-                                *o += p * vv;
-                            }
-                        }
-                    }
-                }
-                KvCacheMode::Int8 => {
-                    cache.keys_i8[layer_idx].push(Int8KvEntry::encode(&k));
-                    cache.values_i8[layer_idx].push(Int8KvEntry::encode(&v));
-                    let seq_len = cache.keys_i8[layer_idx].len();
-                    for h in 0..self.config.num_heads {
-                        let kv_h = h / kv_groups;
-                        let q_head = &q[h * head_dim..(h + 1) * head_dim];
-                        let mut scores = Vec::with_capacity(seq_len);
-                        for k_entry in &cache.keys_i8[layer_idx] {
-                            let ks = k_entry.scale();
-                            let k_codes = &k_entry.codes[kv_h * head_dim..(kv_h + 1) * head_dim];
-                            let dot: f64 = q_head
-                                .iter()
-                                .zip(k_codes)
-                                .map(|(&qv, &kc)| qv * f64::from(kc) * ks)
-                                .sum();
-                            scores.push(dot * scale);
-                        }
-                        let probs = softmax(&scores);
-                        let out_head = &mut attn_out[h * head_dim..(h + 1) * head_dim];
-                        for (t, &p) in probs.iter().enumerate() {
-                            let v_entry = &cache.values_i8[layer_idx][t];
-                            let vs = v_entry.scale();
-                            let v_codes = &v_entry.codes[kv_h * head_dim..(kv_h + 1) * head_dim];
-                            for (o, &vc) in out_head.iter_mut().zip(v_codes) {
-                                *o += p * (f64::from(vc) * vs);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Output projection + residual connection (optional reversible attention ablation)
             let ablate_attn = matches!(
                 intervention,
                 Some(LayerIntervention::AblateAttention { layer }) if layer == layer_idx
             );
             if !ablate_attn {
-                let proj_out = block.o_proj.matvec(&attn_out)?;
-                for (h_val, p_val) in hidden.iter_mut().zip(proj_out) {
+                let mut op_out = match &block.operator {
+                    LayerOperator::ShortConv {
+                        in_proj,
+                        in_proj_bias,
+                        conv_kernel,
+                        conv_l_cache,
+                        conv_bias,
+                        out_proj,
+                        out_proj_bias,
+                    } => {
+                        let y = short_conv_step(
+                            in_proj,
+                            in_proj_bias.as_deref(),
+                            conv_kernel,
+                            *conv_l_cache,
+                            conv_bias.as_deref(),
+                            &normed,
+                            &mut cache.conv_states[layer_idx],
+                        )?;
+                        let mut out = out_proj.matvec(&y)?;
+                        if let Some(b) = out_proj_bias {
+                            add_bias(&mut out, b);
+                        }
+                        out
+                    }
+                    LayerOperator::Attention {
+                        q_proj,
+                        q_bias,
+                        q_norm,
+                        k_proj,
+                        k_bias,
+                        k_norm,
+                        v_proj,
+                        v_bias,
+                        o_proj,
+                        gate_proj,
+                        sliding_window,
+                        rope_theta,
+                        partial_rotary_factor,
+                    } => {
+                        let mut q = q_proj.matvec(&normed)?;
+                        if let Some(b) = q_bias {
+                            add_bias(&mut q, b);
+                        }
+                        if let Some(qn) = q_norm {
+                            apply_head_rmsnorm(
+                                &mut q,
+                                self.config.num_heads,
+                                head_dim,
+                                qn,
+                                self.config.rms_norm_eps,
+                            );
+                        }
+                        let mut k = k_proj.matvec(&normed)?;
+                        if let Some(b) = k_bias {
+                            add_bias(&mut k, b);
+                        }
+                        if let Some(kn) = k_norm {
+                            apply_head_rmsnorm(
+                                &mut k,
+                                self.config.num_kv_heads,
+                                head_dim,
+                                kn,
+                                self.config.rms_norm_eps,
+                            );
+                        }
+                        let mut v = v_proj.matvec(&normed)?;
+                        if let Some(b) = v_bias {
+                            add_bias(&mut v, b);
+                        }
+
+                        for h in 0..self.config.num_heads {
+                            apply_rope_partial(
+                                &mut q[h * head_dim..(h + 1) * head_dim],
+                                position,
+                                *rope_theta,
+                                *partial_rotary_factor,
+                            );
+                        }
+                        for kh in 0..self.config.num_kv_heads {
+                            apply_rope_partial(
+                                &mut k[kh * head_dim..(kh + 1) * head_dim],
+                                position,
+                                *rope_theta,
+                                *partial_rotary_factor,
+                            );
+                        }
+
+                        let mut attn_out = vec![0.0_f64; q_dim];
+                        match cache.mode {
+                            KvCacheMode::Fp64 => {
+                                cache.keys[layer_idx].push(k);
+                                cache.values[layer_idx].push(v);
+                                let seq_len = cache.keys[layer_idx].len();
+                                let start =
+                                    sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
+                                for h in 0..self.config.num_heads {
+                                    let kv_h = h / kv_groups;
+                                    let q_head = &q[h * head_dim..(h + 1) * head_dim];
+                                    let mut scores = Vec::with_capacity(seq_len - start);
+                                    for k_vec in &cache.keys[layer_idx][start..seq_len] {
+                                        let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                        let dot: f64 =
+                                            q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
+                                        scores.push(dot * scale);
+                                    }
+                                    let probs = softmax(&scores);
+                                    let out_head = &mut attn_out[h * head_dim..(h + 1) * head_dim];
+                                    for (rel_t, &p) in probs.iter().enumerate() {
+                                        let v_head = &cache.values[layer_idx][start + rel_t]
+                                            [kv_h * head_dim..(kv_h + 1) * head_dim];
+                                        for (o, &vv) in out_head.iter_mut().zip(v_head) {
+                                            *o += p * vv;
+                                        }
+                                    }
+                                }
+                            }
+                            KvCacheMode::Int8 => {
+                                cache.keys_i8[layer_idx].push(Int8KvEntry::encode(&k));
+                                cache.values_i8[layer_idx].push(Int8KvEntry::encode(&v));
+                                let seq_len = cache.keys_i8[layer_idx].len();
+                                let start =
+                                    sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
+                                for h in 0..self.config.num_heads {
+                                    let kv_h = h / kv_groups;
+                                    let q_head = &q[h * head_dim..(h + 1) * head_dim];
+                                    let mut scores = Vec::with_capacity(seq_len - start);
+                                    for k_entry in &cache.keys_i8[layer_idx][start..seq_len] {
+                                        let ks = k_entry.scale();
+                                        let k_codes =
+                                            &k_entry.codes[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                        let dot: f64 = q_head
+                                            .iter()
+                                            .zip(k_codes)
+                                            .map(|(&qv, &kc)| qv * f64::from(kc) * ks)
+                                            .sum();
+                                        scores.push(dot * scale);
+                                    }
+                                    let probs = softmax(&scores);
+                                    let out_head = &mut attn_out[h * head_dim..(h + 1) * head_dim];
+                                    for (rel_t, &p) in probs.iter().enumerate() {
+                                        let v_entry = &cache.values_i8[layer_idx][start + rel_t];
+                                        let vs = v_entry.scale();
+                                        let v_codes =
+                                            &v_entry.codes[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                        for (o, &vc) in out_head.iter_mut().zip(v_codes) {
+                                            *o += p * (f64::from(vc) * vs);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if let Some(gp) = gate_proj {
+                            let gates = gp.matvec(&normed)?;
+                            for (h, &gl) in gates.iter().enumerate() {
+                                let g = sigmoid(gl);
+                                for v in &mut attn_out[h * head_dim..(h + 1) * head_dim] {
+                                    *v *= g;
+                                }
+                            }
+                        }
+                        o_proj.matvec(&attn_out)?
+                    }
+                };
+                if let Some(post_op) = &block.post_operator_norm {
+                    op_out = rms_norm(&op_out, post_op, self.config.rms_norm_eps);
+                }
+                for (h_val, p_val) in hidden.iter_mut().zip(op_out) {
                     *h_val += p_val;
                 }
             }
 
-            // Post-attention RMSNorm + SwiGLU MLP + residual connection (optional reversible MLP ablation)
             let ablate_mlp = matches!(
                 intervention,
                 Some(LayerIntervention::AblateMlp { layer }) if layer == layer_idx
             );
             if !ablate_mlp {
                 let mlp_in = rms_norm(&hidden, &block.post_attn_norm, self.config.rms_norm_eps);
-                let gate = block.gate_proj.matvec(&mlp_in)?;
-                let up = block.up_proj.matvec(&mlp_in)?;
-                let activated: Vec<f64> = gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
-                let mlp_out = block.down_proj.matvec(&activated)?;
+                let mut mlp_out = match &block.ffn {
+                    LayerFfn::Dense {
+                        gate_proj,
+                        up_proj,
+                        down_proj,
+                    } => {
+                        let gate = gate_proj.matvec(&mlp_in)?;
+                        let up = up_proj.matvec(&mlp_in)?;
+                        let activated: Vec<f64> =
+                            gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
+                        down_proj.matvec(&activated)?
+                    }
+                    LayerFfn::Moe {
+                        gate,
+                        expert_bias,
+                        experts,
+                        num_experts_per_tok,
+                        norm_topk_prob,
+                        routed_scaling_factor,
+                    } => {
+                        self.eval_moe_layer(
+                            layer_idx,
+                            gate,
+                            expert_bias.as_deref(),
+                            experts,
+                            *num_experts_per_tok,
+                            *norm_topk_prob,
+                            *routed_scaling_factor,
+                            &mlp_in,
+                            false,
+                        )?
+                        .0
+                    }
+                };
+                if let Some(post_ffn) = &block.post_ffn_norm {
+                    mlp_out = rms_norm(&mlp_out, post_ffn, self.config.rms_norm_eps);
+                }
                 for (h_val, m_val) in hidden.iter_mut().zip(mlp_out) {
                     *h_val += m_val;
                 }
@@ -2069,7 +2841,11 @@ impl QCoreModel {
             }
         }
         let start = Instant::now();
-        let reuse_len = session.reusable_prefix_len(prompt_tokens);
+        let mut reuse_len = session.reusable_prefix_len(prompt_tokens);
+        // Recurrent conv states reflect only the end of `session.tokens`; partial rewind is unsafe.
+        if self.config.has_conv_layers() && reuse_len < session.tokens.len() {
+            reuse_len = 0;
+        }
         session.cache.truncate(reuse_len);
         session.tokens.truncate(reuse_len);
 
@@ -2517,9 +3293,18 @@ fn rms_norm(x: &[f64], weight: &[f64], eps: f64) -> Vec<f64> {
         .collect()
 }
 
-fn apply_rope(head: &mut [f64], pos: usize, theta: f64) {
+pub(crate) fn apply_rope_partial(
+    head: &mut [f64],
+    pos: usize,
+    theta: f64,
+    partial_rotary_factor: Option<f64>,
+) {
     let half = head.len() / 2;
-    for i in 0..half {
+    let rope_angles = partial_rotary_factor
+        .map(|f| ((f * head.len() as f64) as usize) / 2)
+        .unwrap_or(half)
+        .min(half);
+    for i in 0..rope_angles {
         let freq = 1.0 / theta.powf((2 * i) as f64 / head.len() as f64);
         let angle = (pos as f64) * freq;
         let (sin_a, cos_a) = angle.sin_cos();
@@ -2528,6 +3313,95 @@ fn apply_rope(head: &mut [f64], pos: usize, theta: f64) {
         head[i] = x0 * cos_a - x1 * sin_a;
         head[i + half] = x0 * sin_a + x1 * cos_a;
     }
+}
+
+pub(crate) fn add_bias(dst: &mut [f64], bias: &[f64]) {
+    for (d, &b) in dst.iter_mut().zip(bias) {
+        *d += b;
+    }
+}
+
+pub(crate) fn apply_head_rmsnorm(
+    data: &mut [f64],
+    num_heads: usize,
+    head_dim: usize,
+    weight: &[f64],
+    eps: f64,
+) {
+    for h in 0..num_heads {
+        let slot = &mut data[h * head_dim..(h + 1) * head_dim];
+        let norm_h = rms_norm(slot, weight, eps);
+        slot.copy_from_slice(&norm_h);
+    }
+}
+
+pub(crate) fn sigmoid(x: f64) -> f64 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+pub(crate) fn short_conv_causal_step(
+    bcx: &[f64],
+    conv_kernel: &[f64],
+    conv_l_cache: usize,
+    conv_bias: Option<&[f64]>,
+    hidden_size: usize,
+    state: &mut Vec<f64>,
+) -> Result<Vec<f64>, RuntimeError> {
+    if bcx.len() != 3 * hidden_size {
+        return Err(RuntimeError::InvalidConfig(format!(
+            "conv.in_proj output len {} != 3 * hidden_size {}",
+            bcx.len(),
+            3 * hidden_size
+        )));
+    }
+    let (b_slice, rest) = bcx.split_at(hidden_size);
+    let (c_slice, x_slice) = rest.split_at(hidden_size);
+    let hist = conv_l_cache.saturating_sub(1);
+    if state.len() != hidden_size * hist {
+        *state = vec![0.0_f64; hidden_size * hist];
+    }
+    let mut gated_out = vec![0.0_f64; hidden_size];
+    for d in 0..hidden_size {
+        let u = b_slice[d] * x_slice[d];
+        let w = &conv_kernel[d * conv_l_cache..(d + 1) * conv_l_cache];
+        let mut acc = u * w[hist];
+        let s = &mut state[d * hist..(d + 1) * hist];
+        for k in 0..hist {
+            acc += s[k] * w[k];
+        }
+        if let Some(cb) = conv_bias {
+            acc += cb[d];
+        }
+        if hist > 0 {
+            s.copy_within(1..hist, 0);
+            s[hist - 1] = u;
+        }
+        gated_out[d] = c_slice[d] * acc;
+    }
+    Ok(gated_out)
+}
+
+fn short_conv_step(
+    in_proj: &RuntimeOperator,
+    in_proj_bias: Option<&[f64]>,
+    conv_kernel: &[f64],
+    conv_l_cache: usize,
+    conv_bias: Option<&[f64]>,
+    normed: &[f64],
+    state: &mut Vec<f64>,
+) -> Result<Vec<f64>, RuntimeError> {
+    let mut bcx = in_proj.matvec(normed)?;
+    if let Some(b) = in_proj_bias {
+        add_bias(&mut bcx, b);
+    }
+    short_conv_causal_step(
+        &bcx,
+        conv_kernel,
+        conv_l_cache,
+        conv_bias,
+        normed.len(),
+        state,
+    )
 }
 
 fn silu(x: f64) -> f64 {
@@ -2856,6 +3730,7 @@ mod tests {
             rope_theta: 10_000.0,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 4, 2026).unwrap();
         let budget = PayloadBudget::default();
@@ -2975,6 +3850,7 @@ mod tests {
             rope_theta: 10_000.0,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 9001).unwrap();
         let budget = PayloadBudget::default();
@@ -3152,6 +4028,7 @@ mod aegis_projection_tests {
             rope_theta: 10000.0,
             max_seq_len: 8,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let mut bytes = generate_synthetic_llama_safetensors(&cfg, 2, 7).unwrap();
         let pos = bytes
@@ -3241,6 +4118,7 @@ mod aegis_projection_tests {
             rope_theta: 10000.0,
             max_seq_len: 8,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let mut bytes = generate_synthetic_llama_safetensors(&cfg, 2, 7).unwrap();
         let header_len = u64::from_le_bytes(bytes[..8].try_into().unwrap()) as usize;
@@ -3288,6 +4166,7 @@ mod aegis_projection_tests {
             rope_theta: 10_000.0,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 2026).unwrap();
         let (int2_archive, _) = forge_safetensors_to_qmf(
@@ -3391,6 +4270,7 @@ mod aegis_projection_tests {
             rope_theta: 1_000_000.0,
             max_seq_len: 32_768,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         // 3.14 GiB weights -> plenty of headroom for 8192 INT8 KV (~790 MiB) in 6.75 GiB budget.
         let ctx_3g = cfg.resolve_context_limit(3_376_000_000, QCoreLoadOptions::default());
@@ -3686,6 +4566,7 @@ mod aegis_projection_tests {
             rope_theta: 10_000.0,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 777).unwrap();
         let (int2_archive, _) = forge_safetensors_to_qmf(
@@ -3789,5 +4670,247 @@ mod aegis_projection_tests {
                 .unwrap();
             assert_eq!(c_res.generated_tokens, s_res.generated_tokens);
         }
+    }
+}
+
+#[cfg(test)]
+mod chimera_tests {
+    use super::*;
+
+    #[test]
+    fn admits_liquid_lfm2_lfm3_and_lfm2_moe_configs() {
+        let lfm2_cfg = br#"{
+          "architectures": ["Lfm2ForCausalLM"],
+          "block_auto_adjust_ff_dim": true,
+          "block_dim": 1024,
+          "block_ff_dim": 6656,
+          "block_ffn_dim_multiplier": 1.0,
+          "block_mlp_init_scale": 1.0,
+          "block_multiple_of": 256,
+          "block_norm_eps": 1e-05,
+          "block_out_init_scale": 1.0,
+          "block_use_swiglu": true,
+          "block_use_xavier_init": true,
+          "conv_L_cache": 3,
+          "conv_bias": false,
+          "conv_dim": 1024,
+          "conv_use_xavier_init": true,
+          "hidden_size": 1024,
+          "intermediate_size": 6656,
+          "layer_types": ["conv", "conv", "full_attention"],
+          "max_position_embeddings": 128000,
+          "model_type": "lfm2",
+          "norm_eps": 1e-05,
+          "num_attention_heads": 16,
+          "num_heads": 16,
+          "num_hidden_layers": 3,
+          "num_key_value_heads": 8,
+          "rope_parameters": {"rope_theta": 1000000.0, "rope_type": "default"},
+          "tie_embedding": true,
+          "use_pos_enc": true,
+          "vocab_size": 65536
+        }"#;
+        let parsed = TransformerConfig::from_hf_config_bytes(lfm2_cfg).unwrap();
+        assert_eq!(parsed.family(), ArchitectureFamily::Lfm2);
+        assert_eq!(parsed.intermediate_size, 4608);
+        assert!(parsed.tie_word_embeddings);
+        assert!(parsed.has_conv_layers());
+
+        let lfm3_cfg = br#"{
+          "architectures": ["Lfm3ForCausalLM"],
+          "auto_map": {"AutoModelForCausalLM": "modeling_lfm3.Lfm3ForCausalLM"},
+          "conv_L_cache": 7,
+          "conv_bias": false,
+          "head_dim": 128,
+          "hidden_size": 2048,
+          "intermediate_size": 7680,
+          "layer_types": ["conv", "full_attention", "sliding_attention"],
+          "max_position_embeddings": 262144,
+          "model_type": "lfm3",
+          "norm_eps": 1e-05,
+          "num_attention_heads": 16,
+          "num_hidden_layers": 3,
+          "num_key_value_heads": 4,
+          "rope_parameters": {
+            "full_attention": {"partial_rotary_factor": 0.5, "rope_theta": 1000000.0, "rope_type": "default"},
+            "sliding_attention": {"rope_theta": 10000, "rope_type": "default"}
+          },
+          "sliding_window": 256,
+          "tie_word_embeddings": true,
+          "use_sandwich_norm": true,
+          "vocab_size": 128000
+        }"#;
+        let p3 = TransformerConfig::from_hf_config_bytes(lfm3_cfg).unwrap();
+        assert_eq!(p3.family(), ArchitectureFamily::Lfm3);
+        let hyb3 = p3.hybrid.as_ref().unwrap();
+        assert_eq!(hyb3.conv_l_cache, 7);
+        assert_eq!(hyb3.sliding_window, Some(256));
+        assert!(hyb3.use_sandwich_norm);
+        assert!(hyb3.has_attn_output_gate);
+        assert_eq!(hyb3.full_attn_partial_rotary_factor, Some(0.5));
+        assert_eq!(hyb3.sliding_attn_rope_theta, Some(10000.0));
+
+        let moe_cfg = br#"{
+          "architectures": ["Lfm2MoeForCausalLM"],
+          "conv_L_cache": 3,
+          "conv_bias": false,
+          "hidden_size": 2048,
+          "intermediate_size": 11776,
+          "layer_types": ["conv", "conv", "full_attention"],
+          "max_position_embeddings": 131072,
+          "model_type": "lfm2_moe",
+          "moe_intermediate_size": 1536,
+          "norm_eps": 1e-05,
+          "norm_topk_prob": true,
+          "num_attention_heads": 32,
+          "num_dense_layers": 2,
+          "num_experts": 64,
+          "num_experts_per_tok": 4,
+          "num_hidden_layers": 3,
+          "num_key_value_heads": 8,
+          "rope_parameters": {"rope_theta": 10000000.0, "rope_type": "default"},
+          "routed_scaling_factor": 1.0,
+          "tie_word_embeddings": true,
+          "use_expert_bias": true,
+          "vocab_size": 128000
+        }"#;
+        let pm = TransformerConfig::from_hf_config_bytes(moe_cfg).unwrap();
+        assert_eq!(pm.family(), ArchitectureFamily::Lfm2Moe);
+        let hm = pm.hybrid.as_ref().unwrap();
+        assert_eq!(hm.num_experts, 64);
+        assert_eq!(hm.num_experts_per_tok, 4);
+        assert_eq!(hm.moe_intermediate_size, 1536);
+        assert!(hm.use_expert_bias && hm.norm_topk_prob);
+    }
+
+    #[test]
+    fn partial_rope_leaves_trailing_pairs_unrotated() {
+        let mut head = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+        // dim=8, partial=0.5 => rope_angles = 2: rotates pairs (0,4) and (1,5), leaves (2,6) and (3,7) untouched
+        apply_rope_partial(&mut head, 5, 10_000.0, Some(0.5));
+        assert!((head[2] - 3.0).abs() < 1e-12);
+        assert!((head[3] - 4.0).abs() < 1e-12);
+        assert!((head[6] - 7.0).abs() < 1e-12);
+        assert!((head[7] - 8.0).abs() < 1e-12);
+        assert!((head[0] - 1.0).abs() > 1e-6);
+    }
+
+    #[test]
+    fn short_conv_causal_step_matches_sliding_depthwise_conv1d() {
+        // hidden_size=2, K=3; channel 0 weights=[10, 20, 30], channel 1 weights=[1, 2, 3]
+        let kernel = [10.0, 20.0, 30.0, 1.0, 2.0, 3.0];
+        let mut state = Vec::new();
+        // Token 0: B=[1,2], C=[1,1], x=[2,3] => u=[2, 6]; conv_out=[2*30, 6*3]=[60, 18]
+        let y0 = short_conv_causal_step(&[1.0, 2.0, 1.0, 1.0, 2.0, 3.0], &kernel, 3, None, 2, &mut state).unwrap();
+        assert!((y0[0] - 60.0).abs() < 1e-12 && (y0[1] - 18.0).abs() < 1e-12);
+        // Token 1: B=[1,1], C=[2,0.5], x=[1,1] => u=[1, 1]; win0=[0,2,1], win1=[0,6,1] => conv=[70, 15], y=[140, 7.5]
+        let y1 = short_conv_causal_step(&[1.0, 1.0, 2.0, 0.5, 1.0, 1.0], &kernel, 3, None, 2, &mut state).unwrap();
+        assert!((y1[0] - 140.0).abs() < 1e-12 && (y1[1] - 7.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn moe_layer_routes_topk_and_skips_inactive_experts_in_qcore() {
+        let cfg_json = r#"{
+          "architectures": ["Lfm2MoeForCausalLM"],
+          "model_type": "lfm2_moe",
+          "vocab_size": 8,
+          "hidden_size": 2,
+          "intermediate_size": 4,
+          "moe_intermediate_size": 4,
+          "num_hidden_layers": 2,
+          "num_dense_layers": 1,
+          "num_experts": 4,
+          "num_experts_per_tok": 2,
+          "num_attention_heads": 1,
+          "num_key_value_heads": 1,
+          "norm_eps": 1e-5,
+          "conv_L_cache": 2,
+          "conv_bias": false,
+          "norm_topk_prob": true,
+          "use_expert_bias": true,
+          "routed_scaling_factor": 1.0,
+          "tie_word_embeddings": true,
+          "layer_types": ["conv", "full_attention"]
+        }"#;
+        let cfg = TransformerConfig::from_hf_config_bytes(cfg_json.as_bytes()).unwrap();
+
+        let mut b = qml_format::QmfV1Builder::new(
+            "tiny-moe",
+            "safetensors",
+            "Apache-2.0",
+            "lfm2_moe",
+            "bf16",
+            7,
+        );
+        let add_bf16_2d =
+            |b: &mut qml_format::QmfV1Builder, name: &str, r: usize, c: usize, val: f64| {
+                let m = qml_core::DenseMatrix::from_flat(r, c, vec![val; r * c]).unwrap();
+                b.add_bf16(name, &qml_quant::Bf16Matrix::quantize(&m))
+                    .unwrap();
+            };
+        let add_1d = |b: &mut qml_format::QmfV1Builder, name: &str, data: Vec<f32>| {
+            b.add_dense_f32(name, vec![data.len()], &data).unwrap();
+        };
+        add_bf16_2d(&mut b, "model.embed_tokens.weight", 8, 2, 0.25);
+        add_1d(&mut b, "model.embedding_norm.weight", vec![1.0; 2]);
+        // Layer 0 (conv + dense)
+        add_1d(&mut b, "model.layers.0.operator_norm.weight", vec![1.0; 2]);
+        add_bf16_2d(&mut b, "model.layers.0.conv.in_proj.weight", 6, 2, 0.1);
+        add_1d(&mut b, "model.layers.0.conv.conv.weight", vec![0.5; 4]);
+        add_bf16_2d(&mut b, "model.layers.0.conv.out_proj.weight", 2, 2, 0.1);
+        add_1d(&mut b, "model.layers.0.ffn_norm.weight", vec![1.0; 2]);
+        add_bf16_2d(&mut b, "model.layers.0.feed_forward.w1.weight", 4, 2, 0.1);
+        add_bf16_2d(&mut b, "model.layers.0.feed_forward.w2.weight", 2, 4, 0.1);
+        add_bf16_2d(&mut b, "model.layers.0.feed_forward.w3.weight", 4, 2, 0.1);
+        // Layer 1 (full_attention + MoE 4 experts top-2)
+        add_1d(&mut b, "model.layers.1.operator_norm.weight", vec![1.0; 2]);
+        add_bf16_2d(&mut b, "model.layers.1.self_attn.q_proj.weight", 2, 2, 0.1);
+        add_bf16_2d(&mut b, "model.layers.1.self_attn.k_proj.weight", 2, 2, 0.1);
+        add_bf16_2d(&mut b, "model.layers.1.self_attn.v_proj.weight", 2, 2, 0.1);
+        add_bf16_2d(&mut b, "model.layers.1.self_attn.out_proj.weight", 2, 2, 0.1);
+        add_1d(&mut b, "model.layers.1.self_attn.q_layernorm.weight", vec![1.0; 2]);
+        add_1d(&mut b, "model.layers.1.self_attn.k_layernorm.weight", vec![1.0; 2]);
+        add_1d(&mut b, "model.layers.1.ffn_norm.weight", vec![1.0; 2]);
+        add_bf16_2d(&mut b, "model.layers.1.feed_forward.gate.weight", 4, 2, 0.2);
+        add_1d(
+            &mut b,
+            "model.layers.1.feed_forward.expert_bias",
+            vec![0.0, 0.5, 1.0, -0.5],
+        );
+        for e in 0..4 {
+            add_bf16_2d(
+                &mut b,
+                &format!("model.layers.1.feed_forward.experts.{e}.w1.weight"),
+                4,
+                2,
+                0.1,
+            );
+            add_bf16_2d(
+                &mut b,
+                &format!("model.layers.1.feed_forward.experts.{e}.w2.weight"),
+                2,
+                4,
+                0.1,
+            );
+            add_bf16_2d(
+                &mut b,
+                &format!("model.layers.1.feed_forward.experts.{e}.w3.weight"),
+                4,
+                2,
+                0.1,
+            );
+        }
+
+        let ar = b.build().unwrap();
+        let model = QCoreModel::from_qmf_with_backend(&ar, cfg, QCoreBackend::Cpu).unwrap();
+        let mut kv = KvCache::new(2);
+        let logits = model.forward_token(1, 0, &mut kv).unwrap();
+        assert_eq!(logits.len(), 8);
+        let tel = model.sparse_telemetry();
+        assert_eq!(tel.token_forwards, 1);
+        assert_eq!(tel.routing_steps, 1);
+        assert_eq!(tel.experts_evaluated, 2);
+        assert_eq!(tel.experts_skipped, 2);
+        assert!(tel.active_parameters_per_token < tel.total_parameters);
     }
 }

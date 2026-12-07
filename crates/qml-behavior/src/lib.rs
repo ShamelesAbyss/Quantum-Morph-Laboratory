@@ -739,6 +739,7 @@ mod tests {
             rope_theta: 10_000.0,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 4, 2026).unwrap();
         let budget = PayloadBudget::default();

@@ -114,6 +114,8 @@ pub struct BenchmarkRuntimeInfo {
     pub vram_weight_bytes: u64,
     pub vram_kv_bytes_peak: u64,
     pub fallback_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sparse_moe: Option<qml_runtime::SparseMoeTelemetrySnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -335,13 +337,26 @@ fn has_repeated_3gram_loop(text: &str) -> bool {
     false
 }
 
+fn strip_thinking_trace(trimmed: &str) -> &str {
+    if trimmed.starts_with("<think>")
+        && let Some(end_idx) = trimmed.find("</think>")
+    {
+        return trimmed[end_idx + "</think>".len()..].trim();
+    }
+    trimmed
+}
+
 fn validate_response(kind: ValidatorKind, response: &str) -> Result<(), String> {
-    let trimmed = response.trim();
-    if trimmed.is_empty() {
+    let raw_trimmed = response.trim();
+    if raw_trimmed.is_empty() {
         return Err("empty response".into());
     }
-    if has_repeated_3gram_loop(trimmed) {
+    if has_repeated_3gram_loop(raw_trimmed) {
         return Err("degenerative 3-gram repetition detected".into());
+    }
+    let trimmed = strip_thinking_trace(raw_trimmed);
+    if trimmed.is_empty() {
+        return Err("empty response after </think> trace".into());
     }
     match kind {
         ValidatorKind::SarahJsonExact => {
@@ -1014,6 +1029,8 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     let total_completion_tokens = results.iter().map(|r| r.completion_tokens).sum();
 
     let stats = service.backend();
+    let sparse_moe = service.sparse_telemetry();
+
     let runtime = BenchmarkRuntimeInfo {
         requested_backend: backend_label,
         active_backend: stats.backend.clone(),
@@ -1025,6 +1042,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
         vram_weight_bytes: stats.vram_weight_bytes,
         vram_kv_bytes_peak: peak_kv_vram,
         fallback_reason: stats.fallback_reason.clone(),
+        sparse_moe,
     };
 
     let timestamp_unix = SystemTime::now()

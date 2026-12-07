@@ -1,0 +1,94 @@
+{
+  "campaign": "PROJECT CHIMERA",
+  "version": "0.9.0",
+  "huggingface_user": "ShamelesAbyss",
+  "collection": {
+    "title": "Quantum Morph Laboratory",
+    "slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+    "url": "https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c"
+  },
+  "repositories": [
+    {
+      "repo_id": "ShamelesAbyss/LFM2.5-350M-QMF",
+      "url": "https://huggingface.co/ShamelesAbyss/LFM2.5-350M-QMF",
+      "pinned_commit": "8c484e2181fdf6672d35e6fb9eac29034db03e6d",
+      "private": false,
+      "base_model": "LiquidAI/LFM2.5-350M",
+      "base_revision": "9921cd4d82c0e3986887aa4b376f9446729ef8a3",
+      "license": "LFM Open License v1.0",
+      "qmf_artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 144286004,
+          "sha256": "2c5289d650e24c6977641500d725a62083997bab6ec9d6d075ba7703bd96d82d",
+          "verified": true,
+          "complete_effective_bpp": 3.2562,
+          "titan_suite_v1": "1/12",
+          "perplexity_ratio": 2.0603
+        },
+        {
+          "filename": "qmr-300.qmf",
+          "size_bytes": 132914351,
+          "sha256": "261b3e6b35a6638da34b54a44c04994c43b5ea40c7041e9b21a65c19",
+          "verified": true,
+          "complete_effective_bpp": 2.9996,
+          "titan_suite_v1": "0/12",
+          "perplexity_ratio": 3.1968
+        },
+        {
+          "filename": "qmr-275.qmf",
+          "size_bytes": 121847897,
+          "sha256": "6123e4b5a836e506240c04d51e5672c9eaf1e45133225d05e68fb3dd0ce2b644",
+          "verified": true,
+          "complete_effective_bpp": 2.7499,
+          "titan_suite_v1": "0/12",
+          "perplexity_ratio": 1.2256
+        }
+      ],
+      "local_reclaimed": true
+    },
+    {
+      "repo_id": "ShamelesAbyss/LFM3-1.7B-QMF",
+      "url": "https://huggingface.co/ShamelesAbyss/LFM3-1.7B-QMF",
+      "pinned_commit": "d75438090a85b82d4901d78edaf735e4240b1440",
+      "private": false,
+      "base_model": "LiquidAI/LFM3-1.7B",
+      "base_revision": "f382538cba9c99c6706a608e91c567c7b530b751",
+      "license": "LFM Open License v1.0",
+      "qmf_artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 704368568,
+          "sha256": "4e080c75d377e15f3dced4bbe41f229ad9d8f2b1e357598c180e0af51767e1a8",
+          "verified": true,
+          "complete_effective_bpp": 3.2595,
+          "titan_suite_v1": "5/12",
+          "perplexity_ratio": 1.2935
+        },
+        {
+          "filename": "qmr-275.qmf",
+          "size_bytes": 594266330,
+          "sha256": "76087ff4eddb28a4e8b095f26d44a85fa262c5981062cc3220b29fa1ac89bdd3",
+          "verified": true,
+          "complete_effective_bpp": 2.7500,
+          "titan_suite_v1": "3/12",
+          "perplexity_ratio": 1.9776
+        },
+        {
+          "filename": "qmr-250.qmf",
+          "size_bytes": 540240386,
+          "sha256": "22caa5962b0ba72915c25669cbbcb52d01f521d275e5cfb3f94ca0f9b762d335",
+          "verified": true,
+          "complete_effective_bpp": 2.5000,
+          "titan_suite_v1": "2/12",
+          "perplexity_ratio": 3.2310
+        }
+      ],
+      "withheld_below_quality_gate": [
+        "qmr-225.qmf",
+        "qmr-200-v2.qmf"
+      ],
+      "local_reclaimed": true
+    }
+  ]
+}

@@ -34,6 +34,7 @@ fn config() -> TransformerConfig {
         rope_theta: 10000.0,
         max_seq_len: 8,
         tie_word_embeddings: false,
+        hybrid: None,
     }
 }
 fn hf() -> Value {
@@ -546,11 +547,16 @@ fn sentinel_absent_and_valid_optional_biases_work_in_every_loader() {
     let base = source(None);
     let plain = archive(&base);
     let a = QCoreModel::from_qmf(&plain, config()).unwrap();
-    assert!(
-        a.layers[0].q_bias.is_none()
-            && a.layers[0].k_bias.is_none()
-            && a.layers[0].v_bias.is_none()
-    );
+    let LayerOperator::Attention {
+        q_bias,
+        k_bias,
+        v_bias,
+        ..
+    } = &a.layers[0].operator
+    else {
+        panic!("expected attention layer");
+    };
+    assert!(q_bias.is_none() && k_bias.is_none() && v_bias.is_none());
     let no_bias_logits = stream(&base, false).unwrap().eval_logits;
     let logits = |model: &QCoreModel| {
         let mut cache = KvCache::new(1);
@@ -569,10 +575,19 @@ fn sentinel_absent_and_valid_optional_biases_work_in_every_loader() {
         let valid = archive(&bytes);
         let memory = QCoreModel::from_qmf(&valid, config()).unwrap();
         let file = QCoreModel::from_qmf_reader(&mut reader(encoded(&valid)), config()).unwrap();
+        let LayerOperator::Attention {
+            q_bias: mq,
+            k_bias: mk,
+            v_bias: mv,
+            ..
+        } = &memory.layers[0].operator
+        else {
+            panic!("expected attention layer");
+        };
         let actual = match projection {
-            "q" => &memory.layers[0].q_bias,
-            "k" => &memory.layers[0].k_bias,
-            _ => &memory.layers[0].v_bias,
+            "q" => mq,
+            "k" => mk,
+            _ => mv,
         };
         assert_eq!(actual.as_ref().unwrap().len(), len);
         let m = logits(&memory);

@@ -1388,6 +1388,7 @@ fn run_infer_demo(args: Vec<String>) -> ExitCode {
         rope_theta: 10_000.0,
         max_seq_len: 32,
         tie_word_embeddings: false,
+        hybrid: None,
     };
     let model_bytes = generate_synthetic_llama_safetensors(&cfg, 4, 2026).unwrap();
     let budget = PayloadBudget::default();
@@ -2521,6 +2522,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             rope_theta: 10_000.0,
             max_seq_len: 64,
             tie_word_embeddings: false,
+            hybrid: None,
         };
         let bytes = generate_synthetic_llama_safetensors(&cfg, 6, 2026).unwrap();
         let budget = PayloadBudget::default();
@@ -2641,12 +2643,22 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             "List three benefits of running local neural models in Rust: 1. Complete data privacy. 2. Memory safety without garbage collection pauses. 3. Direct hardware efficiency.",
         ),
     ];
+    let encode_eval_or_cal = |text: &str| -> Vec<usize> {
+        let mut ids: Vec<usize> = tok.encode(text).into_iter().map(|id| id as usize).collect();
+        if tok.supports_liquid_chat()
+            && let Some(bos) = tok.bos_token_id().map(|id| id as usize)
+            && ids.first().copied() != Some(bos)
+        {
+            ids.insert(0, bos);
+        }
+        ids
+    };
     let examples: Vec<qml_behavior::CapabilityExample> = raw_prompts
         .iter()
         .map(|(cat, lbl, text)| qml_behavior::CapabilityExample {
             category: *cat,
             label: (*lbl).to_owned(),
-            tokens: tok.encode(text).into_iter().map(|id| id as usize).collect(),
+            tokens: encode_eval_or_cal(text),
         })
         .collect();
     let sample_prompt = tok.format_chat_prompt(
@@ -2676,7 +2688,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     ];
     let cal_seqs: Vec<Vec<usize>> = cal_texts
         .iter()
-        .map(|t| tok.encode(t).into_iter().map(|id| id as usize).collect())
+        .map(|t| encode_eval_or_cal(t))
         .collect();
     let eval_seqs: Vec<Vec<usize>> = examples.iter().map(|ex| ex.tokens.clone()).collect();
 
@@ -2692,7 +2704,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         let source =
             qml_model::SafetensorsSource::open(&model_p, &budget).map_err(std::io::Error::other)?;
         let mut sha = qml_core::Sha256::new();
-        sha.update(b"AEGIS-cache-v2-f32-hessian64");
+        sha.update(b"AEGIS-cache-v3-liquid-bos-hessian64");
         sha.update(
             cfg.execution_identity()
                 .map_err(std::io::Error::other)?

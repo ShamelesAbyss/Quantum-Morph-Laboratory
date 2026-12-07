@@ -1,5 +1,5 @@
-//! Admission for the two existing decoder families, not a universal HF adapter.
-use crate::{RuntimeError, TransformerConfig};
+//! Admission for decoder and Liquid hybrid families, not a universal HF adapter.
+use crate::{ArchitectureFamily, HybridConfig, LayerKind, RuntimeError, TransformerConfig};
 use serde::{
     Deserialize, Deserializer,
     de::{Error, MapAccess, Visitor},
@@ -44,6 +44,30 @@ struct RopeConfig {
     extra: BTreeMap<String, Value>,
 }
 
+enum RopeParametersField {
+    Flat(RopeConfig),
+    PerLayer(BTreeMap<String, RopeConfig>),
+}
+
+impl<'de> Deserialize<'de> for RopeParametersField {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = unique_extra(deserializer)?;
+        let is_per_layer = map.keys().any(|k| {
+            matches!(k.as_str(), "full_attention" | "sliding_attention")
+        });
+        let raw = Value::Object(map.into_iter().collect());
+        if is_per_layer {
+            serde_json::from_value::<BTreeMap<String, RopeConfig>>(raw)
+                .map(Self::PerLayer)
+                .map_err(D::Error::custom)
+        } else {
+            serde_json::from_value::<RopeConfig>(raw)
+                .map(Self::Flat)
+                .map_err(D::Error::custom)
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct HfConfig {
     model_type: Option<String>,
@@ -53,17 +77,22 @@ struct HfConfig {
     intermediate_size: usize,
     num_hidden_layers: usize,
     num_attention_heads: usize,
+    num_heads: Option<usize>,
     #[serde(default)]
     num_key_value_heads: KvHeads,
     head_dim: Option<usize>,
     hidden_act: Option<String>,
     rms_norm_eps: Option<f64>,
+    norm_eps: Option<f64>,
+    block_norm_eps: Option<f64>,
     rope_theta: Option<f64>,
     max_position_embeddings: Option<usize>,
     #[serde(default)]
     tie_word_embeddings: bool,
+    #[serde(default)]
+    tie_embedding: bool,
     rope_scaling: Option<RopeConfig>,
-    rope_parameters: Option<RopeConfig>,
+    rope_parameters: Option<RopeParametersField>,
     partial_rotary_factor: Option<f64>,
     rotary_dim: Option<usize>,
     #[serde(default)]
@@ -78,6 +107,31 @@ struct HfConfig {
     attention_bias: bool,
     #[serde(default)]
     mlp_bias: bool,
+    // Liquid LFM2 / LFM3 / LFM2-MoE parameters
+    #[serde(rename = "conv_L_cache")]
+    conv_l_cache: Option<usize>,
+    #[serde(default)]
+    conv_bias: bool,
+    conv_dim: Option<usize>,
+    #[serde(default)]
+    block_auto_adjust_ff_dim: bool,
+    block_ffn_dim_multiplier: Option<f64>,
+    block_multiple_of: Option<usize>,
+    block_dim: Option<usize>,
+    block_ff_dim: Option<usize>,
+    block_use_swiglu: Option<bool>,
+    use_pos_enc: Option<bool>,
+    #[serde(default)]
+    use_sandwich_norm: bool,
+    num_dense_layers: Option<usize>,
+    num_experts: Option<usize>,
+    num_experts_per_tok: Option<usize>,
+    moe_intermediate_size: Option<usize>,
+    #[serde(default)]
+    norm_topk_prob: bool,
+    routed_scaling_factor: Option<f64>,
+    #[serde(default)]
+    use_expert_bias: bool,
     #[serde(flatten, deserialize_with = "unique_extra")]
     extra: BTreeMap<String, Value>,
 }
@@ -119,8 +173,13 @@ fn require_unit(value: f64, name: &str) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+fn is_liquid_family(family: &str) -> bool {
+    matches!(family, "lfm2" | "lfm2_moe" | "lfm3")
+}
+
 /// Only explicitly classified metadata may be ignored. Unknown computation controls fail closed.
-fn validate_extra(extra: &BTreeMap<String, Value>) -> Result<(), RuntimeError> {
+fn validate_extra(extra: &BTreeMap<String, Value>, family: &str) -> Result<(), RuntimeError> {
+    let liquid = is_liquid_family(family);
     for (name, value) in extra {
         match name.as_str() {
             "_name_or_path"
@@ -150,14 +209,31 @@ fn validate_extra(extra: &BTreeMap<String, Value>) -> Result<(), RuntimeError> {
             | "_attn_implementation"
             | "_attn_implementation_internal"
             | "_attn_implementation_autoset" => {}
+            "block_mlp_init_scale"
+            | "block_out_init_scale"
+            | "block_use_xavier_init"
+            | "conv_use_xavier_init"
+            | "full_attn_idxs"
+                if liquid => {}
+            "auto_map" if family == "lfm3" => {
+                let obj = value
+                    .as_object()
+                    .ok_or_else(|| invalid("lfm3 auto_map must be an object"))?;
+                for (k, v) in obj {
+                    let s = v
+                        .as_str()
+                        .ok_or_else(|| invalid(format!("lfm3 auto_map.{k} must be a string")))?;
+                    if !s.contains("lfm3") {
+                        return Err(invalid(format!("unsupported lfm3 auto_map target {s:?}")));
+                    }
+                }
+            }
             "attention_dropout" | "hidden_dropout" | "hidden_dropout_prob" => {
-                // Dropout is disabled in inference, but malformed rates are still rejected.
                 if !value.is_null() && !(0.0..=1.0).contains(&number(value, name)?) {
                     return Err(invalid(format!("{name} must be in [0, 1]")));
                 }
             }
             "pretraining_tp" => {
-                // Partitioning the same stored weights does not change this decoder's mathematics.
                 if !value.is_null() && value.as_u64().is_none_or(|v| v == 0) {
                     return Err(invalid("pretraining_tp must be a positive integer"));
                 }
@@ -209,6 +285,8 @@ fn validate_rope(
     value: &RopeConfig,
     name: &str,
     theta: &mut Option<f64>,
+    allow_partial_rotary: bool,
+    partial_out: &mut Option<f64>,
 ) -> Result<(), RuntimeError> {
     if let (Some(a), Some(b)) = (&value.legacy_type, &value.rope_type)
         && a != b
@@ -220,7 +298,6 @@ fn validate_rope(
         .as_deref()
         .or(value.legacy_type.as_deref())
         .unwrap_or("default");
-    // Linear scaling by exactly one is the identity; all other non-default variants are active.
     if kind != "default" && !(kind == "linear" && value.factor == Some(1.0)) {
         return Err(invalid(format!(
             "unsupported active {name} rope_type {kind:?}"
@@ -228,11 +305,22 @@ fn validate_rope(
     }
     for (key, factor) in [
         ("factor", value.factor),
-        ("partial_rotary_factor", value.partial_rotary_factor),
         ("attention_factor", value.attention_factor),
     ] {
         if let Some(factor) = factor {
             require_unit(factor, &format!("{name}.{key}"))?;
+        }
+    }
+    if let Some(partial) = value.partial_rotary_factor {
+        if allow_partial_rotary {
+            if !partial.is_finite() || partial <= 0.0 || partial > 1.0 {
+                return Err(invalid(format!("{name}.partial_rotary_factor must be in (0, 1]")));
+            }
+            if partial < 1.0 {
+                *partial_out = Some(partial);
+            }
+        } else {
+            require_unit(partial, &format!("{name}.partial_rotary_factor"))?;
         }
     }
     if let Some(nested) = value.rope_theta {
@@ -265,6 +353,9 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             "Qwen2ForCausalLM" => Some("qwen2"),
             "Qwen3ForCausalLM" => Some("qwen3"),
             "MistralForCausalLM" => Some("mistral"),
+            "Lfm2ForCausalLM" => Some("lfm2"),
+            "Lfm2MoeForCausalLM" => Some("lfm2_moe"),
+            "Lfm3ForCausalLM" => Some("lfm3"),
             _ => return Err(invalid(format!("unsupported architecture {name:?}"))),
         },
         Some(_) => {
@@ -274,11 +365,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         }
     };
     let family = match (raw.model_type.as_deref(), from_arch) {
-        (Some(model @ ("llama" | "qwen2" | "qwen3" | "mistral")), arch)
-            if arch.is_none_or(|arch| arch == model) =>
-        {
-            model
-        }
+        (
+            Some(model @ ("llama" | "qwen2" | "qwen3" | "mistral" | "lfm2" | "lfm2_moe" | "lfm3")),
+            arch,
+        ) if arch.is_none_or(|arch| arch == model) => model,
         (None, Some(arch)) => arch,
         (None, None) => {
             return Err(invalid(
@@ -291,12 +381,20 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             ));
         }
     };
+    let liquid = is_liquid_family(family);
+
     if raw
         .hidden_act
         .as_deref()
         .is_some_and(|act| !matches!(act, "silu" | "swish"))
     {
         return Err(invalid("only SiLU (swish) activation is supported"));
+    }
+    if raw.block_use_swiglu == Some(false) {
+        return Err(invalid("only SwiGLU MLP is supported in Liquid models"));
+    }
+    if raw.use_pos_enc == Some(false) {
+        return Err(invalid("disabling rotary position encoding is unsupported"));
     }
     if raw.attention_bias || raw.mlp_bias {
         return Err(invalid(
@@ -309,20 +407,186 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
     if let Some(factor) = raw.partial_rotary_factor {
         require_unit(factor, "partial_rotary_factor")?;
     }
-    validate_extra(&raw.extra)?;
-    let mut theta = raw.rope_theta;
-    for (name, value) in [
-        ("rope_scaling", &raw.rope_scaling),
-        ("rope_parameters", &raw.rope_parameters),
-    ] {
-        if let Some(value) = value {
-            validate_rope(value, name, &mut theta)?;
-        }
+    if !liquid
+        && (raw.conv_l_cache.is_some()
+            || raw.conv_bias
+            || raw.use_sandwich_norm
+            || raw.num_experts.is_some()
+            || raw.num_dense_layers.is_some()
+            || raw.moe_intermediate_size.is_some())
+    {
+        return Err(invalid(
+            "Liquid hybrid/MoE parameters are only supported for lfm2/lfm2_moe/lfm3 models",
+        ));
     }
+    if let Some(nh) = raw.num_heads
+        && nh != raw.num_attention_heads
+    {
+        return Err(invalid("conflicting num_heads and num_attention_heads"));
+    }
+    if let Some(bd) = raw.block_dim
+        && bd != raw.hidden_size
+    {
+        return Err(invalid("conflicting block_dim and hidden_size"));
+    }
+    if let Some(cd) = raw.conv_dim
+        && cd != raw.hidden_size
+    {
+        return Err(invalid("conv_dim must match hidden_size"));
+    }
+    if let Some(bfd) = raw.block_ff_dim
+        && bfd != raw.intermediate_size
+    {
+        return Err(invalid("conflicting block_ff_dim and intermediate_size"));
+    }
+
+    validate_extra(&raw.extra, family)?;
+
+    let mut theta = raw.rope_theta;
+    let mut full_partial_rotary = None;
+    let mut sliding_theta = None;
+
+    if let Some(rs) = &raw.rope_scaling {
+        validate_rope(rs, "rope_scaling", &mut theta, false, &mut full_partial_rotary)?;
+    }
+    match &raw.rope_parameters {
+        Some(RopeParametersField::Flat(rp)) => {
+            validate_rope(
+                rp,
+                "rope_parameters",
+                &mut theta,
+                family == "lfm3",
+                &mut full_partial_rotary,
+            )?;
+        }
+        Some(RopeParametersField::PerLayer(map)) => {
+            if family != "lfm3" {
+                return Err(invalid(
+                    "per-layer rope_parameters maps are only supported for lfm3 models",
+                ));
+            }
+            for (k, v) in map {
+                match k.as_str() {
+                    "full_attention" => validate_rope(
+                        v,
+                        "rope_parameters.full_attention",
+                        &mut theta,
+                        true,
+                        &mut full_partial_rotary,
+                    )?,
+                    "sliding_attention" => {
+                        let mut dummy_partial = None;
+                        validate_rope(
+                            v,
+                            "rope_parameters.sliding_attention",
+                            &mut sliding_theta,
+                            false,
+                            &mut dummy_partial,
+                        )?;
+                    }
+                    _ => {
+                        return Err(invalid(format!(
+                            "unsupported per-layer rope_parameters key {k:?}"
+                        )));
+                    }
+                }
+            }
+        }
+        None => {}
+    }
+
+    let rms_norm_eps = match (raw.rms_norm_eps, raw.norm_eps, raw.block_norm_eps) {
+        (Some(a), Some(b), _) if (a - b).abs() > 1e-12 => {
+            return Err(invalid("conflicting rms_norm_eps and norm_eps"));
+        }
+        (Some(a), _, Some(c)) if (a - c).abs() > 1e-12 => {
+            return Err(invalid("conflicting rms_norm_eps and block_norm_eps"));
+        }
+        (_, Some(b), Some(c)) if (b - c).abs() > 1e-12 => {
+            return Err(invalid("conflicting norm_eps and block_norm_eps"));
+        }
+        (a, b, c) => a.or(b).or(c).unwrap_or(if family == "mistral" || liquid {
+            1e-5
+        } else {
+            1e-6
+        }),
+    };
+
+    let intermediate_size = if liquid && raw.block_auto_adjust_ff_dim {
+        let shrunk = ((2usize.saturating_mul(raw.intermediate_size)) / 3) as f64
+            * raw.block_ffn_dim_multiplier.unwrap_or(1.0);
+        let mult = raw.block_multiple_of.unwrap_or(256).max(1);
+        (shrunk as usize).div_ceil(mult) * mult
+    } else {
+        raw.intermediate_size
+    };
+
+    let hybrid = if liquid {
+        let arch_family = match family {
+            "lfm2" => ArchitectureFamily::Lfm2,
+            "lfm2_moe" => ArchitectureFamily::Lfm2Moe,
+            "lfm3" => ArchitectureFamily::Lfm3,
+            _ => unreachable!(),
+        };
+        let raw_types = raw.layer_types.as_ref().ok_or_else(|| {
+            invalid("Liquid lfm2/lfm2_moe/lfm3 models require explicit layer_types")
+        })?;
+        if raw_types.len() != raw.num_hidden_layers {
+            return Err(invalid(
+                "layer_types length must equal num_hidden_layers",
+            ));
+        }
+        let mut parsed_types = Vec::with_capacity(raw_types.len());
+        for kind in raw_types {
+            match kind.as_str() {
+                "conv" => parsed_types.push(LayerKind::Conv),
+                "full_attention" => parsed_types.push(LayerKind::FullAttention),
+                "sliding_attention" if family == "lfm3" => {
+                    parsed_types.push(LayerKind::SlidingAttention);
+                }
+                _ => {
+                    return Err(invalid(format!(
+                        "unsupported layer_type {kind:?} for {family}"
+                    )));
+                }
+            }
+        }
+        let conv_l_cache = raw.conv_l_cache.unwrap_or(if family == "lfm3" { 7 } else { 3 });
+        let sw = if parsed_types.contains(&LayerKind::SlidingAttention) {
+            raw.sliding_window
+        } else {
+            None
+        };
+        Some(HybridConfig {
+            family: arch_family,
+            layer_types: parsed_types,
+            conv_l_cache,
+            conv_bias: raw.conv_bias,
+            sliding_window: sw,
+            use_sandwich_norm: raw.use_sandwich_norm,
+            full_attn_partial_rotary_factor: full_partial_rotary,
+            sliding_attn_rope_theta: sliding_theta,
+            has_attn_output_gate: family == "lfm3",
+            num_dense_layers: if family == "lfm2_moe" {
+                raw.num_dense_layers.unwrap_or(2)
+            } else {
+                raw.num_hidden_layers
+            },
+            num_experts: raw.num_experts.unwrap_or(0),
+            num_experts_per_tok: raw.num_experts_per_tok.unwrap_or(0),
+            moe_intermediate_size: raw.moe_intermediate_size.unwrap_or(0),
+            norm_topk_prob: raw.norm_topk_prob,
+            routed_scaling_factor: raw.routed_scaling_factor.unwrap_or(1.0),
+            use_expert_bias: raw.use_expert_bias,
+        })
+    } else {
+        None
+    };
+
     let cfg = TransformerConfig {
         vocab_size: raw.vocab_size,
         hidden_size: raw.hidden_size,
-        intermediate_size: raw.intermediate_size,
+        intermediate_size,
         num_layers: raw.num_hidden_layers,
         num_heads: raw.num_attention_heads,
         num_kv_heads: match raw.num_key_value_heads {
@@ -332,21 +596,21 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         },
         head_dim: raw
             .head_dim
-            .filter(|_| matches!(family, "qwen3" | "mistral"))
+            .filter(|_| matches!(family, "qwen3" | "mistral" | "lfm3" | "lfm2" | "lfm2_moe"))
             .filter(|&hd| hd.saturating_mul(raw.num_attention_heads) != raw.hidden_size),
-        rms_norm_eps: raw
-            .rms_norm_eps
-            .unwrap_or(if family == "mistral" { 1e-5 } else { 1e-6 }),
-        rope_theta: theta.unwrap_or(10_000.0),
+        rms_norm_eps,
+        rope_theta: theta.unwrap_or(if liquid { 1_000_000.0 } else { 10_000.0 }),
         max_seq_len: raw.max_position_embeddings.unwrap_or(match family {
             "qwen2" | "mistral" => 32768,
             "qwen3" => 40960,
+            "lfm2" | "lfm2_moe" | "lfm3" => 128000,
             _ => 2048,
         }),
-        tie_word_embeddings: raw.tie_word_embeddings,
+        tie_word_embeddings: raw.tie_word_embeddings || raw.tie_embedding,
+        hybrid,
     };
     cfg.validate()?;
-    if !matches!(family, "qwen3" | "mistral")
+    if !matches!(family, "qwen3" | "mistral" | "lfm3" | "lfm2" | "lfm2_moe")
         && raw.head_dim.is_some_and(|dim| dim != cfg.head_dim())
     {
         return Err(invalid(
@@ -356,18 +620,20 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
     if raw.rotary_dim.is_some_and(|dim| dim != cfg.head_dim()) {
         return Err(invalid("rotary_dim must match head_dim (full-head RoPE)"));
     }
-    if let Some(types) = raw.layer_types {
-        if types.len() != cfg.num_layers || types.iter().any(|kind| kind != "full_attention") {
-            return Err(invalid(
-                "layer_types must contain one full_attention entry per layer; sliding/hybrid attention is unsupported",
-            ));
+    if !liquid {
+        if let Some(types) = raw.layer_types {
+            if types.len() != cfg.num_layers || types.iter().any(|kind| kind != "full_attention") {
+                return Err(invalid(
+                    "layer_types must contain one full_attention entry per layer; sliding/hybrid attention is unsupported",
+                ));
+            }
+        } else if (family == "mistral" && raw.sliding_window.is_some())
+            || (raw.use_sliding_window
+                && raw.sliding_window.is_some()
+                && raw.max_window_layers.unwrap_or(28) < cfg.num_layers)
+        {
+            return Err(invalid("active sliding-window attention is unsupported"));
         }
-    } else if (family == "mistral" && raw.sliding_window.is_some())
-        || (raw.use_sliding_window
-            && raw.sliding_window.is_some()
-            && raw.max_window_layers.unwrap_or(28) < cfg.num_layers)
-    {
-        return Err(invalid("active sliding-window attention is unsupported"));
     }
     Ok(cfg)
 }

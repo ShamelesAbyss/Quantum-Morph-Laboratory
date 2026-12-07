@@ -183,6 +183,7 @@ impl BpeTokenizer {
 
         let bos_token_id = vocab
             .get("<|im_start|>")
+            .or_else(|| vocab.get("<|startoftext|>"))
             .or_else(|| vocab.get("<|begin_of_text|>"))
             .or_else(|| vocab.get("<s>"))
             .or_else(|| vocab.get("<|endoftext|>"))
@@ -238,6 +239,11 @@ impl BpeTokenizer {
         self.vocab.contains_key("<|im_start|>") && self.vocab.contains_key("<|im_end|>")
     }
 
+    /// Returns true if this tokenizer uses Liquid `<|startoftext|>` prefix with ChatML markers.
+    pub fn supports_liquid_chat(&self) -> bool {
+        self.vocab.contains_key("<|startoftext|>") && self.supports_chatml()
+    }
+
     /// Returns true if this tokenizer supports Mistral `[INST]` / `[/INST]` instruct markers.
     pub fn supports_mistral_inst(&self) -> bool {
         self.vocab.contains_key("[INST]") && self.vocab.contains_key("[/INST]")
@@ -248,12 +254,17 @@ impl BpeTokenizer {
         self.vocab.contains_key("[SYSTEM_PROMPT]") && self.vocab.contains_key("[/SYSTEM_PROMPT]")
     }
 
-    /// Formats a system + user prompt into ChatML or Mistral `[INST]` when supported, else plain text.
+    /// Formats a system + user prompt into ChatML, Liquid ChatML (`<|startoftext|>`), or Mistral `[INST]`.
     pub fn format_chat_prompt(&self, system: Option<&str>, user_prompt: &str) -> String {
         if self.supports_chatml() {
+            let prefix = if self.supports_liquid_chat() {
+                "<|startoftext|>"
+            } else {
+                ""
+            };
             let sys = system.unwrap_or("You are a helpful AI assistant.");
             format!(
-                "<|im_start|>system\n{sys}<|im_end|>\n<|im_start|>user\n{user_prompt}<|im_end|>\n<|im_start|>assistant\n"
+                "{prefix}<|im_start|>system\n{sys}<|im_end|>\n<|im_start|>user\n{user_prompt}<|im_end|>\n<|im_start|>assistant\n"
             )
         } else if self.supports_mistral_inst() {
             let bos = if self.vocab.contains_key("<s>") {

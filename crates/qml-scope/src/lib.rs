@@ -58,6 +58,11 @@ pub enum LayerRole {
     VProj,
     OProj,
     QkvProj,
+    AttnGateProj,
+    ConvInProj,
+    ConvKernel,
+    ConvOutProj,
+    MoeRouter,
     GateProj,
     UpProj,
     DownProj,
@@ -76,6 +81,11 @@ impl LayerRole {
             Self::VProj => "v_proj",
             Self::OProj => "o_proj",
             Self::QkvProj => "qkv_proj",
+            Self::AttnGateProj => "attn_gate_proj",
+            Self::ConvInProj => "conv_in_proj",
+            Self::ConvKernel => "conv_kernel",
+            Self::ConvOutProj => "conv_out_proj",
+            Self::MoeRouter => "moe_router",
             Self::GateProj => "gate_proj",
             Self::UpProj => "up_proj",
             Self::DownProj => "down_proj",
@@ -86,14 +96,23 @@ impl LayerRole {
             Self::Other => "other",
         }
     }
+
+    /// Returns true if low-bit quantization of this tensor is unsafe for routing,
+    /// depthwise convolution kernels, or per-head attention gating.
+    pub fn is_protected_control_weight(self) -> bool {
+        matches!(
+            self,
+            Self::Norm | Self::Bias | Self::ConvKernel | Self::AttnGateProj | Self::MoeRouter
+        )
+    }
 }
 
-/// Infer `(layer_index, LayerRole)` from standard Hugging Face / GGML tensor names.
+/// Infer `(layer_index, LayerRole)` from standard Hugging Face / GGML / Liquid tensor names.
 pub fn classify_tensor_name(name: &str) -> (Option<usize>, LayerRole) {
     let lower = name.to_ascii_lowercase();
     let layer_index = extract_layer_index(&lower);
 
-    if lower.ends_with(".bias") || lower == "bias" {
+    if lower.ends_with(".bias") || lower == "bias" || lower.ends_with("expert_bias") {
         return (layer_index, LayerRole::Bias);
     }
     if lower.contains("embed_tokens")
@@ -108,6 +127,21 @@ pub fn classify_tensor_name(name: &str) -> (Option<usize>, LayerRole) {
     }
     if lower.contains("norm") || lower.contains("ln_") || lower.contains("ln_f") {
         return (layer_index, LayerRole::Norm);
+    }
+    if lower.contains(".conv.conv.") {
+        return (layer_index, LayerRole::ConvKernel);
+    }
+    if lower.contains(".conv.in_proj.") {
+        return (layer_index, LayerRole::ConvInProj);
+    }
+    if lower.contains(".conv.out_proj.") {
+        return (layer_index, LayerRole::ConvOutProj);
+    }
+    if lower.contains("self_attn.gate_proj") {
+        return (layer_index, LayerRole::AttnGateProj);
+    }
+    if lower.contains("feed_forward.gate.") || lower.ends_with(".gate.weight") {
+        return (layer_index, LayerRole::MoeRouter);
     }
     if lower.contains("qkv") || lower.contains("c_attn") {
         return (layer_index, LayerRole::QkvProj);

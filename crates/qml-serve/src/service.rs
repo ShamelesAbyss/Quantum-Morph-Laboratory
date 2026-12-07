@@ -391,6 +391,14 @@ impl CoreInferenceService {
         self.config.max_seq_len
     }
 
+    pub fn sparse_telemetry(&self) -> Option<qml_runtime::SparseMoeTelemetrySnapshot> {
+        if self.config.family() == qml_runtime::ArchitectureFamily::Lfm2Moe {
+            Some(self.model.sparse_telemetry())
+        } else {
+            None
+        }
+    }
+
     pub fn kv_cache_mode(&self) -> KvCacheMode {
         self.kv_mode
     }
@@ -1109,6 +1117,9 @@ fn encode_chat_prompt(
             formatted.push_str("[/INST]");
         }
     } else {
+        if tokenizer.supports_liquid_chat() {
+            formatted.push_str("<|startoftext|>");
+        }
         if let Some(system) = system_prompt.as_deref().filter(|text| !text.is_empty()) {
             formatted.push_str("<|im_start|>system\n");
             formatted.push_str(system);

@@ -428,14 +428,17 @@ mod tests {
     }
     #[test]
     fn readme_picture_srcset_must_resolve_exact_local_assets() {
+        let root = option_env!("CARGO_MANIFEST_DIR")
+            .map(|s| Path::new(s).join("../.."))
+            .unwrap_or_else(|| PathBuf::from("."));
         let valid = format!(
             "Compiled executables, portable packages, source archives, release notes and SHA-256 checksums\n<picture><source srcset=\"assets/brand/qml-logo-dark.svg\"/></picture>\n\n{MEMORIAL}"
         );
-        assert!(validate_readme(Path::new("."), &valid).is_ok());
+        assert!(validate_readme(&root, &valid).is_ok());
         let broken = format!(
             "Compiled executables, portable packages, source archives, release notes and SHA-256 checksums\n<picture><source srcset=\"assets/brand/does-not-exist.svg\"/></picture>\n\n{MEMORIAL}"
         );
-        assert!(validate_readme(Path::new("."), &broken).is_err());
+        assert!(validate_readme(&root, &broken).is_err());
     }
     #[test]
     fn repository_documentation_is_compliant() {

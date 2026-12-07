@@ -48,8 +48,8 @@ All CHIMERA Liquid repositories are published under upstream **`LFM Open License
 |---|---|---|---|
 | `ShamelesAbyss/LFM2.5-350M-QMF` | `8c484e2181fdf6672d35e6fb9eac29034db03e6d` | Yes / Yes | `int3_hadamard.qmf` (`144,286,004 B`), `qmr-300.qmf` (`132,914,351 B`), `qmr-275.qmf` (`121,847,897 B`) |
 | `ShamelesAbyss/LFM3-1.7B-QMF` | `d75438090a85b82d4901d78edaf735e4240b1440` | Yes / Yes | `int3_hadamard.qmf` (`704,368,568 B`), `qmr-275.qmf` (`594,266,330 B`), `qmr-250.qmf` (`540,240,386 B`) |
-| `ShamelesAbyss/LFM2.5-8B-A1B-QMF` | *Not yet created* | Pending | `int3_hadamard.qmf` forged locally; `qmr-225` / `qmr-175-v2` running & preserved locally |
-| `ShamelesAbyss/LFM2.5-24B-A2B-QMF` | *Not yet created* | Pending | Source weights `8/10` shards complete & `2/10` `.part` shards preserved locally |
+| `ShamelesAbyss/LFM2.5-8B-A1B-QMF` | *Not yet created* | Pending | `int3_hadamard.qmf` (`3,443,965,550 B`) & `qmr-225.qmf` (`2,381,578,294 B`) forged locally; `qmr-175-v2` running & preserved |
+| `ShamelesAbyss/LFM2.5-24B-A2B-QMF` | *Not yet created* | Pending | All **`18/18` source files (`44.669 GiB`)** downloaded & size-verified locally (`10/10` shards complete) |
 
 ---
 
@@ -63,21 +63,21 @@ All CHIMERA Liquid repositories are published under upstream **`LFM Open License
 
 ## 5. Preserved Local Models, Active Background Processes & Selective CLEANSLATE-II
 
-### Active Operations at Handover (Left Undisturbed — Zero Corrupted Writes)
-1. **`task-7323` (`qml.exe` PID `3680`, `2.64 GiB` RAM, `14,085s` CPU):** Running BOS-calibrated `resonance-ladder --profiles int3,qmr-225,qmr-175-v2 --backend gpu-hybrid --kv-cache int8` for `LFM2.5-8B-A1B`. `_ref_logits.qref` (`87,552,912 B`) and `int3_hadamard.qmf` (`3,443,965,550 B`) are complete on disk.
-2. **`task-7115` (`download_hf_pinned.py --workers 4`):** Downloading `LiquidAI/LFM2.5-24B-A2B@3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2`. `8/10` shards (`00001`–`00007`, `00010`) + metadata complete (`35.44 GiB` on disk); `00008` and `00009` resuming via `.part`.
+### Active & Completed Operations at Final Handover
+1. **`task-7323` (`qml.exe` PID `3680`, `2.59 GiB` RAM, `28,194s` CPU):** Running the final profile (`qmr-175-v2`) of BOS-calibrated `resonance-ladder --profiles int3,qmr-225,qmr-175-v2 --backend gpu-hybrid --kv-cache int8` for `LFM2.5-8B-A1B`. `_ref_logits.qref` (`87,552,912 B`), `int3_hadamard.qmf` (`3,443,965,550 B`), and **`qmr-225.qmf` (`2,381,578,294 B`)** are already complete on disk.
+2. **`task-7115` (`download_hf_pinned.py --workers 4`) — COMPLETED (`exit code 0`):** All **`18/18` files (`44.669 GiB`)** of `LiquidAI/LFM2.5-24B-A2B@3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2` (`10/10` Safetensors shards + metadata) finished downloading and passed byte-size verification! Ready immediately for quantized ladder compression without re-downloading.
 
 ### Exact Preserved Local Directories (DO NOT DELETE UNTIL ARCHIVED ON HF)
-- **`D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B\`** (`35.44 GiB` current, `44.669 GiB` full) — Pinned flagship source checkpoint & `.part` shards.
+- **`D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B\`** (**`44.669 GiB` complete**, `18/18` files) — Pinned flagship source checkpoint (`10/10` shards verified).
 - **`D:\QML-CHIMERA\original-models\LFM2.5-8B-A1B\`** (`15.79 GiB`) — Source weights & metadata (`LFM Open License v1.0`).
-- **`D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B\`** (`19.06 GiB`) — `LFM2.5-8B-A1B-BF16.qmf` (`16.94 GB`), `_ref_logits.qref`, `int3_hadamard.qmf` (`3.44 GB`), plus active QMR ladder outputs.
+- **`D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B\`** — `LFM2.5-8B-A1B-BF16.qmf` (`16,936,552,864 B`), `_ref_logits.qref` (`87,552,912 B`), `int3_hadamard.qmf` (`3,443,965,550 B`), `qmr-225.qmf` (`2,381,578,294 B`), plus active `qmr-175-v2` work.
 
 ### Selective CLEANSLATE-II Storage Recovery Table
 
 | Drive / Path | Before Cleanup | After Cleanup | Recovered | Action Taken |
 |---|---:|---:|---:|---|
 | **`C:` Free / Used** | `159.68 GiB` free (`792.12 GiB` used) | **`176.05 GiB` free** (`775.75 GiB` used) | **`+16.37 GiB`** | Cleared `target\debug` (`15.4 GiB`), `target\release\{incremental,deps,build,.fingerprint}`, helper `target\*.exe/*.pdb` (preserved `target\release\{qml.exe,qml-desktop.exe}` = `0.061 GiB`) |
-| **`D:` Free / Used** | `499.71 GiB` free (`454.15 GiB` used) | `499.52 GiB` free (`454.34 GiB` used) | `~0.01 GiB` freed *(offset by active shard stream)* | Removed stale `D:\QML-HF-PUBLISH` staging (`0.01 GiB`); preserved all active `8B-A1B` (`34.85 GiB`) & `24B-A2B` (`35.44 GiB`) weights |
+| **`D:` Free / Used** | `499.71 GiB` free (`454.15 GiB` used) | `493.19 GiB` free (`460.66 GiB` used) | `~0.01 GiB` freed *(offset by completed 24B + QMR-225 artifacts)* | Removed stale `D:\QML-HF-PUBLISH` staging (`0.01 GiB`); preserved complete `24B-A2B` (`44.67 GiB`) & active `8B-A1B` (`qmr-225` + `int3`) |
 
 ---
 

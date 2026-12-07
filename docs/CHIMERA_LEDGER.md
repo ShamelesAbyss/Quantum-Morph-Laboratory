@@ -11,8 +11,8 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `LiquidAI/LFM2.5-350M` | **Complete** (`9921cd4d82c0`) | **PASS** (NumPy oracle + CPU/GPU greedy parity; `BF16` `6/12`, `36.65 tok/s`) | `3.256 bpp` (`1/12`, `ppl 2.060x`, `40.5%` top1) | `QMR-300` (`3.000 bpp`, `0/12`, `ppl 3.197x`), `QMR-275` (`2.750 bpp`, `0/12`, `ppl 1.226x`) | **Published & Verified** ([LFM2.5-350M-QMF](https://huggingface.co/ShamelesAbyss/LFM2.5-350M-QMF) `8c484e21`) | **Archived & Local Reclaimed** |
 | `LiquidAI/LFM3-1.7B` | **Complete** (`f382538cba9c`) | **PASS** (NumPy oracle + `<think>` trace stripping; `BF16` `9/12`, `12.23 tok/s`) | `3.259 bpp` (`5/12`, `ppl 1.293x`, `77.2%` top1) | `QMR-275` (`3/12`, `ppl 1.978x`), `QMR-250` (`2/12`, `ppl 3.231x`); `QMR-225/200-v2` withheld (`0/12`) | **Published & Verified** ([LFM3-1.7B-QMF](https://huggingface.co/ShamelesAbyss/LFM3-1.7B-QMF) `d7543809`) | **Archived & Local Reclaimed** |
-| `LiquidAI/LFM2.5-8B-A1B` | **Complete** (`dd83f5cb02aa`) | **PASS** (`BF16` **`11/12`**, `0` loops, `5.11 GiB` cap) | `3.254 bpp` (`1.031x` PPL, `54.4%` top-1, `2.95 tok/s`) | `QMR-225` (`2.250 bpp`, `1.692x` PPL, `52.6%` top-1); `QMR-175-v2` collapsed (`35.59x`) | Queued (`int3` + `qmr-225` ready locally) | Ladder Complete (Preserved) |
-| `LiquidAI/LFM2.5-24B-A2B` | **Complete** (`3dc4cd09c9a2`) | Deferred (Continuity) | Queued (Continuity) | Queued (Continuity) | Queued | Shards Downloading & Preserved (`task-7115`) |
+| `LiquidAI/LFM2.5-8B-A1B` | **Complete** (`dd83f5cb02aa`) | **PASS** (`BF16` **`11/12`**, `0` loops, `5.11 GiB` cap) | `3.254 bpp` (**`7/12`**, `6.47 tok/s`, `1.031x` PPL) | `QMR-225` (`2.250 bpp`, **`7/12`**, `1` loop, `5.21 tok/s`, `5/12` Chimera); `QMR-175-v2` withheld (`35.59x`) | **Published & Verified** ([LFM2.5-8B-A1B-QMF](https://huggingface.co/ShamelesAbyss/LFM2.5-8B-A1B-QMF) `6bfa3583`) | **Archived & Local Reclaimed** |
+| `LiquidAI/LFM2.5-24B-A2B` | **Complete** (`3dc4cd09c9a2`) | Deferred (Continuity) | Queued (Continuity) | Queued (Continuity) | Queued | **Downloaded (`18/18` files, `44.669 GiB`) & Preserved** |
 | `LiquidAI/LFM3-VL-2B` | **Complete** (`2c4698d322e0`) | Experimental (`vision.rs` 4/4 tests) | Deferred | Deferred | Deferred | Code Ready / Live Parity Deferred |
 | `LiquidAI/LFM3-Audio-2B` | **Complete** (`58b8831d765f`) | Audit | Pending | Pending | Pending | Audit in Milestone 4 |
 | `LiquidAI/LFM3-Omni-2B` | **Complete** (`8a1db8d1217a`) | Audit | Pending | Pending | Pending | Audit in Milestone 4 |
@@ -54,14 +54,18 @@
 ---
 
 ### 3. `LiquidAI/LFM2.5-8B-A1B` (`sha=dd83f5cb02aa2938b66bba9a9998d38d0517c1f3`, `lfm2_moe`, `LFM Open License v1.0`)
+- **HF Repository:** `https://huggingface.co/ShamelesAbyss/LFM2.5-8B-A1B-QMF` (commit `6bfa3583dabd864df17c8feb2c72a6f474312707`, verified remote LFS SHA-256 + Collection item)
 - **Hardware Runtime:** `WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)`, `89/89` GPU ops (`0` CPU ops), `kv=int8`, `ctx=8192`, ChatML + BOS `<|startoftext|>` enabled, `32` experts top-`4`, `num_dense_layers=2`.
-- **Sparse MoE Telemetry (`lfm2.5-8b-a1b-bf16.json`):** `1,685,666,496 / 8,467,856,064` active parameters/token (`19.91%`), `241,560` experts evaluated vs `1,690,920` skipped (`1:7` active ratio), `65.79%` LRU GPU expert cache hit rate bounded at `5,108,673,408 / 5,114,744,304` bytes.
+- **Sparse MoE Telemetry:**
+  - `BF16`: `1,685,666,496 / 8,467,856,064` active parameters/token (`19.91%`), `241,560` experts evaluated vs `1,690,920` skipped, `65.79%` LRU GPU expert cache hit rate bounded at `5,108.67 / 5,114.74 MiB`.
+  - `INT3 GPTQ` (`int3_hadamard.qmf`): `99.74%` GPU expert cache hit rate (`271,921` hits / `703` misses, `2,998.8 / 5,964.7 MiB` budget).
+  - `QMR-225 GPTQ` (`qmr-225.qmf`): `99.77%` GPU expert cache hit rate (`306,417` hits / `703` misses on `titan-suite-v1`; `304,217` hits / `703` misses on `chimera-suite-v1`, `1,920.5 / 5,898.2 MiB` budget).
 
-| Artifact | Policy / Method | Size (Bytes) | Effective bpp | `titan-suite-v1` / Ladder PPL Ratio | Top-1 | Loops / Status | Mean Decode / Gen |
-| :--- | :--- | ---: | ---: | :--- | ---: | :--- | :--- |
-| `LFM2.5-8B-A1B-BF16.qmf` | Uncompressed BF16 | `16,936,552,864` | `16.001` | **`11/12 (91.7%)`**, `1.000x` | `100.0%` | `0` loops (sole fail: case 6 `'x'` in `<think>`) | `0.75 tok/s` |
-| `int3_hadamard.qmf` | Conventional INT3 (BOS GPTQ) | `3,443,965,550` | `3.254` | **`1.031x`** (`ref 69.33 -> 71.50`) | `54.4%` | Ready for `titan-suite-v1` + HF publish | `4.12` eval / `2.95` gen |
-| `qmr-225.qmf` | QMR-225 (Liquid/MoE GPTQ) | `2,381,578,294` | `2.250` | **`1.692x`** (`ref 69.33 -> 117.28`) | `52.6%` | Ready for `titan-suite-v1` + HF publish | `4.02` eval / `2.24` gen |
-| `qmr-175-v2.qmf` *(withhold)* | QMR-175-v2 (Liquid/MoE GPTQ) | `1,852,256,772` | `1.750` | `35.592x` (`2467.52`) | `15.8%` | `catastrophic_failure: true` (`" a a a..."`) — **withhold** | `4.42` eval / `2.41` gen |
+| Artifact | Policy / Method | Size (Bytes) | Effective bpp | `titan-suite-v1` / Ladder PPL | Loops | Mean Decode | SHA-256 |
+| :--- | :--- | ---: | ---: | :--- | ---: | ---: | :--- |
+| `BF16` Reference | Uncompressed BF16 | `16,936,552,864` | `16.001` | **`11/12 (91.7%)`**, `1.000x` | **0** | `0.75 tok/s` | — (deleted post-archive) |
+| `int3_hadamard.qmf` | Conventional INT3 (BOS GPTQ) | `3,443,965,550` | `3.254` | **`7/12 (58.3%)`**, `1.031x` | 2 | **`6.47 tok/s`** | `9c548035390bc02865402662cb8494ba9658a782f2493d704203c22df319da9f` |
+| `qmr-225.qmf` | QMR-225 (Liquid/MoE GPTQ) | `2,381,578,294` | **`2.250`** | **`7/12 (58.3%)`**, `5/12` Chimera, `1.692x` | **1** | `5.21 tok/s` | `34dd4d284fa8e94777020f831365b3dd5a4a0538dda6c40db57c346b0fa7a0dd` |
+| `qmr-175-v2.qmf` *(withheld)* | QMR-175-v2 (Liquid/MoE GPTQ) | `1,852,256,772` | `1.750` | `35.592x` PPL, `15.8%` top-1 | collapsed | `2.41` (gen) | — (withheld: `catastrophic_failure: true`) |
 
-> Ledger file: `experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-ladder.json`. Notice `QMR-225` (`2.250 bpp`, `2.22 GiB`) retains `52.6%` top-1 agreement (`0.846` final cosine) cleanly at `1.692x` PPL without loops, while `QMR-175-v2` (`1.750 bpp`) marks the MoE sub-2-bit collapse boundary and should be withheld from Hugging Face publication.
+> Ledgers: `experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-{bf16,int3,qmr225,qmr225-chimera,ladder}.json`. `QMR-225` matches `INT3` `titan-suite-v1` accuracy (`7/12`) at `30.8%` smaller size (`2.22` vs `3.21 GiB`), cuts repetition loops in half (`1` vs `2`), and holds `99.77%` GPU expert cache residency while withholding collapsed `qmr-175-v2.qmf`.

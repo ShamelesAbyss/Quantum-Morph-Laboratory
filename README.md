@@ -17,7 +17,7 @@
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
   <img src="assets/badges/platforms.svg" alt="Windows and Linux x64"/>
-  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="18 Verified QMF Models on Hugging Face"/></a>
+  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="20 Verified QMF Models on Hugging Face"/></a>
 </p>
 
 <p>
@@ -45,9 +45,10 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
 | **Native Desktop & CLI (`v0.9.0`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.9.0 Release Notes](docs/releases/v0.9.0.md) |
-| **Hugging Face QMF Collection (`18` Artifacts)** | Verified `24B`, `14B`, `7B` (`Apache-2.0`) and Liquid Hybrid `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
+| **Hugging Face QMF Collection (`20` Artifacts)** | Verified `24B`, `14B`, `7B` (`Apache-2.0`) and Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
+- `ShamelesAbyss/LFM2.5-8B-A1B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`3.21 GiB`), `qmr-225.qmf` (`2.22 GiB`) *(collapsed `qmr-175-v2.qmf` withheld)*
 - `ShamelesAbyss/LFM3-1.7B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`671.7 MiB`), `qmr-275.qmf` (`566.7 MiB`), `qmr-250.qmf` (`515.2 MiB`) *(sub-`2.50 bpp` loop failures withheld)*
 - `ShamelesAbyss/LFM2.5-350M-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`137.6 MiB`), `qmr-300.qmf` (`126.8 MiB`), `qmr-275.qmf` (`116.2 MiB`)
 - `ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF` *(Apache-2.0)* — `mistral-small-24b-qmr275.qmf` (`7.55 GiB`), `mistral-small-24b-qmr225.qmf` (`6.17 GiB`), `mistral-small-24b-int3.qmf` (`8.92 GiB`)
@@ -88,6 +89,8 @@ All measurements below were recorded natively on **Intel Core i9-14900HX · 32 G
 | Model & Variant | Architecture / Method | Complete BPP | Size | Execution Profile (`RTX 4070`) | `titan-suite-v1` | Loops | PPL Ratio |
 |---|---|---:|---:|---|---:|---:|---:|
 | **`LFM2.5-8B-A1B` `BF16`** | `lfm2_moe` (`32` exp, top-`4`) | 16.001 | 15.77 GiB | WGPU Hybrid (`89/0`, `5.11 GiB` expert cache, `65.8%` hit) | **11/12 (91.7%)** | **0** | 1.000× |
+| **`LFM2.5-8B-A1B` `INT3`** | Conventional `INT3` (BOS GPTQ) | 3.254 | 3.21 GiB | WGPU Hybrid (`89/0`, `99.7%` cache hit, `6.47 tok/s`) | **7/12 (58.3%)** | 2 | **1.031×** |
+| **`LFM2.5-8B-A1B` `QMR-225`** | Liquid/MoE-protected QMR | **2.250** | **2.22 GiB** | WGPU Hybrid (`89/0`, `99.8%` cache hit, `5.21 tok/s`) | **7/12 (58.3%)** *(5/12 Chimera)* | **1** | 1.692× |
 | **`LFM3-1.7B` `BF16`** | `lfm3` Hybrid Conv + GQA | 16.004 | 3.22 GiB | WGPU Hybrid (`154/0` GPU, `12.23 tok/s`) | **9/12 (75.0%)** | 0 | 1.000× |
 | **`LFM3-1.7B` `INT3`** | Conventional `INT3` (BOS) | 3.259 | 671.7 MiB | WGPU Hybrid (`670.2 MiB` VRAM) | **5/12 (41.7%)** | 1 | 1.293× |
 | **`LFM3-1.7B` `QMR-275`** | Liquid-protected QMR | **2.750** | 566.7 MiB | WGPU Hybrid (`565.2 MiB` VRAM) | **3/12 (25.0%)** | 2 | 1.978× |

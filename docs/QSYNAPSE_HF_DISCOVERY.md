@@ -24,6 +24,7 @@ Search is public, identifier-text search rather than semantic discovery. The cur
 
 All validated QMF-v1 artifacts across PROJECT EVENT HORIZON (`v0.6.0`), PROJECT COLOSSUS (`v0.6.5`), PROJECT TITAN (`v0.8.0`), and PROJECT CHIMERA (`v0.9.0`) are publicly archived under the **`Quantum Morph Laboratory`** Hugging Face Collection ([collection link](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)), with machine-verified LFS SHA-256 digests and sidecar inventory recorded in [`experiments/cleanslate-archival-manifest.json`](../experiments/cleanslate-archival-manifest.json) and [`experiments/chimera-archival-manifest.json`](../experiments/chimera-archival-manifest.json):
 
+- [`ShamelesAbyss/LFM2.5-8B-A1B-QMF`](https://huggingface.co/ShamelesAbyss/LFM2.5-8B-A1B-QMF) (pinned commit `6bfa3583dabd864df17c8feb2c72a6f474312707`, LFM Open License v1.0) — `int3_hadamard.qmf`, `qmr-225.qmf` *(sub-2-bit `qmr-175-v2.qmf` withheld below quality gate)*
 - [`ShamelesAbyss/LFM3-1.7B-QMF`](https://huggingface.co/ShamelesAbyss/LFM3-1.7B-QMF) (pinned commit `d75438090a85b82d4901d78edaf735e4240b1440`, LFM Open License v1.0) — `int3_hadamard.qmf`, `qmr-275.qmf`, `qmr-250.qmf` *(withholding sub-2.50 bpp loop failures)*
 - [`ShamelesAbyss/LFM2.5-350M-QMF`](https://huggingface.co/ShamelesAbyss/LFM2.5-350M-QMF) (pinned commit `8c484e2181fdf6672d35e6fb9eac29034db03e6d`, LFM Open License v1.0) — `int3_hadamard.qmf`, `qmr-300.qmf`, `qmr-275.qmf`
 

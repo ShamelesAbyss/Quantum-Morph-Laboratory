@@ -61,7 +61,10 @@ On `LiquidAI/LFM2.5-8B-A1B` (`24` layers, `2` dense + `22` 32-expert top-`4` MoE
 - **BF16 Reference (`LFM2.5-8B-A1B-BF16.qmf`, `16,936,552,864 B`, `16.001 bpp`):**
   - **`titan-suite-v1`: `11/12 (91.7%)`**, `0` repetition loops (`mean_decode = 0.75 tok/s`). The sole failure (`instruction_constraint_no_x`) occurred when the verbose `<think>` trace discussed avoiding the letter `'x'` until reaching `max_tokens = 256`.
   - **Measured `sparse_moe` Telemetry:** `1,685,666,496` active parameters/token vs `8,467,856,064` total (`19.91%` active), `241,560` expert evaluations vs `1,690,920` skipped (exact `1:7` active-to-skipped ratio for `k=4` of `32` experts), `65.79%` GPU expert cache hit rate strictly bounded at `5,108.67 MiB / 5,114.74 MiB` on an `8 GiB` RTX 4070.
-- *Quantized `8B-A1B` Ladder (`int3_hadamard`, `qmr-225`, `qmr-175-v2`):* Appended once active BOS-calibrated runs finish and publish.
+- **BOS-Calibrated Quantized Ladder & HF Publication ([`ShamelesAbyss/LFM2.5-8B-A1B-QMF`](https://huggingface.co/ShamelesAbyss/LFM2.5-8B-A1B-QMF), `lfm1.0`):**
+  - **`int3_hadamard.qmf` (`3.254 bpp`, `3,443,965,550 B` = `3.21 GiB`):** **`7/12 (58.3%)`** (`titan-suite-v1`, `2` loops), **`6.47 tok/s`** mean decode (`8.6×` faster than `BF16`), `1.031×` ladder PPL ratio (`54.4%` top-1, `0.868` cosine), and **`99.74%`** GPU expert cache hit rate (`2,998.8 MiB` resident).
+  - **`qmr-225.qmf` (`2.250 bpp`, `2,381,578,294 B` = `2.22 GiB`):** **`7/12 (58.3%)`** (`titan-suite-v1`, **`1` loop** — half of `INT3`), **`5/12 (41.7%)`** (`chimera-suite-v1`), **`5.21 tok/s`** mean decode (`8.53s` load), `1.692×` ladder PPL ratio (`52.6%` top-1, `0.846` cosine), and **`99.77%`** GPU expert cache hit rate (`1,920.5 MiB` resident, `30.8%` smaller than `INT3`).
+  - *`qmr-175-v2.qmf` (`1.750 bpp`, `1,852,256,772 B`):* Measured `35.592×` PPL (`15.8%` top-1, `catastrophic_failure: true`) and withheld from public distribution as the MoE sub-2-bit collapse datapoint.
 
 ---
 

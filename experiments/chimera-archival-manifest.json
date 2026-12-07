@@ -89,6 +89,42 @@
         "qmr-200-v2.qmf"
       ],
       "local_reclaimed": true
+    },
+    {
+      "repo_id": "ShamelesAbyss/LFM2.5-8B-A1B-QMF",
+      "url": "https://huggingface.co/ShamelesAbyss/LFM2.5-8B-A1B-QMF",
+      "pinned_commit": "6bfa3583dabd864df17c8feb2c72a6f474312707",
+      "private": false,
+      "base_model": "LiquidAI/LFM2.5-8B-A1B",
+      "base_revision": "dd83f5cb02aa2938b66bba9a9998d38d0517c1f3",
+      "license": "LFM Open License v1.0",
+      "qmf_artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 3443965550,
+          "sha256": "9c548035390bc02865402662cb8494ba9658a782f2493d704203c22df319da9f",
+          "verified": true,
+          "complete_effective_bpp": 3.2537,
+          "titan_suite_v1": "7/12",
+          "mean_decode_tok_s": 6.47,
+          "perplexity_ratio": 1.0313
+        },
+        {
+          "filename": "qmr-225.qmf",
+          "size_bytes": 2381578294,
+          "sha256": "34dd4d284fa8e94777020f831365b3dd5a4a0538dda6c40db57c346b0fa7a0dd",
+          "verified": true,
+          "complete_effective_bpp": 2.2500,
+          "titan_suite_v1": "7/12",
+          "chimera_suite_v1": "5/12",
+          "mean_decode_tok_s": 5.21,
+          "perplexity_ratio": 1.6917
+        }
+      ],
+      "withheld_below_quality_gate": [
+        "qmr-175-v2.qmf"
+      ],
+      "local_reclaimed": true
     }
   ]
 }

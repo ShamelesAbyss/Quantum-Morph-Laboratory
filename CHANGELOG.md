@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.1 — CHIMERA Security Hotfix (2026-12-07)
+
+- **Dependency Security Patch (`Cargo.lock`):** Updated `serde_json` from `1.0.154` to `1.0.157` to resolve **`RUSTSEC-2026-0649`** and **`RUSTSEC-2026-0650`** cleanly under `cargo deny check`.
+- **Archived & Verified Liquid MoE Results Included on `main`:** Packages all `v0.9.0` PROJECT CHIMERA capabilities alongside the completed `ShamelesAbyss/LFM2.5-8B-A1B-QMF` publication (`INT3` `7/12` @ `6.47 tok/s`, `QMR-225` `7/12` `titan-suite-v1` / `5/12` `chimera-suite-v1` @ `5.21 tok/s`, `99.77%` GPU expert cache hit rate). No functional, compression math, or branding changes.
+
 ## v0.9.0 — PROJECT CHIMERA: Hybrid Intelligence (2026-12-06)
 
 - **Native LiquidAI Hybrid Inference (`qml-runtime`, `qml-tokenizer`):**

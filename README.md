@@ -1,7 +1,7 @@
 <div align="center">
 
 <p>
-  <img src="assets/brand/qml-hero-banner.svg" alt="Quantum Morph Laboratory — v0.9.0 PROJECT CHIMERA" width="100%"/>
+  <img src="assets/brand/qml-hero-banner.svg" alt="Quantum Morph Laboratory — v0.9.1 PROJECT CHIMERA" width="100%"/>
 </p>
 
 <picture>
@@ -12,7 +12,7 @@
 
 <p>
   <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml"><img src="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml/badge.svg?branch=main" alt="Repository Build Status"/></a>
-  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.9.0"/></a>
+  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.9.1"/></a>
   <img src="assets/badges/rust-safe.svg" alt="Pure Safe Rust"/>
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
@@ -27,7 +27,7 @@
   <a href="#native-architecture">Architecture</a> ·
   <a href="#prism--q-synapse-showcase">Screenshots</a> ·
   <a href="#research--documentation-index">Docs</a> ·
-  <a href="docs/releases/v0.9.0.md">v0.9.0 Notes</a>
+  <a href="docs/releases/v0.9.1.md">v0.9.1 Notes</a>
 </p>
 
 </div>
@@ -44,7 +44,7 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
-| **Native Desktop & CLI (`v0.9.0`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.9.0 Release Notes](docs/releases/v0.9.0.md) |
+| **Native Desktop & CLI (`v0.9.1`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.9.1 Release Notes](docs/releases/v0.9.1.md) |
 | **Hugging Face QMF Collection (`20` Artifacts)** | Verified `24B`, `14B`, `7B` (`Apache-2.0`) and Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
@@ -159,7 +159,7 @@ qml serve ./out/qmr-225.qmf --backend gpu --context-limit 2048
 |---|---|
 | **Research & Benchmarks** | [PROJECT_CHIMERA_RESEARCH.md](docs/PROJECT_CHIMERA_RESEARCH.md) · [CHIMERA_LEDGER.md](docs/CHIMERA_LEDGER.md) · [PROJECT_TITAN_RESEARCH.md](docs/PROJECT_TITAN_RESEARCH.md) · [TITAN_LEDGER.md](docs/TITAN_LEDGER.md) |
 | **Architecture & Runtime** | [CHIMERA_ARCHITECTURE.md](docs/CHIMERA_ARCHITECTURE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [CAPABILITIES.md](docs/CAPABILITIES.md) · [RUNTIME_ADMISSION.md](docs/RUNTIME_ADMISSION.md) · [VALIDATION_BASELINE.md](docs/VALIDATION_BASELINE.md) |
-| **Hub & Releases** | [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) · [chimera-archival-manifest.json](experiments/chimera-archival-manifest.json) · [v0.9.0 Notes](docs/releases/v0.9.0.md) · [RELEASE_NOTES.md](RELEASE_NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
+| **Hub & Releases** | [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) · [chimera-archival-manifest.json](experiments/chimera-archival-manifest.json) · [v0.9.1 Notes](docs/releases/v0.9.1.md) · [RELEASE_NOTES.md](RELEASE_NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
 | **Governance & Continuity** | [AGENTS.md](AGENTS.md) · [CHIMERA_HANDOFF.md](docs/CHIMERA_HANDOFF.md) · [RELEASE_PROTOCOL.md](docs/RELEASE_PROTOCOL.md) · [GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md) · [ROADMAP.md](ROADMAP.md) |
 
 ### In Loving Memory of Ashlan Haley Rapponotti

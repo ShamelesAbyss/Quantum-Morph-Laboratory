@@ -48,7 +48,7 @@ All CHIMERA Liquid repositories are published under upstream **`LFM Open License
 |---|---|---|---|
 | `ShamelesAbyss/LFM2.5-350M-QMF` | `8c484e2181fdf6672d35e6fb9eac29034db03e6d` | Yes / Yes | `int3_hadamard.qmf` (`144,286,004 B`), `qmr-300.qmf` (`132,914,351 B`), `qmr-275.qmf` (`121,847,897 B`) |
 | `ShamelesAbyss/LFM3-1.7B-QMF` | `d75438090a85b82d4901d78edaf735e4240b1440` | Yes / Yes | `int3_hadamard.qmf` (`704,368,568 B`), `qmr-275.qmf` (`594,266,330 B`), `qmr-250.qmf` (`540,240,386 B`) |
-| `ShamelesAbyss/LFM2.5-8B-A1B-QMF` | *Not yet created* | Pending | `int3_hadamard.qmf` (`3,443,965,550 B`) & `qmr-225.qmf` (`2,381,578,294 B`) forged locally; `qmr-175-v2` running & preserved |
+| `ShamelesAbyss/LFM2.5-8B-A1B-QMF` | *Not yet created* | Ready locally | Ladder complete: `int3_hadamard.qmf` (`3,443,965,550 B`, `1.031x` PPL), `qmr-225.qmf` (`2,381,578,294 B`, `1.692x` PPL); withhold `qmr-175-v2.qmf` (`35.59x`, collapsed) |
 | `ShamelesAbyss/LFM2.5-24B-A2B-QMF` | *Not yet created* | Pending | All **`18/18` source files (`44.669 GiB`)** downloaded & size-verified locally (`10/10` shards complete) |
 
 ---
@@ -64,13 +64,16 @@ All CHIMERA Liquid repositories are published under upstream **`LFM Open License
 ## 5. Preserved Local Models, Active Background Processes & Selective CLEANSLATE-II
 
 ### Active & Completed Operations at Final Handover
-1. **`task-7323` (`qml.exe` PID `3680`, `2.59 GiB` RAM, `28,194s` CPU):** Running the final profile (`qmr-175-v2`) of BOS-calibrated `resonance-ladder --profiles int3,qmr-225,qmr-175-v2 --backend gpu-hybrid --kv-cache int8` for `LFM2.5-8B-A1B`. `_ref_logits.qref` (`87,552,912 B`), `int3_hadamard.qmf` (`3,443,965,550 B`), and **`qmr-225.qmf` (`2,381,578,294 B`)** are already complete on disk.
+1. **`task-7323` (`qml.exe` `resonance-ladder`) — COMPLETED (`exit code 0`):** Finished all 3 BOS-calibrated profiles on `LFM2.5-8B-A1B` (`experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-ladder.json`):
+   - `INT3_HADAMARD_GPTQ` (`3.254 bpp`, `3,443,965,550 B`): `1.031x` PPL (`71.50` vs `69.33`), `54.4%` top-1, `0.868` cosine, `2.95 tok/s` gen, `catastrophic_failure: false`.
+   - `QMR-225_GPTQ` (`2.250 bpp`, `2,381,578,294 B`): `1.692x` PPL (`117.28`), `52.6%` top-1, `0.846` cosine, `2.24 tok/s` gen, `catastrophic_failure: false`.
+   - `QMR-175-v2_GPTQ` (`1.750 bpp`, `1,852,256,772 B`): `35.592x` PPL, `catastrophic_failure: true` (`" a a a..."`) — **withhold from HF publication**.
 2. **`task-7115` (`download_hf_pinned.py --workers 4`) — COMPLETED (`exit code 0`):** All **`18/18` files (`44.669 GiB`)** of `LiquidAI/LFM2.5-24B-A2B@3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2` (`10/10` Safetensors shards + metadata) finished downloading and passed byte-size verification! Ready immediately for quantized ladder compression without re-downloading.
 
 ### Exact Preserved Local Directories (DO NOT DELETE UNTIL ARCHIVED ON HF)
 - **`D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B\`** (**`44.669 GiB` complete**, `18/18` files) — Pinned flagship source checkpoint (`10/10` shards verified).
 - **`D:\QML-CHIMERA\original-models\LFM2.5-8B-A1B\`** (`15.79 GiB`) — Source weights & metadata (`LFM Open License v1.0`).
-- **`D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B\`** — `LFM2.5-8B-A1B-BF16.qmf` (`16,936,552,864 B`), `_ref_logits.qref` (`87,552,912 B`), `int3_hadamard.qmf` (`3,443,965,550 B`), `qmr-225.qmf` (`2,381,578,294 B`), plus active `qmr-175-v2` work.
+- **`D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B\`** — `LFM2.5-8B-A1B-BF16.qmf` (`16,936,552,864 B`), `_ref_logits.qref` (`87,552,912 B`), `int3_hadamard.qmf` (`3,443,965,550 B`), `qmr-225.qmf` (`2,381,578,294 B`), `qmr-175-v2.qmf` (`1,852,256,772 B`).
 
 ### Selective CLEANSLATE-II Storage Recovery Table
 
@@ -94,13 +97,12 @@ $src  = "D:\QML-CHIMERA\original-models\LFM2.5-8B-A1B"
 $out  = "D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B"
 $bench = "$repo\experiments\chimera-v0.9.0\benchmarks"
 
-# Check if qmr-225.qmf and qmr-175-v2.qmf already completed from task-7323:
-Get-ChildItem $out -Force
-
-# If only int3_hadamard.qmf exists, run the remaining QMR profiles reusing _ref_logits.qref:
-& "$repo\target\release\qml.exe" resonance-ladder --model "$src\model.safetensors" --config "$src\config.json" --tokenizer "$src\tokenizer.json" --streaming-ref --calibrate --profiles "qmr-225,qmr-175-v2" --backend gpu-hybrid --kv-cache int8 --out-dir $out --json | Out-File -Encoding utf8 "$bench\lfm2.5-8b-a1b-ladder.json"
-
-# Benchmark quantized QMFs on titan-suite-v1 + chimera-suite-v1, then publish with scripts/chimera/publish_chimera_hf.py (lfm1.0)!
+# All three artifacts (int3_hadamard.qmf, qmr-225.qmf, qmr-175-v2.qmf) and lfm2.5-8b-a1b-ladder.json are complete!
+# Benchmark the two passing candidates on titan-suite-v1 & chimera-suite-v1, then publish int3_hadamard.qmf + qmr-225.qmf:
+& "$repo\target\release\qml.exe" benchmark "$out\int3_hadamard.qmf" --config "$src\config.json" --tokenizer "$src\tokenizer.json" --suite titan-suite-v1 --backend auto --json-out "$bench\lfm2.5-8b-a1b-int3.json"
+& "$repo\target\release\qml.exe" benchmark "$out\qmr-225.qmf" --config "$src\config.json" --tokenizer "$src\tokenizer.json" --suite titan-suite-v1 --backend auto --json-out "$bench\lfm2.5-8b-a1b-qmr225.json"
+& "$repo\target\release\qml.exe" benchmark "$out\qmr-225.qmf" --config "$src\config.json" --tokenizer "$src\tokenizer.json" --suite chimera-suite-v1 --backend auto --json-out "$bench\lfm2.5-8b-a1b-qmr225-chimera.json"
+# Publish int3_hadamard.qmf + qmr-225.qmf via scripts/chimera/publish_chimera_hf.py (lfm1.0, excluding collapsed qmr-175-v2.qmf)!
 ```
 
 ### Continuation Step 2 — Finish Download (if needed) & Compress `LiquidAI/LFM2.5-24B-A2B`

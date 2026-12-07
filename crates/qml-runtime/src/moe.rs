@@ -110,7 +110,12 @@ pub struct SparseMoeTelemetry {
 }
 
 impl SparseMoeTelemetry {
-    pub fn configure_model_params(&self, total_params: u64, active_params_per_token: u64, cache_budget_bytes: u64) {
+    pub fn configure_model_params(
+        &self,
+        total_params: u64,
+        active_params_per_token: u64,
+        cache_budget_bytes: u64,
+    ) {
         self.total_parameters.store(total_params, Ordering::Relaxed);
         self.active_parameters_per_token
             .store(active_params_per_token, Ordering::Relaxed);
@@ -126,8 +131,10 @@ impl SparseMoeTelemetry {
         self.routing_steps.fetch_add(1, Ordering::Relaxed);
         self.experts_evaluated
             .fetch_add(evaluated as u64, Ordering::Relaxed);
-        self.experts_skipped
-            .fetch_add(total_experts.saturating_sub(evaluated) as u64, Ordering::Relaxed);
+        self.experts_skipped.fetch_add(
+            total_experts.saturating_sub(evaluated) as u64,
+            Ordering::Relaxed,
+        );
     }
 
     pub fn reset_counters(&self) {
@@ -233,7 +240,9 @@ impl<G: Clone> GpuExpertSlotCache<G> {
         entry_bytes: usize,
         telemetry: &SparseMoeTelemetry,
     ) -> bool {
-        telemetry.expert_cache_misses.fetch_add(1, Ordering::Relaxed);
+        telemetry
+            .expert_cache_misses
+            .fetch_add(1, Ordering::Relaxed);
         telemetry
             .expert_bytes_transferred
             .fetch_add(entry_bytes as u64, Ordering::Relaxed);

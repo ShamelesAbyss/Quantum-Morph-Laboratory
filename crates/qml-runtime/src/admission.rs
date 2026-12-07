@@ -1,5 +1,8 @@
 //! Admission for decoder and Liquid hybrid families, not a universal HF adapter.
-use crate::{ArchitectureFamily, HybridConfig, LayerKind, RuntimeError, TransformerConfig};
+use crate::{
+    ArchitectureFamily, HybridConfig, LayerKind, RuntimeError, TransformerConfig, VisionConfig,
+    VisionLayerKind,
+};
 use serde::{
     Deserialize, Deserializer,
     de::{Error, MapAccess, Visitor},
@@ -52,9 +55,9 @@ enum RopeParametersField {
 impl<'de> Deserialize<'de> for RopeParametersField {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let map = unique_extra(deserializer)?;
-        let is_per_layer = map.keys().any(|k| {
-            matches!(k.as_str(), "full_attention" | "sliding_attention")
-        });
+        let is_per_layer = map
+            .keys()
+            .any(|k| matches!(k.as_str(), "full_attention" | "sliding_attention"));
         let raw = Value::Object(map.into_iter().collect());
         if is_per_layer {
             serde_json::from_value::<BTreeMap<String, RopeConfig>>(raw)
@@ -314,7 +317,9 @@ fn validate_rope(
     if let Some(partial) = value.partial_rotary_factor {
         if allow_partial_rotary {
             if !partial.is_finite() || partial <= 0.0 || partial > 1.0 {
-                return Err(invalid(format!("{name}.partial_rotary_factor must be in (0, 1]")));
+                return Err(invalid(format!(
+                    "{name}.partial_rotary_factor must be in (0, 1]"
+                )));
             }
             if partial < 1.0 {
                 *partial_out = Some(partial);
@@ -340,12 +345,180 @@ fn validate_rope(
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct Lfm3VlVisionHfConfig {
+    hidden_size: usize,
+    intermediate_size: usize,
+    layer_types: Option<Vec<String>>,
+    num_attention_heads: usize,
+    num_key_value_heads: usize,
+    patch_size: usize,
+    temporal_patch_size: usize,
+    in_channels: usize,
+    spatial_merge_size: usize,
+    conv_kernel_size: usize,
+    norm_eps: Option<f64>,
+    rope_parameters: Option<RopeParametersField>,
+}
+
+#[derive(Deserialize)]
+struct Lfm3VlTopHfConfig {
+    model_type: Option<String>,
+    architectures: Option<Vec<String>>,
+    text_config: Value,
+    vision_config: Lfm3VlVisionHfConfig,
+    downsample_factor: usize,
+    projector_bias: Option<bool>,
+    projector_hidden_act: Option<String>,
+    projector_hidden_size: usize,
+    projector_layer_norm_eps: Option<f64>,
+    image_token_id: usize,
+    vision_start_token_id: usize,
+    vision_end_token_id: usize,
+    #[serde(default)]
+    tie_word_embeddings: bool,
+    bos_token_id: Option<Value>,
+    eos_token_id: Option<Value>,
+    pad_token_id: Option<Value>,
+    #[allow(dead_code)]
+    video_token_id: Option<usize>,
+    #[serde(flatten, deserialize_with = "unique_extra")]
+    extra: BTreeMap<String, Value>,
+}
+
 pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
     if bytes.len() > 1024 * 1024 {
         return Err(invalid("config.json exceeds the 1 MiB admission limit"));
     }
-    let raw: HfConfig = serde_json::from_slice(bytes)
+    let root: Value = serde_json::from_slice(bytes)
         .map_err(|e| invalid(format!("config.json parse error: {e}")))?;
+    let is_vl = root
+        .get("model_type")
+        .and_then(Value::as_str)
+        .is_some_and(|m| m == "lfm3_vl")
+        || root
+            .get("architectures")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| {
+                arr.iter()
+                    .any(|v| v.as_str() == Some("Lfm3VlForConditionalGeneration"))
+            });
+    if is_vl {
+        return parse_lfm3_vl(bytes);
+    }
+    let raw: HfConfig = serde_json::from_value(root)
+        .map_err(|e| invalid(format!("config.json parse error: {e}")))?;
+    parse_text_hf_config(raw)
+}
+
+fn parse_lfm3_vl(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
+    let top: Lfm3VlTopHfConfig = serde_json::from_slice(bytes)
+        .map_err(|e| invalid(format!("lfm3_vl config parse error: {e}")))?;
+    if top.model_type.as_deref().is_some_and(|m| m != "lfm3_vl") {
+        return Err(invalid("conflicting lfm3_vl model_type"));
+    }
+    if let Some(archs) = &top.architectures
+        && archs.as_slice() != ["Lfm3VlForConditionalGeneration"]
+    {
+        return Err(invalid("unsupported lfm3_vl architectures list"));
+    }
+    if top
+        .projector_hidden_act
+        .as_deref()
+        .is_some_and(|act| act != "gelu")
+    {
+        return Err(invalid(
+            "only GELU multimodal projector activation is supported",
+        ));
+    }
+    for key in top.extra.keys() {
+        match key.as_str() {
+            "dtype"
+            | "torch_dtype"
+            | "transformers_version"
+            | "auto_map"
+            | "_name_or_path"
+            | "name_or_path"
+            | "_commit_hash"
+            | "use_cache" => {}
+            _ => {
+                return Err(invalid(format!(
+                    "unrecognized lfm3_vl config field {key:?}; execution semantics unverified"
+                )));
+            }
+        }
+    }
+    let _ = (&top.bos_token_id, &top.eos_token_id, &top.pad_token_id);
+
+    let mut raw_text: HfConfig = serde_json::from_value(top.text_config)
+        .map_err(|e| invalid(format!("lfm3_vl.text_config parse error: {e}")))?;
+    if top.tie_word_embeddings {
+        raw_text.tie_word_embeddings = true;
+    }
+    let mut cfg = parse_text_hf_config(raw_text)?;
+    if cfg.family() != ArchitectureFamily::Lfm3 {
+        return Err(invalid(
+            "lfm3_vl text_config must belong to the lfm3 family",
+        ));
+    }
+
+    let vc = &top.vision_config;
+    let raw_types = vc
+        .layer_types
+        .as_deref()
+        .ok_or_else(|| invalid("lfm3_vl vision_config requires explicit layer_types"))?;
+    let mut vtypes = Vec::with_capacity(raw_types.len());
+    for lt in raw_types {
+        match lt.as_str() {
+            "conv" => vtypes.push(VisionLayerKind::Conv),
+            "full_attention" => vtypes.push(VisionLayerKind::FullAttention),
+            _ => {
+                return Err(invalid(format!(
+                    "unsupported lfm3_vl vision layer_type {lt:?}"
+                )));
+            }
+        }
+    }
+    let mut v_theta = None;
+    if let Some(RopeParametersField::Flat(rp)) = &vc.rope_parameters {
+        if let Some(rt) = rp.rope_type.as_deref()
+            && rt != "axial"
+        {
+            return Err(invalid(format!(
+                "lfm3_vl vision_config requires axial RoPE, got {rt:?}"
+            )));
+        }
+        v_theta = rp.rope_theta;
+    }
+    let vision = VisionConfig {
+        hidden_size: vc.hidden_size,
+        intermediate_size: vc.intermediate_size,
+        layer_types: vtypes,
+        num_attention_heads: vc.num_attention_heads,
+        num_key_value_heads: vc.num_key_value_heads,
+        patch_size: vc.patch_size,
+        temporal_patch_size: vc.temporal_patch_size,
+        in_channels: vc.in_channels,
+        spatial_merge_size: vc.spatial_merge_size,
+        conv_kernel_size: vc.conv_kernel_size,
+        norm_eps: vc.norm_eps.unwrap_or(1e-5),
+        rope_theta: v_theta.unwrap_or(1_000_000.0),
+        downsample_factor: top.downsample_factor,
+        projector_hidden_size: top.projector_hidden_size,
+        projector_bias: top.projector_bias.unwrap_or(true),
+        projector_layer_norm_eps: top.projector_layer_norm_eps.unwrap_or(1e-6),
+        image_token_id: top.image_token_id,
+        vision_start_token_id: top.vision_start_token_id,
+        vision_end_token_id: top.vision_end_token_id,
+    };
+    vision.validate()?;
+    if let Some(h) = cfg.hybrid.as_mut() {
+        h.vision = Some(vision);
+    }
+    Ok(cfg)
+}
+
+fn parse_text_hf_config(raw: HfConfig) -> Result<TransformerConfig, RuntimeError> {
     let from_arch = match raw.architectures.as_deref() {
         None | Some([]) => None,
         Some([name]) => match name.as_str() {
@@ -447,7 +620,13 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
     let mut sliding_theta = None;
 
     if let Some(rs) = &raw.rope_scaling {
-        validate_rope(rs, "rope_scaling", &mut theta, false, &mut full_partial_rotary)?;
+        validate_rope(
+            rs,
+            "rope_scaling",
+            &mut theta,
+            false,
+            &mut full_partial_rotary,
+        )?;
     }
     match &raw.rope_parameters {
         Some(RopeParametersField::Flat(rp)) => {
@@ -532,9 +711,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             invalid("Liquid lfm2/lfm2_moe/lfm3 models require explicit layer_types")
         })?;
         if raw_types.len() != raw.num_hidden_layers {
-            return Err(invalid(
-                "layer_types length must equal num_hidden_layers",
-            ));
+            return Err(invalid("layer_types length must equal num_hidden_layers"));
         }
         let mut parsed_types = Vec::with_capacity(raw_types.len());
         for kind in raw_types {
@@ -551,7 +728,9 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
                 }
             }
         }
-        let conv_l_cache = raw.conv_l_cache.unwrap_or(if family == "lfm3" { 7 } else { 3 });
+        let conv_l_cache = raw
+            .conv_l_cache
+            .unwrap_or(if family == "lfm3" { 7 } else { 3 });
         let sw = if parsed_types.contains(&LayerKind::SlidingAttention) {
             raw.sliding_window
         } else {
@@ -578,6 +757,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             norm_topk_prob: raw.norm_topk_prob,
             routed_scaling_factor: raw.routed_scaling_factor.unwrap_or(1.0),
             use_expert_bias: raw.use_expert_bias,
+            vision: None,
         })
     } else {
         None
@@ -636,4 +816,66 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         }
     }
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lfm3_vl_config_admits_vision_and_language_backbones() {
+        let raw = r#"{
+          "architectures": ["Lfm3VlForConditionalGeneration"],
+          "model_type": "lfm3_vl",
+          "downsample_factor": 2,
+          "image_token_id": 125030,
+          "vision_start_token_id": 125009,
+          "vision_end_token_id": 125010,
+          "projector_bias": true,
+          "projector_hidden_act": "gelu",
+          "projector_hidden_size": 4096,
+          "projector_layer_norm_eps": 1e-6,
+          "tie_word_embeddings": true,
+          "text_config": {
+            "model_type": "lfm3",
+            "vocab_size": 128000,
+            "hidden_size": 2048,
+            "intermediate_size": 7680,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 4,
+            "head_dim": 128,
+            "conv_L_cache": 7,
+            "conv_bias": false,
+            "layer_types": ["conv", "full_attention"],
+            "norm_eps": 1e-5,
+            "max_position_embeddings": 128000,
+            "use_sandwich_norm": true,
+            "rope_parameters": {
+              "full_attention": {"rope_type": "default", "rope_theta": 1000000.0, "partial_rotary_factor": 0.5}
+            }
+          },
+          "vision_config": {
+            "model_type": "lfm3_vl_vision",
+            "hidden_size": 1024,
+            "intermediate_size": 2560,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 8,
+            "layer_types": ["conv", "full_attention"],
+            "patch_size": 16,
+            "temporal_patch_size": 2,
+            "in_channels": 3,
+            "spatial_merge_size": 2,
+            "conv_kernel_size": 3,
+            "norm_eps": 1e-5,
+            "rope_parameters": {"rope_type": "axial", "rope_theta": 1000000.0}
+          }
+        }"#;
+        let cfg = parse(raw.as_bytes()).expect("lfm3_vl config should admit");
+        assert_eq!(cfg.family(), ArchitectureFamily::Lfm3);
+        assert_eq!(cfg.text_model_prefix(), "model.language_model");
+        let vc = cfg.vision().expect("vision config must attach");
+        assert_eq!(vc.image_token_id, 125030);
+        assert_eq!(vc.patch_dim(), 3 * 2 * 16 * 16);
+    }
 }

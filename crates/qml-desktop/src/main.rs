@@ -356,11 +356,13 @@ impl QmlDesktopApp {
             persisted,
             hardware,
             status_banner:
-                "TITAN Observatory online — PRISM WGPU 3D Renderer & Q-Core Hardware GPU ready (source models opened read-only)."
+                "CHIMERA Observatory online — PRISM WGPU 3D Renderer & Q-Core Liquid Hybrid/MoE/VL GPU ready (source models opened read-only)."
                     .to_owned(),
             activity_log: vec![
-                "Quantum Morph Laboratory v0.8.0 (PROJECT TITAN — Adaptive Evolution) initialized."
-                    .to_owned(),
+                format!(
+                    "Quantum Morph Laboratory v{} (PROJECT CHIMERA — Hybrid Intelligence) initialized.",
+                    env!("CARGO_PKG_VERSION")
+                ),
             ],
             busy_label: None,
             cancel_flag: Arc::new(AtomicBool::new(false)),
@@ -1769,7 +1771,11 @@ impl eframe::App for QmlDesktopApp {
                                 .size(13.5)
                                 .strong(),
                         );
-                        theme::pill_badge(ui, "v0.8.0 PROJECT TITAN", theme::ULTRAVIOLET);
+                        theme::pill_badge(
+                            ui,
+                            &format!("v{} PROJECT CHIMERA", env!("CARGO_PKG_VERSION")),
+                            theme::ULTRAVIOLET,
+                        );
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let gpu_label = self
@@ -2165,14 +2171,14 @@ fn main() -> eframe::Result<()> {
     install_crash_logger();
     append_log_line(
         "INFO",
-        "Launching qml-desktop (PROJECT TITAN — Intelligence Beyond Hardware).",
+        "Launching qml-desktop (PROJECT CHIMERA — Hybrid Intelligence).",
     );
     let launch = parse_launch_options();
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_title("Quantum Morph Laboratory — PROJECT TITAN")
+            .with_title("Quantum Morph Laboratory — PROJECT CHIMERA")
             .with_inner_size(launch.window_size)
             .with_min_inner_size(Vec2::new(1024.0, 680.0))
             .with_icon(Arc::new(theme::generate_app_icon_data())),

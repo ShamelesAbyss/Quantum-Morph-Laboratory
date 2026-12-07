@@ -713,13 +713,31 @@ impl HuggingFaceClient {
         match qml_runtime::TransformerConfig::from_hf_config_bytes(&cfg_bytes) {
             Ok(cfg) => {
                 let compatible = !shards.is_empty() && has_tokenizer;
+                let family_tag = match (cfg.family(), cfg.vision().is_some()) {
+                    (_, true) => "Multimodal Vision-Language (Lfm3Vl)",
+                    (qml_runtime::ArchitectureFamily::Lfm2Moe, false) => {
+                        "Sparse-MoE Hybrid (Lfm2Moe)"
+                    }
+                    (qml_runtime::ArchitectureFamily::Lfm3, false) => "Liquid Hybrid (Lfm3)",
+                    (qml_runtime::ArchitectureFamily::Lfm2, false) => "Liquid Hybrid (Lfm2)",
+                    (qml_runtime::ArchitectureFamily::StandardTransformer, false) => {
+                        "Decoder Transformer"
+                    }
+                };
+                let moe_note = cfg
+                    .hybrid
+                    .as_ref()
+                    .filter(|h| h.family == qml_runtime::ArchitectureFamily::Lfm2Moe)
+                    .map_or_else(String::new, |h| {
+                        format!(", {}x top-{} experts", h.num_experts, h.num_experts_per_tok)
+                    });
                 let reason = if shards.is_empty() {
-                    "architecture admitted, but repository has no root .safetensors shards".into()
+                    format!("{family_tag} admitted, but repository has no root .safetensors shards")
                 } else if !has_tokenizer {
-                    "architecture admitted, but repository lacks tokenizer.json".into()
+                    format!("{family_tag} admitted, but repository lacks tokenizer.json")
                 } else {
                     format!(
-                        "Admitted for Q-Forge & Q-Core ({} layers, hidden={}, vocab={}, ctx={})",
+                        "Admitted {family_tag} for Q-Forge & Q-Core ({} layers, hidden={}, vocab={}, ctx={}{moe_note})",
                         cfg.num_layers, cfg.hidden_size, cfg.vocab_size, cfg.max_seq_len
                     )
                 };

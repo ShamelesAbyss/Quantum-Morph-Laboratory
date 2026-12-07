@@ -76,15 +76,27 @@ Verified directly from `modeling_lfm2_moe.py` and Safetensors headers (`LFM2.5-8
   5. Multiply by `routed_scaling_factor` (`1.0`).
   6. Evaluate **ONLY** the `top_k = 4` selected experts (`w2(silu(w1(x)) * w3(x))`) and accumulate weighted sum. Never evaluate inactive experts.
 
+### 3.4 LFM3-VL Vision-Language Architecture (`lfm3_vl`, `LiquidAI/LFM3-VL-2B`)
+Verified directly from `modeling_lfm3_vl.py` and `image_processing_lfm3_vl.py`:
+- **Image Preprocessing (`Lfm3VlImageProcessor`):** Bicubic `smart_resize` to multiples of `patch_size * spatial_merge_size = 32` (within `[65_536, 16_777_216]` pixels), `1/255` rescale + `[0.5, 0.5, 0.5]` normalization, and `(bh, bw, mh, mw) -> [c, t=2, py=16, px=16]` merge-block patchification (`patch_dim = 1536`).
+- **Vision Tower (`Lfm3VlVisionModel`):** Linear `patchifier` (`1536 -> 1024`) + `embedding_norm`, axial 2D RoPE over `(h, w)` patch coordinates (`theta = 1_000_000.0`), and 14 hybrid layers mixing `Lfm3VlVisionConv2d` (3x3 depthwise padded 2D conv over scatter-to-raster patches with `B * x` / `C * conv_out` gating) and bidirectional `Lfm3VlVisionAttention` (16 Q / 8 KV GQA heads with `q_layernorm`/`k_layernorm`).
+- **Multimodal Projector & Token Splicing:** `Lfm3VlMultiModalProjector` applies `LayerNorm` -> concatenates `downsample_factor^2 = 4` consecutive tokens (`[4096]`) -> `linear_1` (bias) -> exact `GELU` -> `linear_2` (bias) -> `2048`-dim text embeddings spliced at `image_token_id = 125030` before `model.language_model.*` (`Lfm3Model`).
+
+### 3.5 Honest Architectural Scope Audit: `LFM3-Audio-2B` & `LFM3-Omni-2B`
+Inspected directly from pinned upstream configs (`experiments/chimera-v0.9.0/recon.json`):
+- **`LiquidAI/LFM3-Audio-2B` (`sha=58b8831d765fdb2e68e67595b0ff638616c7f8ce`, `lfm3_audio`, `3.867 GiB`):** Introduces four components outside causal decoder-only Q-Core text/VL paths: an audio waveform frontend (`preprocessor`), a continuous conformal/convolutional audio encoder (`encoder`), an autoregressive sub-token `depthformer` predicting multi-codebook RVQ frames (`codebooks`), and non-autoregressive `maskgit_steps` iterative discrete audio decoding (`interleaved_n_text` / `interleaved_n_audio`).
+- **`LiquidAI/LFM3-Omni-2B` (`sha=8a1db8d1217a2d50931d2b2e65038c9b362e2a83`, `lfm3_omni`, `4.173 GiB`):** Combines the `Lfm3Vl` vision backbone (`vision_config` + `projector_*`) with `audio_encoder_config`, `depth_config`, and `maskgit_schedule` for end-to-end tri-modal text/image/audio streaming.
+- **v0.9.0 Scope Determination:** Text/Hybrid (`LFM2.5-350M`, `LFM3-1.7B`), Sparse MoE Hybrid (`LFM2.5-8B-A1B`, `LFM2.5-24B-A2B`), and Vision-Language (`LFM3-VL-2B`) are natively implemented, parity-verified, and compressed/published in `QMF v1`. Full pure-Rust STFT/Mel audio DSP, RVQ `depthformer`, and `maskgit` discrete audio synthesis (`lfm3_audio` / `lfm3_omni`) require dedicated codec runtime primitives and are cleanly gated as explicit follow-on architecture work rather than approximated or silently faked.
+
 ---
 
 ## 4. Tensor Protection & QMF Precision Rules
 
 - **Strictly Protected (FP16/BF16/FP32, never low-bit quantized):**
   - All normalization weights: `embedding_norm`, `operator_norm`, `post_operator_norm`, `ffn_norm`, `post_ffn_norm`, `q_layernorm`, `k_layernorm`, `q_norm`, `k_norm`.
-  - Short-conv depthwise 1D kernels: `*.conv.conv.weight` (`[D, 1, L]`).
+  - Short-conv depthwise 1D & 2D kernels: `*.conv.conv.weight` (`[D, 1, L]`) and `*.conv.spatial_conv.weight` (`[D, 1, 3, 3]`).
   - LFM3 per-head attention gate: `*.self_attn.gate_proj.weight` (`[num_heads, D]`).
   - MoE router parameters: `*.feed_forward.gate.weight` and `*.feed_forward.expert_bias`.
-  - Future multimodal vision/audio encoders, projectors, and codec heads during Stage 1 multimodal integration.
+  - Vision tower & multimodal projector (`vision_tower.*`, `multi_modal_projector.*`): protected at `INT4/INT3` under `QMR-*` profiles (`floor_spec` priority 11).
 - **Compressible 2D Linear Operators (`INT3` single baseline + adaptive `QMR-*` ladder):**
   - `conv.in_proj`, `conv.out_proj`, `self_attn.{q,k,v,out,o}_proj`, `feed_forward.{w1,w2,w3}`, and `feed_forward.experts.{e}.{w1,w2,w3}` + embeddings (`embed_tokens` / `lm_head`).

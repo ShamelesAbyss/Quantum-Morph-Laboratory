@@ -112,6 +112,12 @@ enum Event {
     ComparisonFinished(Result<ComparisonRunReport, String>),
 }
 
+/// Live architecture & sparse MoE execution snapshot for PRISM and Q-Synapse telemetry UI.
+#[derive(Debug, Clone)]
+pub struct LoadedModelTelemetry {
+    pub family_badge: &'static str,
+    pub sparse_moe: Option<qml_runtime::SparseMoeTelemetrySnapshot>,
+}
 /// Stateful native Q-Synapse workspace with shared Q-Hub registry, GPU INT8 KV, and Agent Mode.
 pub struct QSynapseState {
     mode: Mode,
@@ -348,6 +354,23 @@ impl QSynapseState {
             return Some((model.clone(), "Standalone QML Serve".to_owned(), 0));
         }
         None
+    }
+
+    pub fn loaded_telemetry(&self) -> Option<LoadedModelTelemetry> {
+        let svc = self.service.as_ref()?;
+        let s = svc.lock().ok()?;
+        let cfg = s.config();
+        let family_badge = match (cfg.family(), cfg.vision().is_some()) {
+            (_, true) => "LFM3-VL MULTIMODAL",
+            (qml_runtime::ArchitectureFamily::Lfm2Moe, false) => "SPARSE MoE HYBRID",
+            (qml_runtime::ArchitectureFamily::Lfm3, false) => "LFM3 HYBRID",
+            (qml_runtime::ArchitectureFamily::Lfm2, false) => "LFM2 HYBRID",
+            (qml_runtime::ArchitectureFamily::StandardTransformer, false) => "TRANSFORMER",
+        };
+        Some(LoadedModelTelemetry {
+            family_badge,
+            sparse_moe: s.sparse_telemetry(),
+        })
     }
 
     pub fn qhub_model_count(&self) -> usize {
@@ -2793,6 +2816,35 @@ impl QSynapseState {
                         .size(14.0)
                         .color(theme::EMERALD),
                 );
+                if let Some(telem) = self.loaded_telemetry() {
+                    theme::pill_badge(ui, telem.family_badge, theme::CYAN);
+                    if let Some(moe) = telem.sparse_moe {
+                        let active_b = moe.active_parameters_per_token as f64 / 1e9;
+                        let total_b = moe.total_parameters as f64 / 1e9;
+                        let pct = if moe.total_parameters > 0 {
+                            100.0 * moe.active_parameters_per_token as f64
+                                / moe.total_parameters as f64
+                        } else {
+                            0.0
+                        };
+                        theme::pill_badge(
+                            ui,
+                            &format!("ACTIVE {active_b:.2}B / {total_b:.2}B ({pct:.1}%)"),
+                            theme::ULTRAVIOLET,
+                        );
+                        if moe.routing_steps > 0 {
+                            theme::pill_badge(
+                                ui,
+                                &format!(
+                                    "LRU HIT {:.1}% · SKIP {}",
+                                    moe.expert_cache_hit_rate * 100.0,
+                                    moe.experts_skipped
+                                ),
+                                theme::EMERALD,
+                            );
+                        }
+                    }
+                }
             } else {
                 ui.label(
                     RichText::new("○ No model mounted (open Models & Settings or drop .qmf)")
@@ -3796,13 +3848,29 @@ fn discover_local_qmfs(qhub: &[RegisteredModel]) -> Vec<DiscoveredQmf> {
             });
         }
     }
-    for dir_str in [r"D:\QML-TITAN\compressed-qmf", r"D:\QML-HF-PUBLISH"] {
+    for dir_str in [
+        r"D:\QML-CHIMERA\compressed-qmf",
+        r"D:\QML-TITAN\compressed-qmf",
+        r"D:\QML-HF-PUBLISH",
+    ] {
         let dir = Path::new(dir_str);
         let Ok(entries) = fs::read_dir(dir) else {
             continue;
         };
+        let mut candidates = Vec::new();
         for item in entries.flatten() {
-            let path = item.path();
+            let p = item.path();
+            if p.is_dir() {
+                if let Ok(sub) = fs::read_dir(&p) {
+                    for sub_item in sub.flatten() {
+                        candidates.push(sub_item.path());
+                    }
+                }
+            } else {
+                candidates.push(p);
+            }
+        }
+        for path in candidates {
             if path
                 .extension()
                 .and_then(|e| e.to_str())

@@ -2267,11 +2267,15 @@ pub fn allocate_resonance_map_b(
             let is_conv_proj = lower.contains("conv.in_proj") || lower.contains("conv.out_proj");
             let is_down = lower.contains("down_proj") || lower.ends_with(".w2.weight");
             let is_expert = lower.contains(".experts.");
+            let is_vision =
+                lower.contains("vision_tower.") || lower.contains("multi_modal_projector.");
             let is_first = layer_idx == Some(0);
             let is_last = max_layer > 1 && layer_idx.is_some_and(|l| l + 1 >= max_layer);
             let is_second_last = max_layer > 2 && layer_idx.is_some_and(|l| l + 2 >= max_layer);
 
-            let mut role_boost = if is_head {
+            let mut role_boost = if is_vision {
+                3.6
+            } else if is_head {
                 3.5
             } else if is_liquid_hybrid && is_kv {
                 3.0
@@ -2295,97 +2299,108 @@ pub fn allocate_resonance_map_b(
             }
             eff_weights[i] *= role_boost;
 
-            let floor_spec: Option<(u8, ResonanceCandidateKind)> = match profile {
-                ResonanceProfile::Qmr300 if is_liquid_hybrid => {
-                    if is_embed || is_head || is_kv || is_qo {
-                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
-                    } else if is_conv_proj || is_first || is_last {
-                        Some((9, ResonanceCandidateKind::Int3HadamardG128))
+            let floor_spec: Option<(u8, ResonanceCandidateKind)> = if is_vision {
+                Some((
+                    11,
+                    if profile.target_bpp() >= 2.75 {
+                        ResonanceCandidateKind::Int4SymG32
                     } else {
-                        Some((4, ResonanceCandidateKind::Int2HadamardG128))
+                        ResonanceCandidateKind::Int3HadamardG128
+                    },
+                ))
+            } else {
+                match profile {
+                    ResonanceProfile::Qmr300 if is_liquid_hybrid => {
+                        if is_embed || is_head || is_kv || is_qo {
+                            Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                        } else if is_conv_proj || is_first || is_last {
+                            Some((9, ResonanceCandidateKind::Int3HadamardG128))
+                        } else {
+                            Some((4, ResonanceCandidateKind::Int2HadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr275 if is_liquid_hybrid => {
-                    if is_embed || is_head || is_kv {
-                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
-                    } else if is_qo || is_conv_proj || is_first || is_last {
-                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
-                    } else {
-                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    ResonanceProfile::Qmr275 if is_liquid_hybrid => {
+                        if is_embed || is_head || is_kv {
+                            Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                        } else if is_qo || is_conv_proj || is_first || is_last {
+                            Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                        } else {
+                            Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr250 if is_liquid_hybrid => {
-                    if is_embed || is_head || is_kv {
-                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
-                    } else if is_qo || is_conv_proj || is_first || is_last {
-                        Some((8, ResonanceCandidateKind::Int2HadamardG128))
-                    } else {
-                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    ResonanceProfile::Qmr250 if is_liquid_hybrid => {
+                        if is_embed || is_head || is_kv {
+                            Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                        } else if is_qo || is_conv_proj || is_first || is_last {
+                            Some((8, ResonanceCandidateKind::Int2HadamardG128))
+                        } else {
+                            Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr225 if is_liquid_hybrid => {
-                    if is_embed || is_head || is_kv || is_conv_proj {
-                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_qo || is_first || is_last {
-                        Some((7, ResonanceCandidateKind::Int2HadamardG256))
-                    } else {
-                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    ResonanceProfile::Qmr225 if is_liquid_hybrid => {
+                        if is_embed || is_head || is_kv || is_conv_proj {
+                            Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                        } else if is_qo || is_first || is_last {
+                            Some((7, ResonanceCandidateKind::Int2HadamardG256))
+                        } else {
+                            Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr200V2 => {
-                    if is_embed || is_head {
-                        Some((10, ResonanceCandidateKind::Int3HadamardG128))
-                    } else if is_kv || is_conv_proj || is_first || is_last {
-                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_qo {
-                        Some((8, ResonanceCandidateKind::Int2HadamardG128))
-                    } else {
-                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    ResonanceProfile::Qmr200V2 => {
+                        if is_embed || is_head {
+                            Some((10, ResonanceCandidateKind::Int3HadamardG128))
+                        } else if is_kv || is_conv_proj || is_first || is_last {
+                            Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                        } else if is_qo {
+                            Some((8, ResonanceCandidateKind::Int2HadamardG128))
+                        } else {
+                            Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr190 => {
-                    if is_embed || is_head {
-                        Some((10, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_kv || is_conv_proj || is_first || is_last {
-                        Some((9, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_qo {
-                        Some((7, ResonanceCandidateKind::Int2HadamardG256))
-                    } else {
-                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    ResonanceProfile::Qmr190 => {
+                        if is_embed || is_head {
+                            Some((10, ResonanceCandidateKind::Int2HadamardG128))
+                        } else if is_kv || is_conv_proj || is_first || is_last {
+                            Some((9, ResonanceCandidateKind::Int2HadamardG128))
+                        } else if is_qo {
+                            Some((7, ResonanceCandidateKind::Int2HadamardG256))
+                        } else {
+                            Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr180 => {
-                    if is_embed || is_head {
-                        Some((10, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_kv || is_conv_proj || is_first || is_last {
-                        Some((9, ResonanceCandidateKind::Int2HadamardG256))
-                    } else if is_qo {
-                        Some((6, ResonanceCandidateKind::TernaryHadamardG64))
-                    } else {
-                        Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                    ResonanceProfile::Qmr180 => {
+                        if is_embed || is_head {
+                            Some((10, ResonanceCandidateKind::Int2HadamardG128))
+                        } else if is_kv || is_conv_proj || is_first || is_last {
+                            Some((9, ResonanceCandidateKind::Int2HadamardG256))
+                        } else if is_qo {
+                            Some((6, ResonanceCandidateKind::TernaryHadamardG64))
+                        } else {
+                            Some((4, ResonanceCandidateKind::TernaryHadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr175V2 => {
-                    if is_kv || is_conv_proj || is_head {
-                        Some((10, ResonanceCandidateKind::Int2HadamardG128))
-                    } else if is_embed || is_first || is_last || is_qo {
-                        Some((6, ResonanceCandidateKind::TernaryHadamardG128))
-                    } else {
-                        Some((3, ResonanceCandidateKind::TernaryHadamardG128))
+                    ResonanceProfile::Qmr175V2 => {
+                        if is_kv || is_conv_proj || is_head {
+                            Some((10, ResonanceCandidateKind::Int2HadamardG128))
+                        } else if is_embed || is_first || is_last || is_qo {
+                            Some((6, ResonanceCandidateKind::TernaryHadamardG128))
+                        } else {
+                            Some((3, ResonanceCandidateKind::TernaryHadamardG128))
+                        }
                     }
-                }
-                ResonanceProfile::Qmr165 | ResonanceProfile::Qmr150V2 => {
-                    if is_kv || is_head {
-                        Some((10, ResonanceCandidateKind::TernaryHadamardG64))
-                    } else if is_first || is_last || is_embed || is_qo {
-                        Some((7, ResonanceCandidateKind::TernaryHadamardG128))
-                    } else if is_down {
-                        Some((5, ResonanceCandidateKind::TernaryHadamardG128))
-                    } else {
-                        None
+                    ResonanceProfile::Qmr165 | ResonanceProfile::Qmr150V2 => {
+                        if is_kv || is_head {
+                            Some((10, ResonanceCandidateKind::TernaryHadamardG64))
+                        } else if is_first || is_last || is_embed || is_qo {
+                            Some((7, ResonanceCandidateKind::TernaryHadamardG128))
+                        } else if is_down {
+                            Some((5, ResonanceCandidateKind::TernaryHadamardG128))
+                        } else {
+                            None
+                        }
                     }
+                    _ => None,
                 }
-                _ => None,
             };
 
             if let Some((prio, min_kind)) = floor_spec

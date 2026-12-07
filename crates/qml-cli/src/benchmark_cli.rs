@@ -19,7 +19,7 @@ Run deterministic native Q-Core benchmarks and accuracy suites without external 
 Options:
   --config PATH        Path to Hugging Face config.json (inferred when registered or sibling)
   --tokenizer PATH     Path to tokenizer.json (inferred when registered or sibling)
-  --suite NAME         Evaluation suite (default: titan-suite-v1)
+  --suite NAME         Evaluation suite (titan-suite-v1 or chimera-suite-v1; default: titan-suite-v1)
   --backend MODE       auto | gpu | gpu-hybrid | cpu (default: auto)
   --kv-cache MODE      int8 | fp32 (default: int8 for gpu, fp64 for cpu)
   --context-limit N    Override context length (e.g. 2048, 4096, 8192, or auto)
@@ -57,6 +57,16 @@ enum ValidatorKind {
     MayaSeattle,
     FourDistinctPlanetsNoLoop,
     Server900Requests,
+    ChimeraOrderJsonExact,
+    SilverAndOttawa,
+    SyllogismNoKrels,
+    StrictJsonTools,
+    ThreeMonthsNoE,
+    RustFactorial,
+    PythonBinSearchFix,
+    ElenaZurich,
+    FiveElementsNoLoop,
+    Cistern40Minutes,
 }
 
 #[derive(Debug, Clone)]
@@ -220,6 +230,83 @@ fn titan_suite_v1() -> Vec<SuiteCase> {
             category: BenchmarkCategory::Reasoning,
             prompt: "A server processes 180 requests per minute. After a 25% throughput increase, how many requests does it process in 4 minutes? Reply with the exact integer and unit.",
             validator: ValidatorKind::Server900Requests,
+        },
+    ]
+}
+
+fn chimera_suite_v1() -> Vec<SuiteCase> {
+    vec![
+        SuiteCase {
+            id: "chimera_warehouse_json",
+            category: BenchmarkCategory::Reasoning,
+            prompt: "A lab had 18 GPUs and 14 cables. It decommissioned 5 GPUs and ordered 3 packs of 4 cables. Return a JSON object with keys final_gpus, final_cables, and total_assets.",
+            validator: ValidatorKind::ChimeraOrderJsonExact,
+        },
+        SuiteCase {
+            id: "chimera_arithmetic_23x19",
+            category: BenchmarkCategory::Arithmetic,
+            prompt: "Compute 23 * 19. Reply with the single integer only.",
+            validator: ValidatorKind::ExactInteger(437),
+        },
+        SuiteCase {
+            id: "chimera_factual_ag_ottawa",
+            category: BenchmarkCategory::Knowledge,
+            prompt: "What is the chemical symbol for silver and the capital of Canada? Answer concisely in one sentence.",
+            validator: ValidatorKind::SilverAndOttawa,
+        },
+        SuiteCase {
+            id: "chimera_logic_contrapositive",
+            category: BenchmarkCategory::Logic,
+            prompt: "No vorks are krels. All zibs are vorks. Can any zib be a krel? Start your answer with YES or NO and explain in one sentence.",
+            validator: ValidatorKind::SyllogismNoKrels,
+        },
+        SuiteCase {
+            id: "chimera_strict_tool_calls",
+            category: BenchmarkCategory::Formatting,
+            prompt: "Return ONLY a valid JSON array of 2 objects, each with string key \"tool\" (\"search\" and \"fetch\") and integer key \"step\" (1 and 2). No markdown or prose.",
+            validator: ValidatorKind::StrictJsonTools,
+        },
+        SuiteCase {
+            id: "chimera_constraint_no_e",
+            category: BenchmarkCategory::Formatting,
+            prompt: "List exactly 3 months of the year as a numbered list 1. to 3. without using the letter \"e\" anywhere in your response.",
+            validator: ValidatorKind::ThreeMonthsNoE,
+        },
+        SuiteCase {
+            id: "chimera_rust_factorial",
+            category: BenchmarkCategory::Coding,
+            prompt: "Write a concise Rust function `fn factorial(n: u64) -> u64` that returns 1 for n == 0 and computes the product iteratively or recursively. Include only the code block.",
+            validator: ValidatorKind::RustFactorial,
+        },
+        SuiteCase {
+            id: "chimera_python_midpoint_debug",
+            category: BenchmarkCategory::Coding,
+            prompt: "Find and fix the integer division bug in this Python midpoint helper:\n```python\ndef midpoint(lo, hi):\n    return (lo + hi) / 2\n```\nExplain in one sentence and provide the fixed integer-returning function.",
+            validator: ValidatorKind::PythonBinSearchFix,
+        },
+        SuiteCase {
+            id: "chimera_comprehension_elena",
+            category: BenchmarkCategory::Comprehension,
+            prompt: "Read carefully: \"On Thursday, Liam shipped 9 sensors from Oslo to Bern; on Friday, Elena shipped 5 sensors from Zurich to Bern.\" Who shipped fewer sensors, and from which origin city? Reply in one short sentence.",
+            validator: ValidatorKind::ElenaZurich,
+        },
+        SuiteCase {
+            id: "chimera_code_trace_mod",
+            category: BenchmarkCategory::Coding,
+            prompt: "What does this Python snippet print?\n```python\nacc = 1\nfor x in [2, 3, 4]:\n    acc = (acc * x) + 1\nprint(acc)\n```\nReply with only the printed integer.",
+            validator: ValidatorKind::ExactInteger(37),
+        },
+        SuiteCase {
+            id: "chimera_elements_stability",
+            category: BenchmarkCategory::Stability,
+            prompt: "Name 5 distinct chemical elements from the periodic table separated by commas on one single line.",
+            validator: ValidatorKind::FiveElementsNoLoop,
+        },
+        SuiteCase {
+            id: "chimera_multi_step_cistern",
+            category: BenchmarkCategory::Reasoning,
+            prompt: "Pipe A fills 18 liters per minute and Pipe B drains 6 liters per minute. Starting empty, how many minutes does it take to reach 480 liters? Reply with the exact integer and unit.",
+            validator: ValidatorKind::Cistern40Minutes,
         },
     ]
 }
@@ -528,6 +615,175 @@ fn validate_response(kind: ValidatorKind, response: &str) -> Result<(), String> 
             }
             Ok(())
         }
+        ValidatorKind::ChimeraOrderJsonExact => {
+            let slice = extract_json_object_slice(trimmed)
+                .ok_or_else(|| "missing JSON object in response".to_owned())?;
+            let val: Value =
+                serde_json::from_str(slice).map_err(|e| format!("invalid JSON: {e}"))?;
+            let obj = val
+                .as_object()
+                .ok_or_else(|| "JSON root is not an object".to_owned())?;
+            let gpus = obj
+                .get("final_gpus")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| "missing integer final_gpus".to_owned())?;
+            let cables = obj
+                .get("final_cables")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| "missing integer final_cables".to_owned())?;
+            let total = obj
+                .get("total_assets")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| "missing integer total_assets".to_owned())?;
+            if gpus != 13 || cables != 26 || total != 39 {
+                return Err(format!(
+                    "incorrect arithmetic: got gpus={gpus}, cables={cables}, total={total} (expected 13, 26, 39)"
+                ));
+            }
+            Ok(())
+        }
+        ValidatorKind::SilverAndOttawa => {
+            if !contains_exact_token(trimmed, "Ag") {
+                return Err("missing chemical symbol 'Ag'".into());
+            }
+            if !contains_word_ci(trimmed, "Ottawa") {
+                return Err("missing capital 'Ottawa'".into());
+            }
+            Ok(())
+        }
+        ValidatorKind::SyllogismNoKrels => {
+            let upper = trimmed.to_ascii_uppercase();
+            if !upper.starts_with("NO") {
+                return Err("answer did not start with NO".into());
+            }
+            if !contains_word_ci(trimmed, "krel") {
+                return Err("missing reference to 'krel'".into());
+            }
+            Ok(())
+        }
+        ValidatorKind::StrictJsonTools => {
+            let slice = extract_json_array_slice(trimmed)
+                .ok_or_else(|| "strict JSON array missing or wrapped in extra prose".to_owned())?;
+            let val: Value =
+                serde_json::from_str(slice).map_err(|e| format!("invalid JSON: {e}"))?;
+            let arr = val
+                .as_array()
+                .ok_or_else(|| "JSON root is not an array".to_owned())?;
+            if arr.len() != 2 {
+                return Err(format!("expected 2 records, found {}", arr.len()));
+            }
+            let r0_ok = arr[0].get("tool").and_then(Value::as_str) == Some("search")
+                && arr[0].get("step").and_then(Value::as_i64) == Some(1);
+            let r1_ok = arr[1].get("tool").and_then(Value::as_str) == Some("fetch")
+                && arr[1].get("step").and_then(Value::as_i64) == Some(2);
+            if !r0_ok || !r1_ok {
+                return Err("JSON tool array did not match expected schema".into());
+            }
+            Ok(())
+        }
+        ValidatorKind::ThreeMonthsNoE => {
+            if trimmed.contains('e') || trimmed.contains('E') {
+                return Err("violated negative constraint: contains letter 'e'".into());
+            }
+            let lines: Vec<&str> = trimmed
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            if lines.len() != 3 {
+                return Err(format!("expected 3 numbered lines, got {}", lines.len()));
+            }
+            for (idx, line) in lines.iter().enumerate() {
+                let prefix = format!("{}.", idx + 1);
+                if !line.starts_with(&prefix) {
+                    return Err(format!("line {} did not start with '{prefix}'", idx + 1));
+                }
+            }
+            Ok(())
+        }
+        ValidatorKind::RustFactorial => {
+            if !trimmed.contains("fn factorial") {
+                return Err("missing `fn factorial` definition".into());
+            }
+            if !trimmed.contains("u64") {
+                return Err("missing `u64` parameter/return type".into());
+            }
+            if !trimmed.contains("return")
+                && !trimmed.contains("match")
+                && !trimmed.contains(".product()")
+                && !trimmed.contains("if n")
+            {
+                return Err("missing factorial body".into());
+            }
+            Ok(())
+        }
+        ValidatorKind::PythonBinSearchFix => {
+            if !trimmed.contains("// 2") && !trimmed.contains("//2") {
+                return Err("did not fix float division to integer floor `// 2`".into());
+            }
+            Ok(())
+        }
+        ValidatorKind::ElenaZurich => {
+            if !contains_word_ci(trimmed, "Elena") {
+                return Err("missing 'Elena'".into());
+            }
+            if !contains_word_ci(trimmed, "Zurich") {
+                return Err("missing origin city 'Zurich'".into());
+            }
+            Ok(())
+        }
+        ValidatorKind::FiveElementsNoLoop => {
+            const ELEMENTS: [&str; 20] = [
+                "hydrogen",
+                "helium",
+                "lithium",
+                "beryllium",
+                "boron",
+                "carbon",
+                "nitrogen",
+                "oxygen",
+                "fluorine",
+                "neon",
+                "sodium",
+                "magnesium",
+                "aluminum",
+                "aluminium",
+                "silicon",
+                "phosphorus",
+                "sulfur",
+                "chlorine",
+                "argon",
+                "iron",
+            ];
+            let mut found = HashSet::new();
+            for el in ELEMENTS {
+                if contains_word_ci(trimmed, el) {
+                    found.insert(el);
+                }
+            }
+            if found.len() < 4 {
+                let parts: HashSet<String> = trimmed
+                    .split(',')
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| s.len() >= 3 && s.chars().all(|c| c.is_ascii_alphabetic()))
+                    .collect();
+                if parts.len() < 5 {
+                    return Err(format!(
+                        "expected 5 distinct elements on one line, got {parts:?}"
+                    ));
+                }
+            }
+            if trimmed.lines().filter(|l| !l.trim().is_empty()).count() > 2 {
+                return Err("expected single-line output".into());
+            }
+            Ok(())
+        }
+        ValidatorKind::Cistern40Minutes => {
+            if !contains_exact_token(trimmed, "40") {
+                return Err("missing exact result 40".into());
+            }
+            Ok(())
+        }
     }
 }
 
@@ -829,8 +1085,10 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
         i += 1;
     }
 
-    if suite_name != "titan-suite-v1" {
-        eprintln!("unsupported benchmark suite '{suite_name}' (supported: titan-suite-v1)");
+    if !matches!(suite_name.as_str(), "titan-suite-v1" | "chimera-suite-v1") {
+        eprintln!(
+            "unsupported benchmark suite '{suite_name}' (supported: titan-suite-v1, chimera-suite-v1)"
+        );
         return ExitCode::from(2);
     }
 
@@ -907,7 +1165,10 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     }
     let warmup_ms = warmup_start.elapsed().as_secs_f64() * 1000.0;
 
-    let suite = titan_suite_v1();
+    let suite = match suite_name.as_str() {
+        "chimera-suite-v1" => chimera_suite_v1(),
+        _ => titan_suite_v1(),
+    };
     let mut results = Vec::with_capacity(suite.len());
     let mut category_scores: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut peak_kv_vram = 0u64;
@@ -1164,6 +1425,29 @@ mod tests {
         assert_eq!(suite.len(), 12);
         let ids: HashSet<&str> = suite.iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), 12);
+
+        let chimera = chimera_suite_v1();
+        assert_eq!(chimera.len(), 12);
+        let c_ids: HashSet<&str> = chimera.iter().map(|c| c.id).collect();
+        assert_eq!(c_ids.len(), 12);
+        assert!(validate_response(
+            ValidatorKind::ChimeraOrderJsonExact,
+            "<think>check</think>{\"final_gpus\": 13, \"final_cables\": 26, \"total_assets\": 39}"
+        ).is_ok());
+        assert!(
+            validate_response(ValidatorKind::ThreeMonthsNoE, "1. March\n2. April\n3. May").is_ok()
+        );
+        assert!(
+            validate_response(ValidatorKind::ThreeMonthsNoE, "1. June\n2. April\n3. May").is_err()
+        );
+        assert!(
+            validate_response(
+                ValidatorKind::SilverAndOttawa,
+                "Silver is Ag; the capital is Ottawa."
+            )
+            .is_ok()
+        );
+        assert!(validate_response(ValidatorKind::Cistern40Minutes, "40 minutes").is_ok());
     }
 
     #[test]

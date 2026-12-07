@@ -1771,6 +1771,7 @@ fn run_generate(args: Vec<String>) -> ExitCode {
     let mut config_path: Option<PathBuf> = None;
     let mut tokenizer_path: Option<PathBuf> = None;
     let mut compare_qmf: Option<PathBuf> = None;
+    let mut image_paths: Vec<PathBuf> = Vec::new();
     let mut prompt = String::from("The mathematical beauty of neural networks is");
     let mut max_tokens: usize = 32;
     let mut temperature: f64 = 0.0;
@@ -1842,6 +1843,12 @@ fn run_generate(args: Vec<String>) -> ExitCode {
                 i += 1;
                 compare_qmf = args.get(i).map(PathBuf::from);
             }
+            "--image" => {
+                i += 1;
+                if let Some(p) = args.get(i) {
+                    image_paths.push(PathBuf::from(p));
+                }
+            }
             s if !s.starts_with("--") && qmf_path.is_none() => qmf_path = Some(PathBuf::from(s)),
             other => {
                 eprintln!("unknown option for generate: {other}");
@@ -1909,8 +1916,51 @@ fn run_generate(args: Vec<String>) -> ExitCode {
     } else {
         prompt.clone()
     };
-    let prompt_u32 = tokenizer.encode(&formatted);
-    let prompt_ids: Vec<usize> = prompt_u32.iter().map(|&id| id as usize).collect();
+    let mut prompt_ids: Vec<usize> = tokenizer
+        .encode(&formatted)
+        .iter()
+        .map(|&id| id as usize)
+        .collect();
+    if !image_paths.is_empty()
+        && let Some(vt) = model.vision_tower()
+    {
+        let image_tok = vt.config.image_token_id;
+        let existing_slots = prompt_ids.iter().filter(|&&id| id == image_tok).count();
+        if existing_slots == 0 {
+            let mut inserted = Vec::new();
+            for p in &image_paths {
+                let pre = match qml_runtime::preprocess_image_file(p, &vt.config) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("could not preprocess image {}: {e}", p.display());
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let n_img = pre.num_projected_tokens(vt.config.downsample_factor);
+                inserted.push(vt.config.vision_start_token_id);
+                inserted.extend(std::iter::repeat_n(image_tok, n_img));
+                inserted.push(vt.config.vision_end_token_id);
+            }
+            let user_marker: Vec<usize> = tokenizer
+                .encode("<|im_start|>user\n")
+                .into_iter()
+                .map(|id| id as usize)
+                .collect();
+            if !user_marker.is_empty()
+                && let Some(user_pos) = prompt_ids
+                    .windows(user_marker.len())
+                    .position(|w| w == user_marker.as_slice())
+            {
+                let insert_at = user_pos + user_marker.len();
+                prompt_ids.splice(insert_at..insert_at, inserted);
+            } else {
+                let mut combined = Vec::with_capacity(inserted.len() + prompt_ids.len());
+                combined.extend(inserted);
+                combined.extend(prompt_ids);
+                prompt_ids = combined;
+            }
+        }
+    }
     let eos = tokenizer.eos_token_id().map(|id| id as usize);
 
     if !json {
@@ -1940,28 +1990,61 @@ fn run_generate(args: Vec<String>) -> ExitCode {
     }
 
     let mut stream_dec = tokenizer.streaming_decoder(true);
-    let generation = match model.generate_with_kv_mode(
-        &prompt_ids,
-        max_tokens,
-        temperature,
-        eos,
-        kv_mode,
-        42,
-        |tok_id| {
-            if !json {
-                let piece = stream_dec.push(tok_id as u32);
-                if !piece.is_empty() {
-                    print!("{piece}");
-                    let _ = std::io::stdout().flush();
+    let generation = if image_paths.is_empty() {
+        match model.generate_with_kv_mode(
+            &prompt_ids,
+            max_tokens,
+            temperature,
+            eos,
+            kv_mode,
+            42,
+            |tok_id| {
+                if !json {
+                    let piece = stream_dec.push(tok_id as u32);
+                    if !piece.is_empty() {
+                        print!("{piece}");
+                        let _ = std::io::stdout().flush();
+                    }
                 }
+                true
+            },
+        ) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("\ngeneration failed: {e}");
+                return ExitCode::FAILURE;
             }
-            true
-        },
-    ) {
-        Ok(g) => g,
-        Err(e) => {
-            eprintln!("\ngeneration failed: {e}");
-            return ExitCode::FAILURE;
+        }
+    } else {
+        let refs: Vec<&std::path::Path> = image_paths.iter().map(|p| p.as_path()).collect();
+        let sampling = qml_runtime::SamplingParams {
+            temperature,
+            seed: 42,
+            ..qml_runtime::SamplingParams::default()
+        };
+        match model.generate_multimodal(
+            &prompt_ids,
+            &refs,
+            sampling,
+            max_tokens,
+            eos,
+            kv_mode,
+            |tok_id| {
+                if !json {
+                    let piece = stream_dec.push(tok_id as u32);
+                    if !piece.is_empty() {
+                        print!("{piece}");
+                        let _ = std::io::stdout().flush();
+                    }
+                }
+                true
+            },
+        ) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("\nmultimodal generation failed: {e}");
+                return ExitCode::FAILURE;
+            }
         }
     };
     if !json {
@@ -2686,10 +2769,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         "When designing distributed databases, consensus algorithms such as Raft elect a leader to replicate a deterministic state-machine log across nodes.",
         "Calculate the area of a right triangle with legs of length 9 cm and 12 cm: area equals one-half times 9 times 12, which is 54 square centimeters.",
     ];
-    let cal_seqs: Vec<Vec<usize>> = cal_texts
-        .iter()
-        .map(|t| encode_eval_or_cal(t))
-        .collect();
+    let cal_seqs: Vec<Vec<usize>> = cal_texts.iter().map(|t| encode_eval_or_cal(t)).collect();
     let eval_seqs: Vec<Vec<usize>> = examples.iter().map(|ex| ex.tokens.clone()).collect();
 
     // Auto-enable layer-by-layer streaming calibration/reference when source exceeds 6.5 GiB (7B–32B on 8 GB GPUs!)

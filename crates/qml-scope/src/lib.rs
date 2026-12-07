@@ -128,7 +128,7 @@ pub fn classify_tensor_name(name: &str) -> (Option<usize>, LayerRole) {
     if lower.contains("norm") || lower.contains("ln_") || lower.contains("ln_f") {
         return (layer_index, LayerRole::Norm);
     }
-    if lower.contains(".conv.conv.") {
+    if lower.contains(".conv.conv.") || lower.contains(".conv.spatial_conv.") {
         return (layer_index, LayerRole::ConvKernel);
     }
     if lower.contains(".conv.in_proj.") {

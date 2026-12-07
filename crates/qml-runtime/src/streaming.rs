@@ -107,9 +107,14 @@ where
             }
         }
     }
+    let lang_prefix = config.text_model_prefix();
     let token_list: Vec<usize> = distinct_tokens.into_iter().collect();
     let embed_rows = source
-        .read_tensor_rows_f64("model.embed_tokens.weight", &token_list, budget)
+        .read_tensor_rows_f64(
+            &format!("{lang_prefix}.embed_tokens.weight"),
+            &token_list,
+            budget,
+        )
         .map_err(|e| RuntimeError::InvalidConfig(format!("embed row read error: {e}")))?;
 
     let mut calib_hidden: Vec<Vec<Vec<f64>>> = calib_seqs
@@ -195,7 +200,7 @@ where
     // 2. Stream ONE transformer/hybrid layer at a time through VRAM / RAM
     for l in 0..config.num_layers {
         on_progress(l + 1, config.num_layers + 1, "streaming layer");
-        let p = format!("model.layers.{l}");
+        let p = format!("{lang_prefix}.layers.{l}");
 
         let input_norm_name = if is_liquid {
             format!("{p}.operator_norm.weight")
@@ -204,7 +209,9 @@ where
         };
         let input_norm = source
             .read_tensor_f64(&input_norm_name, budget)
-            .map_err(|e| RuntimeError::InvalidConfig(format!("layer {l} {input_norm_name}: {e}")))?;
+            .map_err(|e| {
+                RuntimeError::InvalidConfig(format!("layer {l} {input_norm_name}: {e}"))
+            })?;
 
         let post_operator_norm = if hyb_cfg.is_some_and(|hc| hc.use_sandwich_norm) {
             Some(
@@ -320,7 +327,8 @@ where
                 }
             }
             LayerKind::FullAttention | LayerKind::SlidingAttention => {
-                let q_bias = load_opt_vec(&mut source, &format!("{p}.self_attn.q_proj.bias"), q_dim)?;
+                let q_bias =
+                    load_opt_vec(&mut source, &format!("{p}.self_attn.q_proj.bias"), q_dim)?;
                 let q_norm = if is_lfm2_like {
                     load_opt_vec(
                         &mut source,
@@ -328,7 +336,11 @@ where
                         head_dim,
                     )?
                 } else {
-                    load_opt_vec(&mut source, &format!("{p}.self_attn.q_norm.weight"), head_dim)?
+                    load_opt_vec(
+                        &mut source,
+                        &format!("{p}.self_attn.q_norm.weight"),
+                        head_dim,
+                    )?
                 };
                 let k_bias = load_opt_vec(
                     &mut source,
@@ -342,7 +354,11 @@ where
                         head_dim,
                     )?
                 } else {
-                    load_opt_vec(&mut source, &format!("{p}.self_attn.k_norm.weight"), head_dim)?
+                    load_opt_vec(
+                        &mut source,
+                        &format!("{p}.self_attn.k_norm.weight"),
+                        head_dim,
+                    )?
                 };
                 let v_bias = load_opt_vec(
                     &mut source,
@@ -552,225 +568,227 @@ where
         let mut mlp_acc = LayerCalibrationAccumulator::new(format!("{p}.mlp_in"), h, bs);
         let mut down_acc = LayerCalibrationAccumulator::new(down_name, inter, bs);
 
-        let run_seq_through_layer = |seq_h: &mut [Vec<f64>],
-                                         observe: bool,
-                                         attn_acc: &mut LayerCalibrationAccumulator,
-                                         o_acc: &mut LayerCalibrationAccumulator,
-                                         mlp_acc: &mut LayerCalibrationAccumulator,
-                                         down_acc: &mut LayerCalibrationAccumulator,
-                                         moe_down_accs: &mut [(LayerCalibrationAccumulator, usize)]|
-         -> Result<(), RuntimeError> {
-            let mut k_cache: Vec<Vec<f64>> = Vec::with_capacity(seq_h.len());
-            let mut v_cache: Vec<Vec<f64>> = Vec::with_capacity(seq_h.len());
-            let mut conv_state: Vec<f64> = Vec::new();
-            for (pos, hidden) in seq_h.iter_mut().enumerate() {
-                let normed = rms_norm(hidden, &input_norm, config.rms_norm_eps);
-                if observe {
-                    attn_acc.observe(&normed);
-                }
-                let mut proj_out = match &stream_op {
-                    StreamOp::Conv {
-                        in_proj,
-                        in_proj_bias,
-                        conv_kernel,
-                        conv_l_cache,
-                        conv_bias,
-                        out_proj,
-                        out_proj_bias,
-                    } => {
-                        let mut bcx = in_proj.matvec(&normed)?;
-                        if let Some(b) = in_proj_bias {
-                            add_bias(&mut bcx, b);
-                        }
-                        let y = short_conv_causal_step(
-                            &bcx,
+        let run_seq_through_layer =
+            |seq_h: &mut [Vec<f64>],
+             observe: bool,
+             attn_acc: &mut LayerCalibrationAccumulator,
+             o_acc: &mut LayerCalibrationAccumulator,
+             mlp_acc: &mut LayerCalibrationAccumulator,
+             down_acc: &mut LayerCalibrationAccumulator,
+             moe_down_accs: &mut [(LayerCalibrationAccumulator, usize)]|
+             -> Result<(), RuntimeError> {
+                let mut k_cache: Vec<Vec<f64>> = Vec::with_capacity(seq_h.len());
+                let mut v_cache: Vec<Vec<f64>> = Vec::with_capacity(seq_h.len());
+                let mut conv_state: Vec<f64> = Vec::new();
+                for (pos, hidden) in seq_h.iter_mut().enumerate() {
+                    let normed = rms_norm(hidden, &input_norm, config.rms_norm_eps);
+                    if observe {
+                        attn_acc.observe(&normed);
+                    }
+                    let mut proj_out = match &stream_op {
+                        StreamOp::Conv {
+                            in_proj,
+                            in_proj_bias,
                             conv_kernel,
-                            *conv_l_cache,
-                            conv_bias.as_deref(),
-                            h,
-                            &mut conv_state,
-                        )?;
-                        if observe {
-                            o_acc.observe(&y);
-                        }
-                        let mut out = out_proj.matvec(&y)?;
-                        if let Some(b) = out_proj_bias {
-                            add_bias(&mut out, b);
-                        }
-                        out
-                    }
-                    StreamOp::Attn {
-                        q_proj,
-                        q_bias,
-                        q_norm,
-                        k_proj,
-                        k_bias,
-                        k_norm,
-                        v_proj,
-                        v_bias,
-                        o_proj,
-                        gate_proj,
-                        sliding_window,
-                        rope_theta,
-                        partial_rotary_factor,
-                    } => {
-                        let mut q = q_proj.matvec(&normed)?;
-                        if let Some(b) = q_bias {
-                            add_bias(&mut q, b);
-                        }
-                        if let Some(qn) = q_norm {
-                            apply_head_rmsnorm(
-                                &mut q,
-                                config.num_heads,
-                                head_dim,
-                                qn,
-                                config.rms_norm_eps,
-                            );
-                        }
-                        let mut k = k_proj.matvec(&normed)?;
-                        if let Some(b) = k_bias {
-                            add_bias(&mut k, b);
-                        }
-                        if let Some(kn) = k_norm {
-                            apply_head_rmsnorm(
-                                &mut k,
-                                config.num_kv_heads,
-                                head_dim,
-                                kn,
-                                config.rms_norm_eps,
-                            );
-                        }
-                        let mut v = v_proj.matvec(&normed)?;
-                        if let Some(b) = v_bias {
-                            add_bias(&mut v, b);
-                        }
-                        for hd in 0..config.num_heads {
-                            apply_rope_partial(
-                                &mut q[hd * head_dim..(hd + 1) * head_dim],
-                                pos,
-                                *rope_theta,
-                                *partial_rotary_factor,
-                            );
-                        }
-                        for kh in 0..config.num_kv_heads {
-                            apply_rope_partial(
-                                &mut k[kh * head_dim..(kh + 1) * head_dim],
-                                pos,
-                                *rope_theta,
-                                *partial_rotary_factor,
-                            );
-                        }
-                        k_cache.push(k);
-                        v_cache.push(v);
-                        let seq_len = k_cache.len();
-                        let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
-                        let mut attn_out = vec![0.0_f64; q_dim];
-                        for hd in 0..config.num_heads {
-                            let kv_h = hd / kv_groups;
-                            let q_head = &q[hd * head_dim..(hd + 1) * head_dim];
-                            let mut scores = Vec::with_capacity(seq_len - start);
-                            for k_vec in &k_cache[start..seq_len] {
-                                let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
-                                let dot: f64 = q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
-                                scores.push(dot * scale);
+                            conv_l_cache,
+                            conv_bias,
+                            out_proj,
+                            out_proj_bias,
+                        } => {
+                            let mut bcx = in_proj.matvec(&normed)?;
+                            if let Some(b) = in_proj_bias {
+                                add_bias(&mut bcx, b);
                             }
-                            let probs = softmax(&scores);
-                            let out_head = &mut attn_out[hd * head_dim..(hd + 1) * head_dim];
-                            for (rel_t, &p) in probs.iter().enumerate() {
-                                let v_head = &v_cache[start + rel_t]
-                                    [kv_h * head_dim..(kv_h + 1) * head_dim];
-                                for (o, &vv) in out_head.iter_mut().zip(v_head) {
-                                    *o += p * vv;
-                                }
-                            }
-                        }
-                        if let Some(gp) = gate_proj {
-                            let gates = gp.matvec(&normed)?;
-                            for (hd, &gl) in gates.iter().enumerate() {
-                                let g = sigmoid(gl);
-                                for v in &mut attn_out[hd * head_dim..(hd + 1) * head_dim] {
-                                    *v *= g;
-                                }
-                            }
-                        }
-                        if observe {
-                            o_acc.observe(&attn_out);
-                        }
-                        o_proj.matvec(&attn_out)?
-                    }
-                };
-                if let Some(post_op) = &post_operator_norm {
-                    proj_out = rms_norm(&proj_out, post_op, config.rms_norm_eps);
-                }
-                for (hv, pv) in hidden.iter_mut().zip(proj_out) {
-                    *hv += pv;
-                }
-
-                let mlp_in = rms_norm(hidden, &post_norm, config.rms_norm_eps);
-                if observe {
-                    mlp_acc.observe(&mlp_in);
-                }
-                let mut mlp_out = match &stream_ffn {
-                    StreamFfn::Dense {
-                        gate_proj,
-                        up_proj,
-                        down_proj,
-                        ..
-                    } => {
-                        let gate = gate_proj.matvec(&mlp_in)?;
-                        let up = up_proj.matvec(&mlp_in)?;
-                        let activated: Vec<f64> =
-                            gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
-                        if observe {
-                            down_acc.observe(&activated);
-                        }
-                        down_proj.matvec(&activated)?
-                    }
-                    StreamFfn::Moe {
-                        gate,
-                        expert_bias,
-                        experts,
-                        num_experts_per_tok,
-                        norm_topk_prob,
-                        routed_scaling_factor,
-                    } => {
-                        let gate_logits = gate.matvec(&mlp_in)?;
-                        let selected = compute_lfm2_moe_routing(
-                            &gate_logits,
-                            expert_bias.as_deref(),
-                            *num_experts_per_tok,
-                            *norm_topk_prob,
-                            *routed_scaling_factor,
-                        )
-                        .map_err(RuntimeError::InvalidConfig)?;
-                        let mut acc = vec![0.0_f64; mlp_in.len()];
-                        for (expert_idx, weight) in selected {
-                            let ex = &experts[expert_idx];
-                            let g = ex.w1.matvec(&mlp_in)?;
-                            let u = ex.w3.matvec(&mlp_in)?;
-                            let activated: Vec<f64> =
-                                g.iter().zip(u).map(|(&gv, uv)| silu(gv) * uv).collect();
+                            let y = short_conv_causal_step(
+                                &bcx,
+                                conv_kernel,
+                                *conv_l_cache,
+                                conv_bias.as_deref(),
+                                h,
+                                &mut conv_state,
+                            )?;
                             if observe {
-                                moe_down_accs[expert_idx].0.observe(&activated);
-                                moe_down_accs[expert_idx].1 += 1;
+                                o_acc.observe(&y);
                             }
-                            let y = ex.w2.matvec(&activated)?;
-                            for (dst, yv) in acc.iter_mut().zip(y) {
-                                *dst += weight * yv;
+                            let mut out = out_proj.matvec(&y)?;
+                            if let Some(b) = out_proj_bias {
+                                add_bias(&mut out, b);
                             }
+                            out
                         }
-                        acc
+                        StreamOp::Attn {
+                            q_proj,
+                            q_bias,
+                            q_norm,
+                            k_proj,
+                            k_bias,
+                            k_norm,
+                            v_proj,
+                            v_bias,
+                            o_proj,
+                            gate_proj,
+                            sliding_window,
+                            rope_theta,
+                            partial_rotary_factor,
+                        } => {
+                            let mut q = q_proj.matvec(&normed)?;
+                            if let Some(b) = q_bias {
+                                add_bias(&mut q, b);
+                            }
+                            if let Some(qn) = q_norm {
+                                apply_head_rmsnorm(
+                                    &mut q,
+                                    config.num_heads,
+                                    head_dim,
+                                    qn,
+                                    config.rms_norm_eps,
+                                );
+                            }
+                            let mut k = k_proj.matvec(&normed)?;
+                            if let Some(b) = k_bias {
+                                add_bias(&mut k, b);
+                            }
+                            if let Some(kn) = k_norm {
+                                apply_head_rmsnorm(
+                                    &mut k,
+                                    config.num_kv_heads,
+                                    head_dim,
+                                    kn,
+                                    config.rms_norm_eps,
+                                );
+                            }
+                            let mut v = v_proj.matvec(&normed)?;
+                            if let Some(b) = v_bias {
+                                add_bias(&mut v, b);
+                            }
+                            for hd in 0..config.num_heads {
+                                apply_rope_partial(
+                                    &mut q[hd * head_dim..(hd + 1) * head_dim],
+                                    pos,
+                                    *rope_theta,
+                                    *partial_rotary_factor,
+                                );
+                            }
+                            for kh in 0..config.num_kv_heads {
+                                apply_rope_partial(
+                                    &mut k[kh * head_dim..(kh + 1) * head_dim],
+                                    pos,
+                                    *rope_theta,
+                                    *partial_rotary_factor,
+                                );
+                            }
+                            k_cache.push(k);
+                            v_cache.push(v);
+                            let seq_len = k_cache.len();
+                            let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
+                            let mut attn_out = vec![0.0_f64; q_dim];
+                            for hd in 0..config.num_heads {
+                                let kv_h = hd / kv_groups;
+                                let q_head = &q[hd * head_dim..(hd + 1) * head_dim];
+                                let mut scores = Vec::with_capacity(seq_len - start);
+                                for k_vec in &k_cache[start..seq_len] {
+                                    let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                    let dot: f64 =
+                                        q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
+                                    scores.push(dot * scale);
+                                }
+                                let probs = softmax(&scores);
+                                let out_head = &mut attn_out[hd * head_dim..(hd + 1) * head_dim];
+                                for (rel_t, &p) in probs.iter().enumerate() {
+                                    let v_head = &v_cache[start + rel_t]
+                                        [kv_h * head_dim..(kv_h + 1) * head_dim];
+                                    for (o, &vv) in out_head.iter_mut().zip(v_head) {
+                                        *o += p * vv;
+                                    }
+                                }
+                            }
+                            if let Some(gp) = gate_proj {
+                                let gates = gp.matvec(&normed)?;
+                                for (hd, &gl) in gates.iter().enumerate() {
+                                    let g = sigmoid(gl);
+                                    for v in &mut attn_out[hd * head_dim..(hd + 1) * head_dim] {
+                                        *v *= g;
+                                    }
+                                }
+                            }
+                            if observe {
+                                o_acc.observe(&attn_out);
+                            }
+                            o_proj.matvec(&attn_out)?
+                        }
+                    };
+                    if let Some(post_op) = &post_operator_norm {
+                        proj_out = rms_norm(&proj_out, post_op, config.rms_norm_eps);
                     }
-                };
-                if let Some(post_ffn) = &post_ffn_norm {
-                    mlp_out = rms_norm(&mlp_out, post_ffn, config.rms_norm_eps);
+                    for (hv, pv) in hidden.iter_mut().zip(proj_out) {
+                        *hv += pv;
+                    }
+
+                    let mlp_in = rms_norm(hidden, &post_norm, config.rms_norm_eps);
+                    if observe {
+                        mlp_acc.observe(&mlp_in);
+                    }
+                    let mut mlp_out = match &stream_ffn {
+                        StreamFfn::Dense {
+                            gate_proj,
+                            up_proj,
+                            down_proj,
+                            ..
+                        } => {
+                            let gate = gate_proj.matvec(&mlp_in)?;
+                            let up = up_proj.matvec(&mlp_in)?;
+                            let activated: Vec<f64> =
+                                gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
+                            if observe {
+                                down_acc.observe(&activated);
+                            }
+                            down_proj.matvec(&activated)?
+                        }
+                        StreamFfn::Moe {
+                            gate,
+                            expert_bias,
+                            experts,
+                            num_experts_per_tok,
+                            norm_topk_prob,
+                            routed_scaling_factor,
+                        } => {
+                            let gate_logits = gate.matvec(&mlp_in)?;
+                            let selected = compute_lfm2_moe_routing(
+                                &gate_logits,
+                                expert_bias.as_deref(),
+                                *num_experts_per_tok,
+                                *norm_topk_prob,
+                                *routed_scaling_factor,
+                            )
+                            .map_err(RuntimeError::InvalidConfig)?;
+                            let mut acc = vec![0.0_f64; mlp_in.len()];
+                            for (expert_idx, weight) in selected {
+                                let ex = &experts[expert_idx];
+                                let g = ex.w1.matvec(&mlp_in)?;
+                                let u = ex.w3.matvec(&mlp_in)?;
+                                let activated: Vec<f64> =
+                                    g.iter().zip(u).map(|(&gv, uv)| silu(gv) * uv).collect();
+                                if observe {
+                                    moe_down_accs[expert_idx].0.observe(&activated);
+                                    moe_down_accs[expert_idx].1 += 1;
+                                }
+                                let y = ex.w2.matvec(&activated)?;
+                                for (dst, yv) in acc.iter_mut().zip(y) {
+                                    *dst += weight * yv;
+                                }
+                            }
+                            acc
+                        }
+                    };
+                    if let Some(post_ffn) = &post_ffn_norm {
+                        mlp_out = rms_norm(&mlp_out, post_ffn, config.rms_norm_eps);
+                    }
+                    for (hv, mv) in hidden.iter_mut().zip(mlp_out) {
+                        *hv += mv;
+                    }
                 }
-                for (hv, mv) in hidden.iter_mut().zip(mlp_out) {
-                    *hv += mv;
-                }
-            }
-            Ok(())
-        };
+                Ok(())
+            };
 
         for seq_h in &mut calib_hidden {
             run_seq_through_layer(
@@ -821,9 +839,7 @@ where
         let m_stats = mlp_acc.finalize();
         match &stream_ffn {
             StreamFfn::Dense {
-                gate_name,
-                up_name,
-                ..
+                gate_name, up_name, ..
             } => {
                 for name in [gate_name.as_str(), up_name.as_str()] {
                     let mut s = m_stats.clone();
@@ -859,12 +875,12 @@ where
     // 3. Final RMSNorm + chunked BF16 LM Head (stays <= 256 MiB per GPU buffer for 152K-256K vocabs!)
     on_progress(config.num_layers + 1, config.num_layers + 1, "lm_head");
     let final_norm_name = if is_liquid {
-        "model.embedding_norm.weight"
+        format!("{lang_prefix}.embedding_norm.weight")
     } else {
-        "model.norm.weight"
+        format!("{lang_prefix}.norm.weight")
     };
     let final_norm = source
-        .read_tensor_f64(final_norm_name, budget)
+        .read_tensor_f64(&final_norm_name, budget)
         .map_err(|e| RuntimeError::InvalidConfig(format!("{final_norm_name}: {e}")))?;
 
     let mut lm_head_acc = LayerCalibrationAccumulator::new("lm_head.weight", h, bs);
@@ -879,8 +895,9 @@ where
     let lm_stats = lm_head_acc.finalize();
     if config.tie_word_embeddings {
         let mut emb_s = lm_stats.clone();
-        emb_s.tensor_name = "model.embed_tokens.weight".to_owned();
-        layers_map.insert("model.embed_tokens.weight".to_owned(), emb_s);
+        let tied_name = format!("{lang_prefix}.embed_tokens.weight");
+        emb_s.tensor_name = tied_name.clone();
+        layers_map.insert(tied_name, emb_s);
     }
     layers_map.insert("lm_head.weight".to_owned(), lm_stats);
 
@@ -894,8 +911,9 @@ where
         })
         .collect();
 
+    let tied_lm_name = format!("{lang_prefix}.embed_tokens.weight");
     let lm_name = if config.tie_word_embeddings {
-        "model.embed_tokens.weight"
+        tied_lm_name.as_str()
     } else {
         "lm_head.weight"
     };

@@ -11,6 +11,7 @@ qml-format = { path = "../qml-format" }
 qml-hardware = { path = "../qml-hardware" }
 qml-model = { path = "../qml-model" }
 qml-quant = { path = "../qml-quant" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

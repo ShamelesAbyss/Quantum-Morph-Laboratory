@@ -218,12 +218,67 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
 
     ui.add_space(10.0);
 
+    if let Some((model_id, backend_name, vram_bytes)) = loaded_summary.as_ref()
+        && let Some(telem) = app.qsynapse.loaded_telemetry()
+    {
+        glass_card().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                theme::pill_badge(ui, "PRISM SPARSE / HYBRID OBSERVATORY", theme::CYAN);
+                theme::pill_badge(ui, telem.family_badge, theme::ULTRAVIOLET);
+                ui.strong(model_id);
+                ui.weak(format!("{backend_name} · {}", format_bytes(*vram_bytes)));
+            });
+            if let Some(moe) = telem.sparse_moe {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    metric_tile(
+                        ui,
+                        "ACTIVE / TOTAL PARAMS",
+                        &format!(
+                            "{:.2}B / {:.2}B",
+                            moe.active_parameters_per_token as f64 / 1e9,
+                            moe.total_parameters as f64 / 1e9
+                        ),
+                        "Sparse MoE Token Compute",
+                        CYAN,
+                    );
+                    metric_tile(
+                        ui,
+                        "EXPERTS ROUTED / SKIPPED",
+                        &format!("{} / {}", moe.experts_evaluated, moe.experts_skipped),
+                        &format!("{} routing steps", moe.routing_steps),
+                        EMERALD,
+                    );
+                    metric_tile(
+                        ui,
+                        "GPU EXPERT CACHE HIT RATE",
+                        &format!("{:.1}%", moe.expert_cache_hit_rate * 100.0),
+                        &format!(
+                            "Resident {} / {} budget",
+                            format_bytes(moe.expert_cache_resident_bytes),
+                            format_bytes(moe.expert_cache_budget_bytes)
+                        ),
+                        AMETHYST,
+                    );
+                    metric_tile(
+                        ui,
+                        "EXPERT STREAM XFER / TOK",
+                        &format_bytes(moe.expert_bytes_transferred_per_token as u64),
+                        "Zero-reconstruction VRAM cache",
+                        ULTRAVIOLET,
+                    );
+                });
+            }
+        });
+        ui.add_space(8.0);
+    }
+
     // Optional First-Run Guided Quick-Start card for ordinary users
     if !app.persisted.dismissed_onboarding {
         accent_card().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("WELCOME TO PROJECT TITAN — ADAPTIVE LOCAL AI")
+                    RichText::new("WELCOME TO PROJECT CHIMERA — HYBRID INTELLIGENCE")
                         .color(EMERALD)
                         .size(12.5)
                         .strong(),

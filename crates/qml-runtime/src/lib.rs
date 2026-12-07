@@ -15,10 +15,15 @@ pub mod moe;
 #[cfg(test)]
 mod sentinel_tests;
 pub mod streaming;
+pub mod vision;
 pub use moe::{
     GpuExpertSlotCache, SparseMoeTelemetry, SparseMoeTelemetrySnapshot, compute_lfm2_moe_routing,
 };
 pub use streaming::{StreamingCalibAndRefResult, stream_calibrate_and_reference};
+pub use vision::{
+    PreprocessedImage, VisionConfig, VisionLayerKind, VisionTower, patchify_rgb_buffer,
+    preprocess_image_file, preprocess_rgb_image, smart_resize, splice_image_embeddings,
+};
 
 use qml_core::{DeterministicRng, MatrixError};
 use qml_format::{QmfArchiveV1, QmfError, QmfFileReader, QmfLatentCache, QmfOperator};
@@ -101,6 +106,8 @@ pub struct HybridConfig {
     pub routed_scaling_factor: f64,
     #[serde(default)]
     pub use_expert_bias: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vision: Option<VisionConfig>,
 }
 
 impl Default for HybridConfig {
@@ -122,6 +129,7 @@ impl Default for HybridConfig {
             norm_topk_prob: false,
             routed_scaling_factor: 1.0,
             use_expert_bias: false,
+            vision: None,
         }
     }
 }
@@ -324,8 +332,23 @@ impl TransformerConfig {
                     ));
                 }
             }
+            if let Some(vc) = &hyb.vision {
+                vc.validate()?;
+            }
         }
         Ok(())
+    }
+
+    pub fn vision(&self) -> Option<&VisionConfig> {
+        self.hybrid.as_ref().and_then(|h| h.vision.as_ref())
+    }
+
+    pub fn text_model_prefix(&self) -> &'static str {
+        if self.vision().is_some() {
+            "model.language_model"
+        } else {
+            "model"
+        }
     }
 
     pub fn is_hybrid(&self) -> bool {
@@ -925,26 +948,27 @@ fn upload_operator_stateless(
             ..
         } => {
             let mut added = 0u64;
-            let upload_latent =
-                |f: &Arc<QuantizedFactor>,
-                 lc: &mut Option<&mut std::collections::HashMap<usize, Arc<PersistentGpuMatrix>>>,
-                 acc: &mut u64|
-                 -> Option<Arc<PersistentGpuMatrix>> {
-                    if let Some(map) = lc.as_mut() {
-                        let key = Arc::as_ptr(f) as usize;
-                        if let Some(existing) = map.get(&key) {
-                            return Some(Arc::clone(existing));
-                        }
-                        let up = Arc::new(engine.upload_quantized_factor(f).ok()?);
-                        *acc += up.vram_bytes();
-                        map.insert(key, Arc::clone(&up));
-                        Some(up)
-                    } else {
-                        let up = Arc::new(engine.upload_quantized_factor(f).ok()?);
-                        *acc += up.vram_bytes();
-                        Some(up)
+            let upload_latent = |f: &Arc<QuantizedFactor>,
+                                 lc: &mut Option<
+                &mut std::collections::HashMap<usize, Arc<PersistentGpuMatrix>>,
+            >,
+                                 acc: &mut u64|
+             -> Option<Arc<PersistentGpuMatrix>> {
+                if let Some(map) = lc.as_mut() {
+                    let key = Arc::as_ptr(f) as usize;
+                    if let Some(existing) = map.get(&key) {
+                        return Some(Arc::clone(existing));
                     }
-                };
+                    let up = Arc::new(engine.upload_quantized_factor(f).ok()?);
+                    *acc += up.vram_bytes();
+                    map.insert(key, Arc::clone(&up));
+                    Some(up)
+                } else {
+                    let up = Arc::new(engine.upload_quantized_factor(f).ok()?);
+                    *acc += up.vram_bytes();
+                    Some(up)
+                }
+            };
             let u_gpu = upload_latent(u_shared, latent_cache, &mut added)?;
             let vt_gpu = upload_latent(vt_shared, latent_cache, &mut added)?;
             let c_gpu = engine.upload_quantized_factor(core).ok()?;
@@ -1124,6 +1148,7 @@ pub struct QCoreModel {
     gpu_engine: Option<Arc<WgpuMatvecEngine>>,
     expert_cache: Option<Arc<GpuExpertSlotCache<CachedGpuExpert>>>,
     sparse_telemetry: Arc<SparseMoeTelemetry>,
+    vision_tower: Option<VisionTower>,
 }
 
 fn try_build_gpu_full_or_split(
@@ -1454,7 +1479,11 @@ impl QCoreModel {
             }
         };
 
-        let embed_raw = load_op("model.embed_tokens.weight", &mut latent_cache)?;
+        let lang_prefix = config.text_model_prefix();
+        let embed_raw = load_op(
+            &format!("{lang_prefix}.embed_tokens.weight"),
+            &mut latent_cache,
+        )?;
         if embed_raw.rows() != config.vocab_size || embed_raw.cols() != config.hidden_size {
             return Err(RuntimeError::InvalidConfig(format!(
                 "embed_tokens shape {}x{} does not match vocab_size={} hidden_size={}",
@@ -1476,7 +1505,7 @@ impl QCoreModel {
 
         let mut layers = Vec::new();
         for l in 0..config.num_layers {
-            let p = format!("model.layers.{l}");
+            let p = format!("{lang_prefix}.layers.{l}");
             let input_norm = if is_liquid {
                 load_vec(&format!("{p}.operator_norm.weight"))?
             } else {
@@ -1493,8 +1522,10 @@ impl QCoreModel {
                 LayerKind::Conv => {
                     let k = hyb_cfg.map_or(3, |h| h.conv_l_cache);
                     let has_conv_bias = hyb_cfg.is_some_and(|h| h.conv_bias);
-                    let in_proj =
-                        wrap_op(load_op(&format!("{p}.conv.in_proj.weight"), &mut latent_cache)?);
+                    let in_proj = wrap_op(load_op(
+                        &format!("{p}.conv.in_proj.weight"),
+                        &mut latent_cache,
+                    )?);
                     let in_proj_bias = if has_conv_bias {
                         load_bias(&format!("{p}.conv.in_proj.bias"), 3 * config.hidden_size)?
                     } else {
@@ -1513,8 +1544,10 @@ impl QCoreModel {
                     } else {
                         None
                     };
-                    let out_proj =
-                        wrap_op(load_op(&format!("{p}.conv.out_proj.weight"), &mut latent_cache)?);
+                    let out_proj = wrap_op(load_op(
+                        &format!("{p}.conv.out_proj.weight"),
+                        &mut latent_cache,
+                    )?);
                     let out_proj_bias = if has_conv_bias {
                         load_bias(&format!("{p}.conv.out_proj.bias"), config.hidden_size)?
                     } else {
@@ -1535,13 +1568,15 @@ impl QCoreModel {
                         &format!("{p}.self_attn.q_proj.weight"),
                         &mut latent_cache,
                     )?);
-                    let q_bias =
-                        load_bias(&format!("{p}.self_attn.q_proj.bias"), config.q_dim())?;
+                    let q_bias = load_bias(&format!("{p}.self_attn.q_proj.bias"), config.q_dim())?;
                     let q_norm = if matches!(
                         config.family(),
                         ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
                     ) {
-                        load_bias(&format!("{p}.self_attn.q_layernorm.weight"), config.head_dim())?
+                        load_bias(
+                            &format!("{p}.self_attn.q_layernorm.weight"),
+                            config.head_dim(),
+                        )?
                     } else {
                         load_bias(&format!("{p}.self_attn.q_norm.weight"), config.head_dim())?
                     };
@@ -1557,7 +1592,10 @@ impl QCoreModel {
                         config.family(),
                         ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
                     ) {
-                        load_bias(&format!("{p}.self_attn.k_layernorm.weight"), config.head_dim())?
+                        load_bias(
+                            &format!("{p}.self_attn.k_layernorm.weight"),
+                            config.head_dim(),
+                        )?
                     } else {
                         load_bias(&format!("{p}.self_attn.k_norm.weight"), config.head_dim())?
                     };
@@ -1586,21 +1624,20 @@ impl QCoreModel {
                     } else {
                         None
                     };
-                    let (sliding_window, rope_theta, partial_rotary_factor) =
-                        match layer_kind {
-                            LayerKind::SlidingAttention => (
-                                hyb_cfg.and_then(|h| h.sliding_window),
-                                hyb_cfg
-                                    .and_then(|h| h.sliding_attn_rope_theta)
-                                    .unwrap_or(config.rope_theta),
-                                None,
-                            ),
-                            _ => (
-                                None,
-                                config.rope_theta,
-                                hyb_cfg.and_then(|h| h.full_attn_partial_rotary_factor),
-                            ),
-                        };
+                    let (sliding_window, rope_theta, partial_rotary_factor) = match layer_kind {
+                        LayerKind::SlidingAttention => (
+                            hyb_cfg.and_then(|h| h.sliding_window),
+                            hyb_cfg
+                                .and_then(|h| h.sliding_attn_rope_theta)
+                                .unwrap_or(config.rope_theta),
+                            None,
+                        ),
+                        _ => (
+                            None,
+                            config.rope_theta,
+                            hyb_cfg.and_then(|h| h.full_attn_partial_rotary_factor),
+                        ),
+                    };
                     LayerOperator::Attention {
                         q_proj,
                         q_bias,
@@ -1709,14 +1746,24 @@ impl QCoreModel {
         }
 
         let final_norm = if is_liquid {
-            load_vec("model.embedding_norm.weight")?
+            load_vec(&format!("{lang_prefix}.embedding_norm.weight"))?
         } else {
-            load_vec("model.norm.weight")?
+            load_vec(&format!("{lang_prefix}.norm.weight"))?
         };
         let lm_head = if config.tie_word_embeddings {
             Arc::clone(&embed_op)
         } else {
             Arc::new(wrap_op(load_op("lm_head.weight", &mut latent_cache)?))
+        };
+        let vision_tower = if let Some(vcfg) = config.vision() {
+            Some(VisionTower::load_from(
+                vcfg,
+                |name| Ok(load_op(name, &mut latent_cache)?),
+                |name| Ok(load_vec(name)?),
+                |name, expected| load_bias(name, expected),
+            )?)
+        } else {
+            None
         };
 
         config.max_seq_len = config
@@ -1777,7 +1824,8 @@ impl QCoreModel {
                 let norm_p = (blk.input_norm.len()
                     + blk.post_attn_norm.len()
                     + blk.post_operator_norm.as_ref().map_or(0, Vec::len)
-                    + blk.post_ffn_norm.as_ref().map_or(0, Vec::len)) as u64;
+                    + blk.post_ffn_norm.as_ref().map_or(0, Vec::len))
+                    as u64;
                 let op_p = match &blk.operator {
                     LayerOperator::Attention {
                         q_proj,
@@ -1799,7 +1847,9 @@ impl QCoreModel {
                         out_proj,
                         ..
                     } => {
-                        op_params(&in_proj.cpu) + conv_kernel.len() as u64 + op_params(&out_proj.cpu)
+                        op_params(&in_proj.cpu)
+                            + conv_kernel.len() as u64
+                            + op_params(&out_proj.cpu)
                     }
                 };
                 total_p += norm_p + op_p;
@@ -1810,8 +1860,9 @@ impl QCoreModel {
                         up_proj,
                         down_proj,
                     } => {
-                        let ffn_p =
-                            op_params(&gate_proj.cpu) + op_params(&up_proj.cpu) + op_params(&down_proj.cpu);
+                        let ffn_p = op_params(&gate_proj.cpu)
+                            + op_params(&up_proj.cpu)
+                            + op_params(&down_proj.cpu);
                         total_p += ffn_p;
                         active_p += ffn_p;
                     }
@@ -1822,7 +1873,8 @@ impl QCoreModel {
                         num_experts_per_tok,
                         ..
                     } => {
-                        let router_p = op_params(&gate.cpu) + expert_bias.as_ref().map_or(0, Vec::len) as u64;
+                        let router_p =
+                            op_params(&gate.cpu) + expert_bias.as_ref().map_or(0, Vec::len) as u64;
                         let one_expert_p = experts.first().map_or(0, |ex| {
                             op_params(&ex.w1) + op_params(&ex.w2) + op_params(&ex.w3)
                         });
@@ -1884,6 +1936,7 @@ impl QCoreModel {
             gpu_engine,
             expert_cache,
             sparse_telemetry,
+            vision_tower,
         })
     }
 
@@ -1977,11 +2030,7 @@ impl QCoreModel {
             } else {
                 (ex.w1.matvec(mlp_in)?, ex.w3.matvec(mlp_in)?)
             };
-            let activated: Vec<f64> = gate_v
-                .iter()
-                .zip(up_v)
-                .map(|(&g, u)| silu(g) * u)
-                .collect();
+            let activated: Vec<f64> = gate_v.iter().zip(up_v).map(|(&g, u)| silu(g) * u).collect();
             let expert_out = if let Some(gpu) = &cached_gpu {
                 gpu.w2.matvec(&activated)?
             } else {
@@ -2004,6 +2053,133 @@ impl QCoreModel {
 
     pub fn config(&self) -> &TransformerConfig {
         &self.config
+    }
+
+    pub fn vision_tower(&self) -> Option<&VisionTower> {
+        self.vision_tower.as_ref()
+    }
+
+    pub fn embed_token_row(&self, token_id: usize) -> Result<Vec<f64>, RuntimeError> {
+        if token_id >= self.config.vocab_size {
+            return Err(RuntimeError::TokenOutOfRange {
+                token: token_id,
+                vocab_size: self.config.vocab_size,
+            });
+        }
+        Ok(self.embed_tokens.decode_row(token_id)?)
+    }
+
+    pub fn forward_embedding(
+        &self,
+        embedding: &[f64],
+        position: usize,
+        cache: &mut KvCache,
+        compute_logits: bool,
+    ) -> Result<Vec<f64>, RuntimeError> {
+        if position >= self.config.max_seq_len {
+            return Err(RuntimeError::ContextLengthExceeded {
+                position,
+                max_seq_len: self.config.max_seq_len,
+            });
+        }
+        if self.config.family() == ArchitectureFamily::Lfm2Moe {
+            self.sparse_telemetry.record_token_forward();
+        }
+        self.forward_tail_from_hidden(
+            embedding.to_vec(),
+            0,
+            position,
+            cache,
+            None,
+            None,
+            compute_logits,
+        )
+    }
+
+    /// Generate up to `max_new_tokens` for a multimodal sequence where each `image_token_id`
+    /// placeholder in `prompt_tokens` is replaced with its projected `VisionTower` embedding.
+    pub fn generate_multimodal<F>(
+        &self,
+        prompt_tokens: &[usize],
+        image_paths: &[&std::path::Path],
+        sampling: SamplingParams,
+        max_new_tokens: usize,
+        eos_token: Option<usize>,
+        kv_mode: KvCacheMode,
+        mut on_token: F,
+    ) -> Result<GenerationResult, RuntimeError>
+    where
+        F: FnMut(usize) -> bool,
+    {
+        if prompt_tokens.is_empty() {
+            return Err(RuntimeError::EmptyPrompt);
+        }
+        let vt = self.vision_tower.as_ref().ok_or_else(|| {
+            RuntimeError::InvalidConfig("model does not have an Lfm3Vl vision tower".into())
+        })?;
+        let mut all_features = Vec::new();
+        for path in image_paths {
+            let pre = preprocess_image_file(path, &vt.config)?;
+            all_features.extend(vt.encode_image(&pre)?);
+        }
+        let embeds = splice_image_embeddings(
+            prompt_tokens,
+            vt.config.image_token_id,
+            &|tok| self.embed_token_row(tok),
+            &all_features,
+        )?;
+        let start = Instant::now();
+        let mut cache = KvCache::with_mode(self.config.num_layers, kv_mode);
+        let mut logits = Vec::new();
+        for (pos, emb) in embeds.iter().enumerate() {
+            let need_logits = pos + 1 == embeds.len();
+            logits = self.forward_embedding(emb, pos, &mut cache, need_logits)?;
+        }
+        let prefill_micros = start.elapsed().as_micros() as u64;
+        let decode_start = Instant::now();
+        let mut generated = Vec::with_capacity(max_new_tokens);
+        let mut recent_tokens = prompt_tokens.to_vec();
+        let mut rng = DeterministicRng::new(sampling.seed);
+        let mut time_to_first_token_micros = None;
+        let mut finish_reason = GenerationFinishReason::MaxTokens;
+
+        for step in 0..max_new_tokens {
+            let next_token = sample_token_params(&logits, sampling, &recent_tokens, &mut rng);
+            generated.push(next_token);
+            recent_tokens.push(next_token);
+            time_to_first_token_micros.get_or_insert_with(|| start.elapsed().as_micros() as u64);
+            if !on_token(next_token) {
+                finish_reason = GenerationFinishReason::CallbackCancelled;
+                break;
+            }
+            if Some(next_token) == eos_token {
+                finish_reason = GenerationFinishReason::EosToken;
+                break;
+            }
+            let pos = embeds.len() + step;
+            if step + 1 < max_new_tokens {
+                if pos >= self.config.max_seq_len {
+                    finish_reason = GenerationFinishReason::ContextLimit;
+                    break;
+                }
+                logits = self.forward_token(next_token, pos, &mut cache)?;
+            }
+        }
+        let elapsed_micros = start.elapsed().as_micros() as u64;
+        let decode_micros = decode_start.elapsed().as_micros() as u64;
+        let tps = generation_rate(generated.len(), elapsed_micros);
+        let decode_tps = generation_rate(generated.len(), decode_micros);
+        Ok(GenerationResult {
+            prompt_tokens: prompt_tokens.to_vec(),
+            generated_tokens: generated,
+            elapsed_micros,
+            tokens_per_second: tps,
+            prefill_micros,
+            time_to_first_token_micros,
+            decode_micros,
+            decode_tokens_per_second: decode_tps,
+            finish_reason,
+        })
     }
 
     pub fn gpu_layers(&self) -> usize {
@@ -2084,6 +2260,7 @@ impl QCoreModel {
         let q_dim = self.config.q_dim();
         let inter = self.config.intermediate_size;
         let is_liquid = self.config.is_hybrid();
+        let lang_prefix = self.config.text_model_prefix();
         let mut op_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
             .map(|l| LayerCalibrationAccumulator::new(format!("layer.{l}.op_in"), h, bs))
             .collect();
@@ -2097,14 +2274,14 @@ impl QCoreModel {
                         self.config.family(),
                         ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
                     ) {
-                        format!("model.layers.{l}.self_attn.out_proj.weight")
+                        format!("{lang_prefix}.layers.{l}.self_attn.out_proj.weight")
                     } else {
-                        format!("model.layers.{l}.self_attn.o_proj.weight")
+                        format!("{lang_prefix}.layers.{l}.self_attn.o_proj.weight")
                     };
                     Some(LayerCalibrationAccumulator::new(name, q_dim, bs))
                 }
                 LayerOperator::ShortConv { .. } => Some(LayerCalibrationAccumulator::new(
-                    format!("model.layers.{l}.conv.out_proj.weight"),
+                    format!("{lang_prefix}.layers.{l}.conv.out_proj.weight"),
                     h,
                     bs,
                 )),
@@ -2116,9 +2293,9 @@ impl QCoreModel {
         let mut down_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
             .map(|l| {
                 let name = if is_liquid {
-                    format!("model.layers.{l}.feed_forward.w2.weight")
+                    format!("{lang_prefix}.layers.{l}.feed_forward.w2.weight")
                 } else {
-                    format!("model.layers.{l}.mlp.down_proj.weight")
+                    format!("{lang_prefix}.layers.{l}.mlp.down_proj.weight")
                 };
                 LayerCalibrationAccumulator::new(name, inter, bs)
             })
@@ -2269,7 +2446,8 @@ impl QCoreModel {
                                 let mut scores = Vec::with_capacity(seq_len - start);
                                 for k_vec in &cache.keys[layer_idx][start..seq_len] {
                                     let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
-                                    let dot: f64 = q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
+                                    let dot: f64 =
+                                        q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
                                     scores.push(dot * scale);
                                 }
                                 let probs = softmax(&scores);
@@ -2370,20 +2548,20 @@ impl QCoreModel {
             match &self.layers[l].operator {
                 LayerOperator::Attention { .. } => {
                     for proj in ["q_proj", "k_proj", "v_proj"] {
-                        let name = format!("model.layers.{l}.self_attn.{proj}.weight");
+                        let name = format!("{lang_prefix}.layers.{l}.self_attn.{proj}.weight");
                         let mut s = a_stats.clone();
                         s.tensor_name = name.clone();
                         layers_map.insert(name, s);
                     }
                     if is_liquid && matches!(self.config.family(), ArchitectureFamily::Lfm3) {
-                        let name = format!("model.layers.{l}.self_attn.gate_proj.weight");
+                        let name = format!("{lang_prefix}.layers.{l}.self_attn.gate_proj.weight");
                         let mut s = a_stats.clone();
                         s.tensor_name = name.clone();
                         layers_map.insert(name, s);
                     }
                 }
                 LayerOperator::ShortConv { .. } => {
-                    let name = format!("model.layers.{l}.conv.in_proj.weight");
+                    let name = format!("{lang_prefix}.layers.{l}.conv.in_proj.weight");
                     let mut s = a_stats;
                     s.tensor_name = name.clone();
                     layers_map.insert(name, s);
@@ -2403,7 +2581,7 @@ impl QCoreModel {
                         ["mlp.gate_proj", "mlp.up_proj"]
                     };
                     for proj in ffn_projs {
-                        let name = format!("model.layers.{l}.{proj}.weight");
+                        let name = format!("{lang_prefix}.layers.{l}.{proj}.weight");
                         let mut s = m_stats.clone();
                         s.tensor_name = name.clone();
                         layers_map.insert(name, s);
@@ -2412,20 +2590,25 @@ impl QCoreModel {
                     layers_map.insert(d_stats.tensor_name.clone(), d_stats);
                 }
                 LayerFfn::Moe { experts, .. } => {
-                    let g_name = format!("model.layers.{l}.feed_forward.gate.weight");
+                    let g_name = format!("{lang_prefix}.layers.{l}.feed_forward.gate.weight");
                     let mut gs = m_stats.clone();
                     gs.tensor_name = g_name.clone();
                     layers_map.insert(g_name, gs);
                     for e in 0..experts.len() {
                         for proj in ["w1", "w3"] {
-                            let name =
-                                format!("model.layers.{l}.feed_forward.experts.{e}.{proj}.weight");
+                            let name = format!(
+                                "{lang_prefix}.layers.{l}.feed_forward.experts.{e}.{proj}.weight"
+                            );
                             let mut s = m_stats.clone();
                             s.tensor_name = name.clone();
                             layers_map.insert(name, s);
                         }
                     }
-                    for (acc, hits) in moe_down_accs.get_mut(l).into_iter().flat_map(|v| v.drain(..)) {
+                    for (acc, hits) in moe_down_accs
+                        .get_mut(l)
+                        .into_iter()
+                        .flat_map(|v| v.drain(..))
+                    {
                         if hits > 0 {
                             let ds = acc.finalize();
                             layers_map.insert(ds.tensor_name.clone(), ds);
@@ -2436,9 +2619,10 @@ impl QCoreModel {
         }
         let lm_stats = lm_head_acc.finalize();
         if self.config.tie_word_embeddings {
+            let tied_emb = format!("{lang_prefix}.embed_tokens.weight");
             let mut emb_s = lm_stats.clone();
-            emb_s.tensor_name = "model.embed_tokens.weight".to_owned();
-            layers_map.insert("model.embed_tokens.weight".to_owned(), emb_s);
+            emb_s.tensor_name = tied_emb.clone();
+            layers_map.insert(tied_emb, emb_s);
         }
         layers_map.insert("lm_head.weight".to_owned(), lm_stats);
 
@@ -2607,8 +2791,7 @@ impl QCoreModel {
                                 cache.keys[layer_idx].push(k);
                                 cache.values[layer_idx].push(v);
                                 let seq_len = cache.keys[layer_idx].len();
-                                let start =
-                                    sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
+                                let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
                                 for h in 0..self.config.num_heads {
                                     let kv_h = h / kv_groups;
                                     let q_head = &q[h * head_dim..(h + 1) * head_dim];
@@ -2634,8 +2817,7 @@ impl QCoreModel {
                                 cache.keys_i8[layer_idx].push(Int8KvEntry::encode(&k));
                                 cache.values_i8[layer_idx].push(Int8KvEntry::encode(&v));
                                 let seq_len = cache.keys_i8[layer_idx].len();
-                                let start =
-                                    sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
+                                let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
                                 for h in 0..self.config.num_heads {
                                     let kv_h = h / kv_groups;
                                     let q_head = &q[h * head_dim..(h + 1) * head_dim];
@@ -4801,10 +4983,26 @@ mod chimera_tests {
         let kernel = [10.0, 20.0, 30.0, 1.0, 2.0, 3.0];
         let mut state = Vec::new();
         // Token 0: B=[1,2], C=[1,1], x=[2,3] => u=[2, 6]; conv_out=[2*30, 6*3]=[60, 18]
-        let y0 = short_conv_causal_step(&[1.0, 2.0, 1.0, 1.0, 2.0, 3.0], &kernel, 3, None, 2, &mut state).unwrap();
+        let y0 = short_conv_causal_step(
+            &[1.0, 2.0, 1.0, 1.0, 2.0, 3.0],
+            &kernel,
+            3,
+            None,
+            2,
+            &mut state,
+        )
+        .unwrap();
         assert!((y0[0] - 60.0).abs() < 1e-12 && (y0[1] - 18.0).abs() < 1e-12);
         // Token 1: B=[1,1], C=[2,0.5], x=[1,1] => u=[1, 1]; win0=[0,2,1], win1=[0,6,1] => conv=[70, 15], y=[140, 7.5]
-        let y1 = short_conv_causal_step(&[1.0, 1.0, 2.0, 0.5, 1.0, 1.0], &kernel, 3, None, 2, &mut state).unwrap();
+        let y1 = short_conv_causal_step(
+            &[1.0, 1.0, 2.0, 0.5, 1.0, 1.0],
+            &kernel,
+            3,
+            None,
+            2,
+            &mut state,
+        )
+        .unwrap();
         assert!((y1[0] - 140.0).abs() < 1e-12 && (y1[1] - 7.5).abs() < 1e-12);
     }
 
@@ -4867,9 +5065,23 @@ mod chimera_tests {
         add_bf16_2d(&mut b, "model.layers.1.self_attn.q_proj.weight", 2, 2, 0.1);
         add_bf16_2d(&mut b, "model.layers.1.self_attn.k_proj.weight", 2, 2, 0.1);
         add_bf16_2d(&mut b, "model.layers.1.self_attn.v_proj.weight", 2, 2, 0.1);
-        add_bf16_2d(&mut b, "model.layers.1.self_attn.out_proj.weight", 2, 2, 0.1);
-        add_1d(&mut b, "model.layers.1.self_attn.q_layernorm.weight", vec![1.0; 2]);
-        add_1d(&mut b, "model.layers.1.self_attn.k_layernorm.weight", vec![1.0; 2]);
+        add_bf16_2d(
+            &mut b,
+            "model.layers.1.self_attn.out_proj.weight",
+            2,
+            2,
+            0.1,
+        );
+        add_1d(
+            &mut b,
+            "model.layers.1.self_attn.q_layernorm.weight",
+            vec![1.0; 2],
+        );
+        add_1d(
+            &mut b,
+            "model.layers.1.self_attn.k_layernorm.weight",
+            vec![1.0; 2],
+        );
         add_1d(&mut b, "model.layers.1.ffn_norm.weight", vec![1.0; 2]);
         add_bf16_2d(&mut b, "model.layers.1.feed_forward.gate.weight", 4, 2, 0.2);
         add_1d(

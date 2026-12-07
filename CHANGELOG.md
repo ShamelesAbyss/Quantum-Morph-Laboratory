@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.9.0 — PROJECT CHIMERA: Hybrid Intelligence (2026-12-06)
+
+- **Native LiquidAI Hybrid Inference (`qml-runtime`, `qml-tokenizer`):**
+  - Admitted `Lfm2ForCausalLM` and `Lfm3` hybrid architectures mixing gated short causal 1D convolution blocks (`in_proj -> B * x -> short_conv(k=3) -> C * y -> out_proj`) with grouped-query self-attention (`q_layernorm` / `k_layernorm`, layer-selective `no_rope_by_layer` / partial RoPE), validated against pinned NumPy BF16 forward oracles and CPU/WGPU-Hybrid parity (`LFM2.5-350M` `6/12` `BF16` at `36.65 tok/s`; `LFM3-1.7B` `9/12` `BF16` at `12.23 tok/s`).
+  - Wired `<|startoftext|>` BOS priming, ChatML formatting, and `<think>...</think>` reasoning trace extraction across `qml benchmark`, `qml generate`, and `Q-Synapse`.
+- **Native Sparse Mixture-of-Experts & Dynamic GPU Expert Cache (`qml-runtime`, `qml-hardware`):**
+  - Implemented `Lfm2Moe` sparse routing over stacked 3D expert tensors (`w1`/`w2`/`w3`, normalized sigmoid top-k selection) and a bounded LRU GPU Expert Cache (~`5.11 GiB` VRAM cap on an `8 GiB` RTX 4070) with machine-readable `runtime.sparse_moe` telemetry.
+  - Verified `LiquidAI/LFM2.5-8B-A1B` (`32` experts top-`4`, `16.001 bpp` BF16) at **`11/12 (91.7%)` with `0` repetition loops** (`1.686B / 8.468B` active parameters/token, `241,560` evaluated vs `1,690,920` skipped experts, `65.79%` GPU cache hit rate at `5,108.7 / 5,114.7 MiB`).
+- **Architecture-Aware Compression, Observatory & Benchmark Suite (`qml-scope`, `qml-quant`, `qml-serve`, `qml-desktop`, `qml-cli`):**
+  - Protected `ConvKernel`, `MoeRouter`, `GateWeight`, and experimental vision-tower/projector tensors inside `ResonanceMapB` sensitivity floors while enforcing the single-`INT3`-baseline rule (`AGENTS.md`).
+  - Added the 12-case `chimera-suite-v1` benchmark suite, Q-Hub Liquid/MoE architecture compatibility badges, live sparse/hybrid telemetry cards in PRISM Command Center & Q-Synapse, and experimental pure-Rust `Lfm3Vl` vision/projector unit tests (`4/4` passing; live-weight parity & `LFM3-Audio/Omni-2B` runtime explicitly deferred).
+- **Published Liquid QMF Bundles (`LFM Open License v1.0`) & Continuity Preservation:**
+  - Archived and remote-LFS-verified [`ShamelesAbyss/LFM2.5-350M-QMF`](https://huggingface.co/ShamelesAbyss/LFM2.5-350M-QMF) (`int3_hadamard`, `qmr-300`, `qmr-275`) and [`ShamelesAbyss/LFM3-1.7B-QMF`](https://huggingface.co/ShamelesAbyss/LFM3-1.7B-QMF) (`int3_hadamard`, `qmr-275`, `qmr-250`; withholding sub-`2.50 bpp` loop failures), preserving upstream `LFM Open License v1.0` verbatim (`license_name: lfm1.0`).
+  - Preserved [`docs/CHIMERA_HANDOFF.md`](docs/CHIMERA_HANDOFF.md), [`docs/PROJECT_CHIMERA_RESEARCH.md`](docs/PROJECT_CHIMERA_RESEARCH.md), [`docs/CHIMERA_LEDGER.md`](docs/CHIMERA_LEDGER.md), and pinned flagship `LFM2.5-24B-A2B` source weights locally for continuity.
+
 ## v0.8.0 — PROJECT TITAN: Adaptive Evolution (2026-12-06)
 
 - **Host-Safe Checkpointed Compression (`qml-forge`, `qml-cli`, `qml-desktop`):**

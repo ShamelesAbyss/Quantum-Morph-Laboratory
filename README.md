@@ -1,7 +1,7 @@
 <div align="center">
 
 <p>
-  <img src="assets/brand/qml-hero-banner.svg" alt="Quantum Morph Laboratory — v0.8.0 PROJECT TITAN" width="100%"/>
+  <img src="assets/brand/qml-hero-banner.svg" alt="Quantum Morph Laboratory — v0.9.0 PROJECT CHIMERA" width="100%"/>
 </p>
 
 <picture>
@@ -12,12 +12,12 @@
 
 <p>
   <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml"><img src="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml/badge.svg?branch=main" alt="Repository Build Status"/></a>
-  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.8.0"/></a>
+  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.9.0"/></a>
   <img src="assets/badges/rust-safe.svg" alt="Pure Safe Rust"/>
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
   <img src="assets/badges/platforms.svg" alt="Windows and Linux x64"/>
-  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="12 Verified QMF Models on Hugging Face"/></a>
+  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="18 Verified QMF Models on Hugging Face"/></a>
 </p>
 
 <p>
@@ -27,14 +27,14 @@
   <a href="#native-architecture">Architecture</a> ·
   <a href="#prism--q-synapse-showcase">Screenshots</a> ·
   <a href="#research--documentation-index">Docs</a> ·
-  <a href="docs/releases/v0.8.0.md">v0.8.0 Notes</a>
+  <a href="docs/releases/v0.9.0.md">v0.9.0 Notes</a>
 </p>
 
 </div>
 
-**Quantum Morph Laboratory (QML)** is an independent, local-first artificial intelligence research laboratory written in pure safe Rust (`#![forbid(unsafe_code)]`, zero Python runtime). Rather than wrapping llama.cpp, Ollama, or GGUF, QML develops its own compression geometry (**QMR**), binary container specification (**QMF v1**), hardware-accelerated Vulkan/WGPU execution engine (**Q-Core**), desktop workspace (**Q-Synapse**), shared registry (**Q-Hub**), and 3D telemetry chamber (**PRISM**).
+**Quantum Morph Laboratory (QML)** is an independent, local-first artificial intelligence research laboratory written in pure safe Rust (`#![forbid(unsafe_code)]`, zero Python runtime). Rather than wrapping llama.cpp, Ollama, or GGUF, QML develops its own compression geometry (**QMR**), binary container specification (**QMF v1**), hardware-accelerated Vulkan/WGPU execution engine (**Q-Core**) with **Sparse MoE** routing and a bounded dynamic **GPU Expert Cache**, desktop workspace (**Q-Synapse**), shared registry (**Q-Hub**), and 3D telemetry chamber (**PRISM**).
 
-> **Research Scope Notice:** "Quantum-inspired" refers strictly to classical mathematics (Walsh–Hadamard incoherence, Cholesky GPTQ compensation, spectral diagnostics, and sensitivity-weighted bit allocation). QMF, QMR, RMQ, MAP, Q-Core, and Q-Synapse Agent tools are active experimental software evaluated on bounded local benchmarks rather than production-certified LLM runtimes.
+> **Research Scope Notice:** "Quantum-inspired" refers strictly to classical mathematics (Walsh–Hadamard incoherence, Cholesky GPTQ compensation, spectral diagnostics, and sensitivity-weighted bit allocation). QMF, QMR, RMQ, MAP, Q-Core, and Q-Synapse Agent tools are active experimental software evaluated on bounded local benchmarks rather than production-certified LLM runtimes. Pure-Rust `Lfm3Vl` vision/projector modules (`vision.rs`) pass offline unit tests and remain experimental pending live-weight parity validation; `LFM3-Audio-2B` and `LFM3-Omni-2B` remain architectural audit only ([CHIMERA_ARCHITECTURE.md](docs/CHIMERA_ARCHITECTURE.md)).
 
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
@@ -44,13 +44,15 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
-| **Native Desktop & CLI (`v0.8.0`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.8.0 Release Notes](docs/releases/v0.8.0.md) |
-| **Hugging Face QMF Collection (`12` Artifacts)** | Verified `24B`, `14B`, and `7B` QMF-v1 bundles (`Apache-2.0` upstream models, sidecars & `SHA256SUMS`) | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [Archival Manifest](experiments/cleanslate-archival-manifest.json) |
+| **Native Desktop & CLI (`v0.9.0`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.9.0 Release Notes](docs/releases/v0.9.0.md) |
+| **Hugging Face QMF Collection (`18` Artifacts)** | Verified `24B`, `14B`, `7B` (`Apache-2.0`) and Liquid Hybrid `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
-- `ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF` — `mistral-small-24b-qmr275.qmf` (`7.55 GiB`), `mistral-small-24b-qmr225.qmf` (`6.17 GiB`), `mistral-small-24b-int3.qmf` (`8.92 GiB`)
-- `ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF` — `qmr200.qmf` (`3.44 GiB`), `qwen25-14b-qmr190.qmf` (`3.27 GiB`), `qwen25-14b-qmr175-v2.qmf` (`3.01 GiB`), `int3.qmf`, `int2.qmf`, `qwen25-14b-qmr200-v2.qmf` *(ablation)*
-- `ShamelesAbyss/Qwen2.5-7B-Instruct-QMF` — `int3_hadamard.qmf` (`2.88 GiB`), `qmr-200.qmf` (`1.77 GiB`), `qmr-175.qmf` *(historical `exp-006` cliff record)*
+- `ShamelesAbyss/LFM3-1.7B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`671.7 MiB`), `qmr-275.qmf` (`566.7 MiB`), `qmr-250.qmf` (`515.2 MiB`) *(sub-`2.50 bpp` loop failures withheld)*
+- `ShamelesAbyss/LFM2.5-350M-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`137.6 MiB`), `qmr-300.qmf` (`126.8 MiB`), `qmr-275.qmf` (`116.2 MiB`)
+- `ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF` *(Apache-2.0)* — `mistral-small-24b-qmr275.qmf` (`7.55 GiB`), `mistral-small-24b-qmr225.qmf` (`6.17 GiB`), `mistral-small-24b-int3.qmf` (`8.92 GiB`)
+- `ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF` *(Apache-2.0)* — `qmr200.qmf` (`3.44 GiB`), `qwen25-14b-qmr190.qmf` (`3.27 GiB`), `qwen25-14b-qmr175-v2.qmf` (`3.01 GiB`), `int3.qmf`, `int2.qmf`, `qwen25-14b-qmr200-v2.qmf` *(ablation)*
+- `ShamelesAbyss/Qwen2.5-7B-Instruct-QMF` *(Apache-2.0)* — `int3_hadamard.qmf` (`2.88 GiB`), `qmr-200.qmf` (`1.77 GiB`), `qmr-175.qmf` *(historical `exp-006` cliff record)*
 
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
@@ -65,7 +67,7 @@ Compiled executables, portable packages, source archives, release notes and SHA-
   <img src="assets/diagrams/qml-native-architecture.svg" alt="Quantum Morph Laboratory End-to-End Pure-Rust Architecture" width="100%"/>
 </p>
 
-Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's single standard conventional quantization baseline per source model, prioritizing proprietary **QMR** reconstruction fidelity, GPU residency, and storage efficiency.
+Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's single standard conventional quantization baseline per source model, prioritizing proprietary **QMR** reconstruction fidelity, Liquid `conv` / MoE `router` protection (`ConvKernel`, `MoeRouter`, `GateWeight`), GPU residency, and storage efficiency.
 
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
@@ -81,6 +83,20 @@ All measurements below were recorded natively on **Intel Core i9-14900HX · 32 G
   <img src="assets/charts/chart-24b-residency-and-compression.svg" alt="Original BF16 vs QMF Storage and Mistral-Small-24B GPU Layer Residency" width="100%"/>
 </p>
 
+### Hybrid & Sparse MoE Models (`PROJECT CHIMERA v0.9.0`)
+
+| Model & Variant | Architecture / Method | Complete BPP | Size | Execution Profile (`RTX 4070`) | `titan-suite-v1` | Loops | PPL Ratio |
+|---|---|---:|---:|---|---:|---:|---:|
+| **`LFM2.5-8B-A1B` `BF16`** | `lfm2_moe` (`32` exp, top-`4`) | 16.001 | 15.77 GiB | WGPU Hybrid (`89/0`, `5.11 GiB` expert cache, `65.8%` hit) | **11/12 (91.7%)** | **0** | 1.000× |
+| **`LFM3-1.7B` `BF16`** | `lfm3` Hybrid Conv + GQA | 16.004 | 3.22 GiB | WGPU Hybrid (`154/0` GPU, `12.23 tok/s`) | **9/12 (75.0%)** | 0 | 1.000× |
+| **`LFM3-1.7B` `INT3`** | Conventional `INT3` (BOS) | 3.259 | 671.7 MiB | WGPU Hybrid (`670.2 MiB` VRAM) | **5/12 (41.7%)** | 1 | 1.293× |
+| **`LFM3-1.7B` `QMR-275`** | Liquid-protected QMR | **2.750** | 566.7 MiB | WGPU Hybrid (`565.2 MiB` VRAM) | **3/12 (25.0%)** | 2 | 1.978× |
+| **`LFM3-1.7B` `QMR-250`** | Liquid-protected QMR | **2.500** | 515.2 MiB | WGPU Hybrid (`513.7 MiB` VRAM) | **2/12 (16.7%)** | 4 | 3.231× |
+| **`LFM2.5-350M` `BF16`** | `lfm2` Hybrid Conv + GQA | 16.004 | 676.3 MiB | WGPU Hybrid (`93/0` GPU, `36.65 tok/s`) | **6/12 (50.0%)** | 0 | 1.000× |
+| **`LFM2.5-350M` `INT3`** | Conventional `INT3` (BOS) | 3.256 | 137.6 MiB | WGPU Hybrid (`137.3 MiB` VRAM) | 1/12 (8.3%) | 1 | 2.060× |
+
+### Dense 14B & 24B Models (`PROJECT TITAN v0.8.0`)
+
 | Model & Variant | Role | Complete BPP | Size | Residency (`RTX 4070`) | `titan-suite-v1` | Loops | Decode |
 |---|---|---:|---:|---|---:|---:|---:|
 | **14B `INT3-Hadamard`** | Standard 14B baseline | 3.252 | 5.59 GiB | Full GPU (`337/0`) | **11/12 (91.7%)** | 0 | 4.22 tok/s |
@@ -91,23 +107,21 @@ All measurements below were recorded natively on **Intel Core i9-14900HX · 32 G
 | **24B `QMR-275`** | Primary 24B QMR (`-15.4%` vs `INT3`) | **2.750** | **7.55 GiB** | Split `34/40` (`241/40`) | **9/12 (75.0%)** | **0** | **0.73 tok/s** |
 | **24B `QMR-225`** | Full-VRAM 24B datapoint | **2.250** | **6.17 GiB** | **Full `40/40`** (`281/0`) | **3/12 (25.0%)** | 1 | **6.80 tok/s** |
 
-For full per-case logs, pre-policy baselines (`14B INT2` `11/12`, `14B Ternary` `7/12`, `24B INT2` `1/12`), negative ablations (`QMR-200-v2`), and methodology limits, see [PROJECT_TITAN_RESEARCH.md](docs/PROJECT_TITAN_RESEARCH.md) and [TITAN_LEDGER.md](docs/TITAN_LEDGER.md).
+For full per-case logs, withheld collapse artifacts, and methodology limits, see [PROJECT_CHIMERA_RESEARCH.md](docs/PROJECT_CHIMERA_RESEARCH.md), [CHIMERA_LEDGER.md](docs/CHIMERA_LEDGER.md), [PROJECT_TITAN_RESEARCH.md](docs/PROJECT_TITAN_RESEARCH.md), and [TITAN_LEDGER.md](docs/TITAN_LEDGER.md).
 
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
 ## PRISM & Q-Synapse Showcase (`2560×1440` Captures)
 
 <p align="center">
-  <img src="assets/screenshots/titan/prism-command-center.png" alt="PRISM Command Center — v0.8.0 PROJECT TITAN" width="100%"/>
+  <img src="assets/screenshots/chimera/prism-command-center.png" alt="PRISM Command Center — v0.9.0 PROJECT CHIMERA" width="100%"/>
 </p>
 
-| Q-Synapse Live: 14B `QMR-175-v2` (`12.46 tok/s`, Full GPU) | Q-Synapse Live: `Mistral-Small-24B` `QMR-275` (`Split 34/40`) |
+| Q-Synapse Workspace (`v0.9.0` + Q-Hub Drawer) | Q-Synapse Comparison Laboratory & Ladder Curves |
 |:---:|:---:|
-| ![Q-Synapse QMR-175-v2 Live](assets/screenshots/titan/qsynapse-qmr175-v2-live.png) | ![Q-Synapse Mistral 24B Live](assets/screenshots/titan/qsynapse-mistral24b-live.png) |
-| **Q-Forge Job Manager (Bounded Threads, RAM Floor & Checkpoints)** | **Q-Synapse Automated Ladder Charts (`14B + 24B`)** |
-| ![Q-Forge Job Manager Live](assets/screenshots/titan/qforge-job-manager-live.png) | ![Q-Synapse Comparison Charts](assets/screenshots/titan/qsynapse-comparison-charts.png) |
-| **Q-Hub Vault & Pinned Hugging Face Discovery** | |
-| ![Q-Hub HF Discovery](assets/screenshots/titan/qhub-hf-discovery.png) | |
+| ![Q-Synapse Workspace](assets/screenshots/chimera/qsynapse-workspace.png) | ![Q-Synapse Comparison](assets/screenshots/chimera/qsynapse-comparison.png) |
+| **Q-Hub Crystalline Model Vault (`174 FPS` WGPU)** | **Q-Synapse Live: `Mistral-Small-24B` `QMR-275` (`Split 34/40`)** |
+| ![Q-Hub Vault](assets/screenshots/chimera/qhub-vault.png) | ![Q-Synapse Mistral 24B Live](assets/screenshots/titan/qsynapse-mistral24b-live.png) |
 
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
@@ -118,20 +132,21 @@ For full per-case logs, pre-policy baselines (`14B INT2` `11/12`, `14B Ternary` 
 cargo test --workspace
 cargo build --workspace --release
 
-# Compress a sharded Safetensors model into QMF v1 with host-safe resource bounds
-qml morph ./Mistral-Small-24B --method qmr-275 --output ./mistral-24b-qmr275.qmf \
-  --max-threads 10 --min-free-ram-gib 6 --checkpoint-dir ./ckpt-24b-qmr275
+# Compress a Liquid Hybrid or Sparse MoE Safetensors checkpoint with BOS Hessian calibration
+qml resonance-ladder --model ./LFM2.5-8B-A1B --config ./LFM2.5-8B-A1B/config.json \
+  --tokenizer ./LFM2.5-8B-A1B/tokenizer.json --streaming-ref --calibrate \
+  --profiles int3,qmr-225,qmr-175-v2 --backend gpu-hybrid --kv-cache int8 --out-dir ./out
 
-# Register in Q-Hub, run native GPU/Split inference, or start the OpenAI/Ollama daemon
-qml import ./mistral-24b-qmr275.qmf --name mistral-24b-qmr275
-qml run mistral-24b-qmr275 --prompt "Explain Walsh-Hadamard incoherence concisely."
-qml serve mistral-24b-qmr275 --backend gpu --context-limit 2048
+# Benchmark with titan-suite-v1 or chimera-suite-v1, or serve over OpenAI/Ollama APIs
+qml benchmark ./out/qmr-225.qmf --config ./LFM2.5-8B-A1B/config.json \
+  --tokenizer ./LFM2.5-8B-A1B/tokenizer.json --suite chimera-suite-v1 --backend auto
+qml serve ./out/qmr-225.qmf --backend gpu --context-limit 2048
 ```
 
-**Measured Limitations:**
-- Native runtime admission supports **Llama**, **Qwen2 / Qwen2.5**, **Qwen3** (`q_norm`/`k_norm`), and **MistralForCausalLM** (`sliding_window: null`); active sliding-window configs and multimodal wrappers fail explicitly.
-- Passing `titan-suite-v1` (`n = 12`) verifies deterministic execution and basic coding/reasoning retention, not broad production capability or superiority vs external inference runtimes.
-- `Mistral-Small-24B` allocates `1.34B` untied parameters (`5.7%`) to its `131K` vocabulary; compressing to `2.250 bpp` (`QMR-225`, `3/12`) degrades multi-step reasoning compared to `QMR-275` (`9/12`).
+**Measured Limitations & Scope Boundaries:**
+- Native runtime admission supports **Llama**, **Qwen2 / Qwen2.5**, **Qwen3** (`q_norm`/`k_norm`), **MistralForCausalLM** (`sliding_window: null`), **Liquid Hybrid** (`Lfm2`, `Lfm3`), and **Sparse MoE** (`Lfm2Moe`); `Lfm3Vl` vision/projector (`--image`) passes offline unit tests but awaits live-weight verification, and `LFM3-Audio-2B` / `LFM3-Omni-2B` remain architectural audit only.
+- On `LFM2.5-8B-A1B` (`15.77 GiB BF16`), `8 GiB` VRAM thrashes the dynamic LRU GPU Expert Cache (`65.8%` hit rate, `0.75 tok/s` decode); compressed artifacts fit inside the bounded `5.11 GiB` expert cache.
+- Continuity preservation for pinned flagship `LFM2.5-24B-A2B` checkpoints and active experiments is tracked in [CHIMERA_HANDOFF.md](docs/CHIMERA_HANDOFF.md).
 
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
@@ -139,10 +154,10 @@ qml serve mistral-24b-qmr275 --backend gpu --context-limit 2048
 
 | Category | Key Documents |
 |---|---|
-| **Research & Benchmarks** | [PROJECT_TITAN_RESEARCH.md](docs/PROJECT_TITAN_RESEARCH.md) · [TITAN_LEDGER.md](docs/TITAN_LEDGER.md) · [PROJECT_COLOSSUS.md](docs/PROJECT_COLOSSUS.md) · [EXP-009_ORIGINAL_MODEL_BASELINE.md](docs/EXP-009_ORIGINAL_MODEL_BASELINE.md) |
-| **Architecture & Runtime** | [ARCHITECTURE.md](ARCHITECTURE.md) · [CAPABILITIES.md](docs/CAPABILITIES.md) · [RUNTIME_ADMISSION.md](docs/RUNTIME_ADMISSION.md) · [VALIDATION_BASELINE.md](docs/VALIDATION_BASELINE.md) |
-| **Hub & Releases** | [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) · [cleanslate-archival-manifest.json](experiments/cleanslate-archival-manifest.json) · [v0.8.0 Notes](docs/releases/v0.8.0.md) · [RELEASE_NOTES.md](RELEASE_NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
-| **Governance & Continuity** | [AGENTS.md](AGENTS.md) · [RELEASE_PROTOCOL.md](docs/RELEASE_PROTOCOL.md) · [GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md) · [HANDOFF.md](HANDOFF.md) · [ROADMAP.md](ROADMAP.md) |
+| **Research & Benchmarks** | [PROJECT_CHIMERA_RESEARCH.md](docs/PROJECT_CHIMERA_RESEARCH.md) · [CHIMERA_LEDGER.md](docs/CHIMERA_LEDGER.md) · [PROJECT_TITAN_RESEARCH.md](docs/PROJECT_TITAN_RESEARCH.md) · [TITAN_LEDGER.md](docs/TITAN_LEDGER.md) |
+| **Architecture & Runtime** | [CHIMERA_ARCHITECTURE.md](docs/CHIMERA_ARCHITECTURE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [CAPABILITIES.md](docs/CAPABILITIES.md) · [RUNTIME_ADMISSION.md](docs/RUNTIME_ADMISSION.md) · [VALIDATION_BASELINE.md](docs/VALIDATION_BASELINE.md) |
+| **Hub & Releases** | [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) · [chimera-archival-manifest.json](experiments/chimera-archival-manifest.json) · [v0.9.0 Notes](docs/releases/v0.9.0.md) · [RELEASE_NOTES.md](RELEASE_NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
+| **Governance & Continuity** | [AGENTS.md](AGENTS.md) · [CHIMERA_HANDOFF.md](docs/CHIMERA_HANDOFF.md) · [RELEASE_PROTOCOL.md](docs/RELEASE_PROTOCOL.md) · [GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md) · [ROADMAP.md](ROADMAP.md) |
 
 ### In Loving Memory of Ashlan Haley Rapponotti
 

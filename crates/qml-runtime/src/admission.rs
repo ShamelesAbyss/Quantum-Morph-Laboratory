@@ -386,27 +386,27 @@ struct Lfm3VlTopHfConfig {
     extra: BTreeMap<String, Value>,
 }
 
+#[derive(Deserialize)]
+struct ArchitecturePeek {
+    model_type: Option<String>,
+    architectures: Option<Vec<String>>,
+}
+
 pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
     if bytes.len() > 1024 * 1024 {
         return Err(invalid("config.json exceeds the 1 MiB admission limit"));
     }
-    let root: Value = serde_json::from_slice(bytes)
-        .map_err(|e| invalid(format!("config.json parse error: {e}")))?;
-    let is_vl = root
-        .get("model_type")
-        .and_then(Value::as_str)
-        .is_some_and(|m| m == "lfm3_vl")
-        || root
-            .get("architectures")
-            .and_then(Value::as_array)
-            .is_some_and(|arr| {
-                arr.iter()
-                    .any(|v| v.as_str() == Some("Lfm3VlForConditionalGeneration"))
-            });
-    if is_vl {
-        return parse_lfm3_vl(bytes);
+    if let Ok(peek) = serde_json::from_slice::<ArchitecturePeek>(bytes) {
+        let is_vl = peek.model_type.as_deref() == Some("lfm3_vl")
+            || peek
+                .architectures
+                .as_ref()
+                .is_some_and(|arr| arr.iter().any(|v| v == "Lfm3VlForConditionalGeneration"));
+        if is_vl {
+            return parse_lfm3_vl(bytes);
+        }
     }
-    let raw: HfConfig = serde_json::from_value(root)
+    let raw: HfConfig = serde_json::from_slice(bytes)
         .map_err(|e| invalid(format!("config.json parse error: {e}")))?;
     parse_text_hf_config(raw)
 }

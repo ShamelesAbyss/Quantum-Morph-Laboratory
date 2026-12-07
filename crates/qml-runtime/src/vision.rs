@@ -402,8 +402,8 @@ pub enum VisionLayerOperator {
     Attention {
         q_proj: QmfOperator,
         k_proj: QmfOperator,
-        v_proj: QmfOperator,
-        out_proj: QmfOperator,
+        v_proj: Box<QmfOperator>,
+        out_proj: Box<QmfOperator>,
         q_layernorm: Vec<f64>,
         k_layernorm: Vec<f64>,
     },
@@ -491,8 +491,8 @@ impl VisionTower {
                     VisionLayerOperator::Attention {
                         q_proj,
                         k_proj,
-                        v_proj,
-                        out_proj,
+                        v_proj: Box::new(v_proj),
+                        out_proj: Box::new(out_proj),
                         q_layernorm,
                         k_layernorm,
                     }
@@ -601,7 +601,7 @@ impl VisionTower {
                     let pad = conv_kernel_size / 2;
                     let kk = conv_kernel_size * conv_kernel_size;
                     let mut outs = Vec::with_capacity(n_patches);
-                    for idx in 0..n_patches {
+                    for (idx, c) in c_gates.iter().enumerate().take(n_patches) {
                         let bh = idx / (bw_count * merge * merge);
                         let rem1 = idx % (bw_count * merge * merge);
                         let bw = rem1 / (merge * merge);
@@ -628,7 +628,6 @@ impl VisionTower {
                                 }
                             }
                         }
-                        let c = &c_gates[idx];
                         for ch in 0..h_dim {
                             conv_val[ch] *= c[ch];
                         }

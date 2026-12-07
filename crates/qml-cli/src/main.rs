@@ -2023,8 +2023,7 @@ fn run_generate(args: Vec<String>) -> ExitCode {
             ..qml_runtime::SamplingParams::default()
         };
         match model.generate_multimodal(
-            &prompt_ids,
-            &refs,
+            (&prompt_ids, &refs),
             sampling,
             max_tokens,
             eos,

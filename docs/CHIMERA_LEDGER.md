@@ -11,9 +11,9 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `LiquidAI/LFM2.5-350M` | **Complete** (`9921cd4d82c0`) | **PASS** (NumPy oracle + CPU/GPU greedy parity; `BF16` `6/12`, `36.65 tok/s`) | `3.256 bpp` (`1/12`, `ppl 2.060x`, `40.5%` top1) | `QMR-300` (`3.000 bpp`, `0/12`, `ppl 3.197x`), `QMR-275` (`2.750 bpp`, `0/12`, `ppl 1.226x`) | **Published & Verified** ([LFM2.5-350M-QMF](https://huggingface.co/ShamelesAbyss/LFM2.5-350M-QMF) `8c484e21`) | **Archived & Local Reclaimed** |
 | `LiquidAI/LFM3-1.7B` | **Complete** (`f382538cba9c`) | **PASS** (NumPy oracle + `<think>` trace stripping; `BF16` `9/12`, `12.23 tok/s`) | `3.259 bpp` (`5/12`, `ppl 1.293x`, `77.2%` top1) | `QMR-275` (`3/12`, `ppl 1.978x`), `QMR-250` (`2/12`, `ppl 3.231x`); `QMR-225/200-v2` withheld (`0/12`) | **Published & Verified** ([LFM3-1.7B-QMF](https://huggingface.co/ShamelesAbyss/LFM3-1.7B-QMF) `d7543809`) | **Archived & Local Reclaimed** |
-| `LiquidAI/LFM2.5-8B-A1B` | **Complete** (`dd83f5cb02aa`) | In Progress (`task-6727`) | Queued | Queued | Pending | Active (Milestone 3) |
-| `LiquidAI/LFM2.5-24B-A2B` | **Complete** (`3dc4cd09c9a2`) | Pending | Pending | Pending | Pending | Flagship (Milestone 3) |
-| `LiquidAI/LFM3-VL-2B` | **Complete** (`2c4698d322e0`) | Pending | Pending | Pending | Pending | Queued (Milestone 4) |
+| `LiquidAI/LFM2.5-8B-A1B` | **Complete** (`dd83f5cb02aa`) | **PASS** (ChatML CPU/GPU parity; `BF16` **`11/12`**, `0` loops, `5.11 GiB` cap) | `int3_hadamard.qmf` (`3.21 GiB`) forged | `qmr-225` / `qmr-175-v2` ladder running (`task-7323`) | Queued post-ladder (`lfm1.0`) | Active (Preserved) |
+| `LiquidAI/LFM2.5-24B-A2B` | **Complete** (`3dc4cd09c9a2`) | Deferred (Continuity) | Queued (Continuity) | Queued (Continuity) | Queued | Shards Downloading & Preserved (`task-7115`) |
+| `LiquidAI/LFM3-VL-2B` | **Complete** (`2c4698d322e0`) | Experimental (`vision.rs` 4/4 tests) | Deferred | Deferred | Deferred | Code Ready / Live Parity Deferred |
 | `LiquidAI/LFM3-Audio-2B` | **Complete** (`58b8831d765f`) | Audit | Pending | Pending | Pending | Audit in Milestone 4 |
 | `LiquidAI/LFM3-Omni-2B` | **Complete** (`8a1db8d1217a`) | Audit | Pending | Pending | Pending | Audit in Milestone 4 |
 
@@ -50,3 +50,14 @@
 | `qmr-200-v2.qmf` *(withheld)* | QMR-200-v2 (Liquid protected) | `432,166,830` | `2.000` | `410.60 MiB` | `0/12 (0.0%)` | `12.535x` | `26.3%` | `0.508` | — (withheld: 12 rep failures) |
 
 > Note: On the `1.7B` reasoning hybrid, `INT3` (`3.259 bpp`) and `QMR-275`/`QMR-250` retain non-trivial benchmark capability (`5/12`, `3/12`, `2/12`), whereas sub-`2.50 bpp` crosses the reasoning-chain collapse boundary and enters `<think>` repetition loops (`8/12` and `12/12` repetition failures). Those sub-`2.50 bpp` artifacts were withheld from HF publication per CHIMERA quality gates.
+
+---
+
+### 3. `LiquidAI/LFM2.5-8B-A1B` (`sha=dd83f5cb02aa2938b66bba9a9998d38d0517c1f3`, `lfm2_moe`, `LFM Open License v1.0`)
+- **Hardware Runtime:** `WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)`, `89/89` GPU ops (`0` CPU ops), `kv=int8`, `ctx=8192`, ChatML + BOS `<|startoftext|>` enabled, `32` experts top-`4`, `num_dense_layers=2`.
+- **Sparse MoE Telemetry (`lfm2.5-8b-a1b-bf16.json`):** `1,685,666,496 / 8,467,856,064` active parameters/token (`19.91%`), `241,560` experts evaluated vs `1,690,920` skipped (`1:7` active ratio), `65.79%` LRU GPU expert cache hit rate bounded at `5,108,673,408 / 5,114,744,304` bytes.
+
+| Artifact | Policy / Method | Size (Bytes) | Effective bpp | `titan-suite-v1` | Loops | Mean Decode | Local Status |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| `LFM2.5-8B-A1B-BF16.qmf` | Uncompressed BF16 | `16,936,552,864` | `16.001` | **`11/12 (91.7%)`** | **0** | `0.75 tok/s` | Preserved locally (sole fail: case 6 `'x'` in `<think>`) |
+| `int3_hadamard.qmf` | Conventional INT3 (BOS) | `3,443,965,550` | — | Queued | — | — | Forged locally (`task-7323` active) |

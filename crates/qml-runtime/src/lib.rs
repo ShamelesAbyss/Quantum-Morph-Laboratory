@@ -1074,12 +1074,12 @@ enum LayerOperator {
         q_proj: RuntimeOperator,
         q_bias: Option<Vec<f64>>,
         q_norm: Option<Vec<f64>>,
-        k_proj: RuntimeOperator,
+        k_proj: Box<RuntimeOperator>,
         k_bias: Option<Vec<f64>>,
         k_norm: Option<Vec<f64>>,
-        v_proj: RuntimeOperator,
+        v_proj: Box<RuntimeOperator>,
         v_bias: Option<Vec<f64>>,
-        o_proj: RuntimeOperator,
+        o_proj: Box<RuntimeOperator>,
         gate_proj: Option<RuntimeOperator>,
         sliding_window: Option<usize>,
         rope_theta: f64,
@@ -1112,8 +1112,8 @@ struct CachedGpuExpert {
 enum LayerFfn {
     Dense {
         gate_proj: RuntimeOperator,
-        up_proj: RuntimeOperator,
-        down_proj: RuntimeOperator,
+        up_proj: Box<RuntimeOperator>,
+        down_proj: Box<RuntimeOperator>,
     },
     Moe {
         gate: RuntimeOperator,
@@ -1642,12 +1642,12 @@ impl QCoreModel {
                         q_proj,
                         q_bias,
                         q_norm,
-                        k_proj,
+                        k_proj: Box::new(k_proj),
                         k_bias,
                         k_norm,
-                        v_proj,
+                        v_proj: Box::new(v_proj),
                         v_bias,
-                        o_proj,
+                        o_proj: Box::new(o_proj),
                         gate_proj,
                         sliding_window,
                         rope_theta,
@@ -1710,14 +1710,14 @@ impl QCoreModel {
                         &format!("{p}.feed_forward.w1.weight"),
                         &mut latent_cache,
                     )?),
-                    up_proj: wrap_op(load_op(
+                    up_proj: Box::new(wrap_op(load_op(
                         &format!("{p}.feed_forward.w3.weight"),
                         &mut latent_cache,
-                    )?),
-                    down_proj: wrap_op(load_op(
+                    )?)),
+                    down_proj: Box::new(wrap_op(load_op(
                         &format!("{p}.feed_forward.w2.weight"),
                         &mut latent_cache,
-                    )?),
+                    )?)),
                 }
             } else {
                 LayerFfn::Dense {
@@ -1725,14 +1725,14 @@ impl QCoreModel {
                         &format!("{p}.mlp.gate_proj.weight"),
                         &mut latent_cache,
                     )?),
-                    up_proj: wrap_op(load_op(
+                    up_proj: Box::new(wrap_op(load_op(
                         &format!("{p}.mlp.up_proj.weight"),
                         &mut latent_cache,
-                    )?),
-                    down_proj: wrap_op(load_op(
+                    )?)),
+                    down_proj: Box::new(wrap_op(load_op(
                         &format!("{p}.mlp.down_proj.weight"),
                         &mut latent_cache,
-                    )?),
+                    )?)),
                 }
             };
             layers.push(TransformerBlock {
@@ -2100,8 +2100,7 @@ impl QCoreModel {
     /// placeholder in `prompt_tokens` is replaced with its projected `VisionTower` embedding.
     pub fn generate_multimodal<F>(
         &self,
-        prompt_tokens: &[usize],
-        image_paths: &[&std::path::Path],
+        prompt: (&[usize], &[&std::path::Path]),
         sampling: SamplingParams,
         max_new_tokens: usize,
         eos_token: Option<usize>,
@@ -2111,6 +2110,7 @@ impl QCoreModel {
     where
         F: FnMut(usize) -> bool,
     {
+        let (prompt_tokens, image_paths) = prompt;
         if prompt_tokens.is_empty() {
             return Err(RuntimeError::EmptyPrompt);
         }

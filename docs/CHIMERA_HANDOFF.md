@@ -1,107 +1,128 @@
-# PROJECT CHIMERA — Recovery Checkpoint & Universal Agent Handoff
+# PROJECT CHIMERA — Universal Agent Handoff & Continuity Record
 
-> **Status:** Active Operation Continuity Checkpoint (`v0.9.0 | PROJECT CHIMERA: Hybrid Intelligence`)
-> **Generated:** 2026-12-06T22:41:30-08:00
-> **Repository:** `https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory` (branch `main`, base commit `5202044` -> checkpoint commit follows immediately)
+> **Release Status:** **`v0.9.0 | PROJECT CHIMERA: Hybrid Intelligence` PUBLISHED & VERIFIED**  
+> **Release URL:** `https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases/tag/v0.9.0`  
+> **Git Branch & Release Tag:** `main` (`v0.9.0` -> `fe47a0a71a70d897538a71f335431007496deb80`, followed by this handoff commit on `main`)  
+> **Generated:** 2026-12-06T23:18:30-08:00  
 > **Hugging Face Collection:** `https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c`
 
 ---
 
-## 1. Completed & Pending Milestones
+## 1. Release `v0.9.0` Verification Status (All 6 Assets Published)
 
-### Completed & Archived
-1. **Milestone 0–1 — `LiquidAI/LFM2.5-350M` (`lfm2`, `sha=9921cd4d82c0e3986887aa4b376f9446729ef8a3`, `LFM Open License v1.0`)**
-   - Native `Lfm2ForCausalLM` pure-safe-Rust runtime parity verified (NumPy oracle + CPU/WGPU-Hybrid greedy parity, `BF16` `6/12` `titan-suite-v1`, `36.65 tok/s`).
-   - Published & LFS-verified: [`ShamelesAbyss/LFM2.5-350M-QMF`](https://huggingface.co/ShamelesAbyss/LFM2.5-350M-QMF) (commit `8c484e2181fdf6672d35e6fb9eac29034db03e6d`):
-     - `int3_hadamard.qmf` (`144,286,004 B`, `3.256 bpp`, `1/12`, `ppl 2.060x`, SHA-256 `2c5289d650e24c6977641500d725a62083997bab6ec9d6d075ba7703bd96d82d`)
-     - `qmr-300.qmf` (`132,914,351 B`, `3.000 bpp`, `0/12`, `ppl 3.197x`, SHA-256 `261b3e6b35a6638da34b54a44c04994c43b5ea40c7041e9b21a65c19`)
-     - `qmr-275.qmf` (`121,847,897 B`, `2.750 bpp`, `0/12`, `ppl 1.226x`, SHA-256 `6123e4b5a836e506240c04d51e5672c9eaf1e45133225d05e68fb3dd0ce2b644`)
-   - Local files reclaimed (`local_reclaimed: true`).
+GitHub Actions workflow run **`47768751231`** (`release(v0.9.0): PROJECT CHIMERA — Hybrid Intelligence`) succeeded across `build (ubuntu-latest)`, `build (windows-latest)`, `dependency-policy`, `assemble`, `publish`, and independent unauthenticated **`verify-public`**.
 
-2. **Milestone 2 — `LiquidAI/LFM3-1.7B` (`lfm3`, `sha=f382538cba9c99c6706a608e91c567c7b530b751`, `LFM Open License v1.0`)**
-   - Native `Lfm3` hybrid runtime parity verified (`BF16` `9/12`, `12.23 tok/s`).
-   - Published & LFS-verified: [`ShamelesAbyss/LFM3-1.7B-QMF`](https://huggingface.co/ShamelesAbyss/LFM3-1.7B-QMF) (commit `d75438090a85b82d4901d78edaf735e4240b1440`):
-     - `int3_hadamard.qmf` (`704,368,568 B`, `3.259 bpp`, `5/12`, `ppl 1.293x`, `77.2%` top-1, SHA-256 `4e080c75d377e15f3dced4bbe41f229ad9d8f2b1e357598c180e0af51767e1a8`)
-     - `qmr-275.qmf` (`594,266,330 B`, `2.750 bpp`, `3/12`, `ppl 1.978x`, `61.4%` top-1, SHA-256 `76087ff4eddb28a4e8b095f26d44a85fa262c5981062cc3220b29fa1ac89bdd3`)
-     - `qmr-250.qmf` (`540,240,386 B`, `2.500 bpp`, `2/12`, `ppl 3.231x`, `53.2%` top-1, SHA-256 `22caa5962b0ba72915c25669cbbcb52d01f521d275e5cfb3f94ca0f9b762d335`)
-   - Quality-gated & withheld locally: `qmr-225.qmf` (`0/12`, `8` rep loops), `qmr-200-v2.qmf` (`0/12`, `12` rep loops).
-   - Local files reclaimed (`local_reclaimed: true`).
+| Release Asset | Size (Bytes) | Verified GitHub SHA-256 |
+|---|---:|---|
+| `Quantum-Morph-Laboratory-v0.9.0-Windows-x64.exe` | 20,921,856 | `5780b704697ea8711922a61b082dacbeb199a403cb2d855b2d39f7cf0706b3e3` |
+| `Quantum-Morph-Laboratory-v0.9.0-Windows-x64-Portable.zip` | 26,444,553 | `3d9f3bc6fa1996ecc37fc0156cc8577397e177b187cf64e39e950a6a57528d00` |
+| `Quantum-Morph-Laboratory-v0.9.0-Linux-x64.tar.gz` | 29,638,231 | `71564f15b9c7823554178adece4a765039b782b70c9242393863d3218c22d5ca` |
+| `Quantum-Morph-Laboratory-v0.9.0-Source.tar.gz` | 12,387,679 | `f1d0cafa865ae366210e7ce9ab96dafeb1d08c1acd66b571d84ffeb48897622e` |
+| `RELEASE_MANIFEST.json` | 843 | `a1d0caea5c87c224dac44e2926d6629cf1db0c538d4dfbd0c41705f96a953e06` |
+| `SHA256SUMS.txt` | 552 | `dee379f3984c9d097eeab0da97db0d39be6e74c9d3534a4a99d864c372c10df5` |
 
-### In Progress (Active Campaign Target)
-3. **Milestone 3a — `LiquidAI/LFM2.5-8B-A1B` (`lfm2_moe`, `sha=dd83f5cb02aa2938b66bba9a9998d38d0517c1f3`, `LFM Open License v1.0`)**
-   - `LFM2.5-8B-A1B-BF16.qmf` (`16,936,552,864 B`, `16.001 bpp`) built and ChatML CPU/WGPU-Hybrid parity verified (`<|im_start|>user\nWhat is 17 * 13?...` -> `221` identical on both backends).
-   - `titan-suite-v1` BF16 baseline completed (`experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-bf16.json`): **11/12 (91.7%), 0 repetition loops**, `0.75 tok/s` mean decode on 8 GiB RTX 4070 WGPU Hybrid (`active_parameters_per_token: 1,685,666,496 / 8,467,856,064`, `experts_evaluated: 241,560`, `experts_skipped: 1,690,920`, `expert_cache_hit_rate: 65.79%`, `expert_cache_resident_bytes: 5,108,673,408 / 5,114,744,304`).
-   - **Active background ladder (`task-7323`):** `qml.exe resonance-ladder --model D:\QML-CHIMERA\original-models\LFM2.5-8B-A1B\model.safetensors --config ...\config.json --tokenizer ...\tokenizer.json --streaming-ref --calibrate --profiles int3,qmr-225,qmr-175-v2 --backend gpu-hybrid --kv-cache int8 --out-dir D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B --json`.
-     - Streaming BF16 reference (`_ref_logits.qref`, `87,552,912 B`) and `int3_hadamard.qmf` (`3,443,965,550 B`) completed on disk; QMR ladder (`qmr-225`, `qmr-175-v2`) running at ~`2.6 GiB` RAM.
-
-### Preserved Unfinished & Deferred Research
-4. **Milestone 3b (Preserved) — `LiquidAI/LFM2.5-24B-A2B` (`lfm2_moe`, `sha=3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2`, `LFM Open License v1.0`)**
-   - **Active background download (`task-7115`):** `scripts/chimera/download_hf_pinned.py --repo LiquidAI/LFM2.5-24B-A2B --revision 3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2 --dest-dir D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B --workers 4`.
-   - Status at checkpoint: Shards `00001`, `00002`, `00006`, `00007` plus metadata (`config.json`, `tokenizer.json`, `model.safetensors.index.json`, `LICENSE`, `README.md`) complete; `00003`–`00005` (~85%) and `00008` (~65%) actively downloading (`00009`–`00010` queued).
-   - **Continuity Policy:** Do **not** delete `D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B` (including completed or `.part` shards). Do not start 24B compression until a dedicated follow-up session with fresh quota.
-5. **Milestone 4 (Experimental Code / Deferred Execution) — `LiquidAI/LFM3-VL-2B` (`lfm3_vl`, `sha=2c4698d322e04fd09df81e41d9a21dbe88b438ea`)**
-   - Pure-safe-Rust `vision.rs` (`Lfm3VlVisionModel`, bicubic resize, axial 2D RoPE, projector, `generate_multimodal`, CLI `--image`) implemented & passing 4 unit tests in `qml-runtime`, **marked experimental/unvalidated against live model weights** (weights not downloaded to conserve bandwidth/quota).
-6. **Audio/Omni Audit Only — `LiquidAI/LFM3-Audio-2B` & `LiquidAI/LFM3-Omni-2B`**
-   - Architectural feasibility & tensor schemas audited in `docs/CHIMERA_ARCHITECTURE.md`; runtime execution explicitly unsupported/deferred in `v0.9.0`.
+All local release gates passed before tagging `v0.9.0`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --offline -- -D warnings`, `cargo test --workspace --offline`, `cargo deny check`, `scripts/repository_policy.rs` (`64` docs + exact 388-byte memorial + `6/6` tests), and `scripts/release_contract.rs` (`11/11` unit tests + `validate . v0.9.0 fe47a0a`).
 
 ---
 
-## 2. Architecture & Workspace Capability Matrix (`v0.9.0`)
+## 2. Architecture & Capability Matrix
 
-| Capability | Status in `v0.9.0` | Key Files |
-| :--- | :--- | :--- |
-| Liquid Hybrid (`Lfm2`, `Lfm3`, gated ShortConv) | **Verified** (350M & 1.7B published) | `crates/qml-runtime/src/{admission.rs,lib.rs,streaming.rs}` |
-| Sparse MoE (`Lfm2Moe`, top-k sigmoid/softmax routing) | **Verified** (8B-A1B BF16 11/12 + telemetry) | `crates/qml-runtime/src/{moe.rs,lib.rs}` |
-| Dynamic LRU GPU Expert Cache (8 GiB VRAM bounded) | **Verified** (5.11 GiB cap enforced) | `crates/qml-runtime/src/lib.rs`, `crates/qml-hardware/src/` |
-| Liquid/MoE Resonance Protection (`conv`, `router`, `gate`) | **Implemented & Tested** | `crates/qml-scope/src/lib.rs`, `crates/qml-quant/src/resonance.rs` |
-| `chimera-suite-v1` (12 Liquid/MoE/Structured cases) | **Implemented & Unit-Tested** | `crates/qml-cli/src/benchmark_cli.rs` |
-| Q-Hub Architecture Identification & Badges | **Implemented & Checked** | `crates/qml-serve/src/hub.rs`, `crates/qml-desktop/src/qsynapse.rs` |
-| PRISM Observatory & Telemetry Badges | **Implemented & Checked** | `crates/qml-desktop/src/{main.rs,views.rs,qsynapse.rs}` |
-| `Lfm3Vl` Vision Tower & `--image` CLI | **Experimental** (unit tests pass; live weights deferred) | `crates/qml-runtime/src/vision.rs`, `crates/qml-cli/src/main.rs` |
-| `LFM3-Audio-2B` / `LFM3-Omni-2B` | **Unsupported / Audit Only** | `docs/CHIMERA_ARCHITECTURE.md` (§3.5) |
+### Verified & Shipped in `v0.9.0`
+- **LiquidAI Hybrid Execution (`lfm2`, `lfm3`):** Short-gated causal 1D convolution blocks (`in_proj -> B * x -> short_conv(k=3) -> C * y -> out_proj`) alternating with GQA (`q_layernorm` / `k_layernorm`, partial/layer-selective RoPE), `<|startoftext|>` BOS priming, ChatML formatting, and `<think>` reasoning handling (`crates/qml-runtime/src/{admission.rs,lib.rs,streaming.rs}`).
+- **Sparse Mixture-of-Experts (`lfm2_moe`):** Stacked 3D `w1`/`w2`/`w3` expert routing with normalized sigmoid top-k selection (`crates/qml-runtime/src/{moe.rs,lib.rs}`).
+- **Dynamic LRU GPU Expert Cache (`qml-runtime`, `qml-hardware`):** Bounded VRAM expert cache (~`5.11 GiB` cap on `7.76 GiB` RTX 4070) and live `runtime.sparse_moe` telemetry.
+- **Architecture-Aware Compression (`qml-scope`, `qml-quant`):** `ConvKernel`, `MoeRouter`, and `GateWeight` sensitivity protection inside `ResonanceMapB` alongside the single-`INT3`-baseline policy (`AGENTS.md`).
+- **Observatory, Hub & Benchmarks (`qml-serve`, `qml-desktop`, `qml-cli`):** Liquid/MoE Q-Hub compatibility badges (`crates/qml-serve/src/hub.rs`), PRISM & Q-Synapse live telemetry panels, `2560x1440` CHIMERA captures (`assets/screenshots/chimera/`), and the 12-case `chimera-suite-v1` suite (`crates/qml-cli/src/benchmark_cli.rs`).
 
----
-
-## 3. Exact Local Directories & Storage Inventory (Before Selective CLEANSLATE-II)
-
-- **Workspace:** `C:\Users\Shame\.gemini\antigravity\scratch\Quantum-Morph-Laboratory` (`D:\` free ~`447 GiB`, `C:\` free ~`785 GiB` at checkpoint)
-- `D:\QML-CHIMERA\original-models\LFM2.5-8B-A1B\` — Full upstream `LFM2.5-8B-A1B` weights & metadata (eligible for cleanup ONLY after `ShamelesAbyss/LFM2.5-8B-A1B-QMF` LFS verification).
-- `D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B\` — Contains `LFM2.5-8B-A1B-BF16.qmf` (`16,936,552,864 B`), `_ref_logits.qref` (`87,552,912 B`), `int3_hadamard.qmf` (`3,443,965,550 B`), plus active QMR outputs from `task-7323`.
-- `D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B\` — **PRESERVED FUTURE MODEL**: pinned `LiquidAI/LFM2.5-24B-A2B` (`18` files, `44.669 GiB` total) streaming via `task-7115`.
+### Experimental / Pending / Deferred Capabilities
+- **`Lfm3VlForConditionalGeneration` (`crates/qml-runtime/src/vision.rs`, `qml-cli` `--image`):** Marked **Experimental**. Pure-safe-Rust `VisionTower` (`smart_resize`, bicubic image preprocessing, axial 2D RoPE, spatial-merge conv + projector, token splicing) compiles cleanly and passes 4 unit tests in `qml-runtime`, **but live model weights (`LiquidAI/LFM3-VL-2B`) have not been downloaded or parity-tested**.
+- **`LFM3-Audio-2B` & `LFM3-Omni-2B`:** **Unsupported / Audit Only** (`docs/CHIMERA_ARCHITECTURE.md` §3.5).
 
 ---
 
-## 4. Exact Continuation Commands (Resuming `LFM2.5-24B-A2B` or `LFM3-VL-2B` Later)
+## 3. Hugging Face Publication & Verification Status
 
-### Build & Environment Requirements
-- Rust stable toolchain (`rustfmt`, `clippy`, `cargo-deny`), `rustc --edition=2024`, PowerShell 5.1+ / `pwsh`, Python 3.14 with `huggingface_hub` (`hf auth whoami` already configured via local keyring/token), GitHub CLI `gh`.
-- Always pass `--offline` for workspace builds when offline (`Cargo.lock` is complete).
-- Never embed secrets/tokens in repo files or `README.md`. Preserve the exact 388-byte Ashlan Haley Rapponotti memorial at EOF of `README.md` and `RELEASE_NOTES.md`, and keep external URLs in `README.md` restricted to the three canonical GitHub URLs enforced by `scripts/repository_policy.rs`.
+All CHIMERA Liquid repositories are published under upstream **`LFM Open License v1.0`** (`license: other`, `license_name: lfm1.0`, `license_link: LICENSE`, verbatim upstream `LICENSE`, `ATTRIBUTION.md`, tokenizer/config recovery files, `SHA256SUMS.txt`), added to Collection [`ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c`](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c), and tracked in `experiments/chimera-archival-manifest.json` (`18` verified QMF files total across `5` repos when combining CHIMERA's `6` + TITAN/CLEANSLATE's `12`).
 
-### Resume `LFM2.5-24B-A2B` Download (If Partially Completed)
+| HF Repository | Pinned Commit | Public & Collection | Verified QMF Artifacts (LFS SHA-256 Confirmed) |
+|---|---|---|---|
+| `ShamelesAbyss/LFM2.5-350M-QMF` | `8c484e2181fdf6672d35e6fb9eac29034db03e6d` | Yes / Yes | `int3_hadamard.qmf` (`144,286,004 B`), `qmr-300.qmf` (`132,914,351 B`), `qmr-275.qmf` (`121,847,897 B`) |
+| `ShamelesAbyss/LFM3-1.7B-QMF` | `d75438090a85b82d4901d78edaf735e4240b1440` | Yes / Yes | `int3_hadamard.qmf` (`704,368,568 B`), `qmr-275.qmf` (`594,266,330 B`), `qmr-250.qmf` (`540,240,386 B`) |
+| `ShamelesAbyss/LFM2.5-8B-A1B-QMF` | *Not yet created* | Pending | `int3_hadamard.qmf` forged locally; `qmr-225` / `qmr-175-v2` running & preserved locally |
+| `ShamelesAbyss/LFM2.5-24B-A2B-QMF` | *Not yet created* | Pending | Source weights `8/10` shards complete & `2/10` `.part` shards preserved locally |
+
+---
+
+## 4. Measured CHIMERA Benchmark Summary (`RTX 4070`, `WGPU Hybrid`, `kv=int8`)
+
+- **`LFM2.5-8B-A1B-BF16.qmf` (`16.001 bpp`, `15.77 GiB`, `titan-suite-v1`):** **`11/12 (91.7%)`**, `0` loops, `0.75 tok/s` mean decode (`active_parameters_per_token: 1,685,666,496 / 8,467,856,064`, `241,560` evaluated vs `1,690,920` skipped experts, `65.79%` GPU cache hit rate at `5,108.67 / 5,114.74 MiB`). Sole miss: case 6 (`instruction_constraint_no_x`) spent 256 tokens inside `<think>` mentioning `'x'`.
+- **`LFM3-1.7B` (`titan-suite-v1`, `ref_ppl=11.39`):** `BF16` `9/12` (`12.23 tok/s`) · `INT3` `5/12` (`1.293x` PPL, `77.2%` top-1) · `QMR-275` `3/12` (`1.978x`) · `QMR-250` `2/12` (`3.231x`) · withheld `< 2.50 bpp` loop collapses (`qmr-225`, `qmr-200-v2`).
+- **`LFM2.5-350M` (`titan-suite-v1`):** `BF16` `6/12` (`36.65 tok/s`) · `INT3` `1/12` (`2.060x` PPL) · `QMR-300` `0/12` (`3.197x`) · `QMR-275` `0/12` (`1.226x` PPL).
+
+---
+
+## 5. Preserved Local Models, Active Background Processes & Selective CLEANSLATE-II
+
+### Active Operations at Handover (Left Undisturbed — Zero Corrupted Writes)
+1. **`task-7323` (`qml.exe` PID `3680`, `2.64 GiB` RAM, `14,085s` CPU):** Running BOS-calibrated `resonance-ladder --profiles int3,qmr-225,qmr-175-v2 --backend gpu-hybrid --kv-cache int8` for `LFM2.5-8B-A1B`. `_ref_logits.qref` (`87,552,912 B`) and `int3_hadamard.qmf` (`3,443,965,550 B`) are complete on disk.
+2. **`task-7115` (`download_hf_pinned.py --workers 4`):** Downloading `LiquidAI/LFM2.5-24B-A2B@3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2`. `8/10` shards (`00001`–`00007`, `00010`) + metadata complete (`35.44 GiB` on disk); `00008` and `00009` resuming via `.part`.
+
+### Exact Preserved Local Directories (DO NOT DELETE UNTIL ARCHIVED ON HF)
+- **`D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B\`** (`35.44 GiB` current, `44.669 GiB` full) — Pinned flagship source checkpoint & `.part` shards.
+- **`D:\QML-CHIMERA\original-models\LFM2.5-8B-A1B\`** (`15.79 GiB`) — Source weights & metadata (`LFM Open License v1.0`).
+- **`D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B\`** (`19.06 GiB`) — `LFM2.5-8B-A1B-BF16.qmf` (`16.94 GB`), `_ref_logits.qref`, `int3_hadamard.qmf` (`3.44 GB`), plus active QMR ladder outputs.
+
+### Selective CLEANSLATE-II Storage Recovery Table
+
+| Drive / Path | Before Cleanup | After Cleanup | Recovered | Action Taken |
+|---|---:|---:|---:|---|
+| **`C:` Free / Used** | `159.68 GiB` free (`792.12 GiB` used) | **`176.05 GiB` free** (`775.75 GiB` used) | **`+16.37 GiB`** | Cleared `target\debug` (`15.4 GiB`), `target\release\{incremental,deps,build,.fingerprint}`, helper `target\*.exe/*.pdb` (preserved `target\release\{qml.exe,qml-desktop.exe}` = `0.061 GiB`) |
+| **`D:` Free / Used** | `499.71 GiB` free (`454.15 GiB` used) | `499.52 GiB` free (`454.34 GiB` used) | `~0.01 GiB` freed *(offset by active shard stream)* | Removed stale `D:\QML-HF-PUBLISH` staging (`0.01 GiB`); preserved all active `8B-A1B` (`34.85 GiB`) & `24B-A2B` (`35.44 GiB`) weights |
+
+---
+
+## 6. Environment, Tooling & Exact Continuation Commands
+
+### Required Environment
+- Rust stable toolchain (`rustc --edition=2024`, `rustfmt`, `clippy`, `cargo-deny`), PowerShell 5.1+ / `pwsh`, GitHub CLI (`gh`), Python 3.14 (`huggingface_hub`, `hf` CLI keyring login already configured — never commit tokens).
+- Note: Running `cargo test --workspace` after CLEANSLATE-II requires recompiling tests (`target\debug` was cleared). Always keep the exact 388-byte Ashlan Haley Rapponotti memorial at EOF of `README.md` and `RELEASE_NOTES.md`, and keep `README.md` remote URLs restricted to the three canonical GitHub URLs enforced by `scripts/repository_policy.rs`.
+
+### Continuation Step 1 — Complete & Publish `LFM2.5-8B-A1B-QMF` (If `task-7323` finished, else resume QMRs only)
+```powershell
+$repo = "C:\Users\Shame\.gemini\antigravity\scratch\Quantum-Morph-Laboratory"
+$src  = "D:\QML-CHIMERA\original-models\LFM2.5-8B-A1B"
+$out  = "D:\QML-CHIMERA\compressed-qmf\LFM2.5-8B-A1B"
+$bench = "$repo\experiments\chimera-v0.9.0\benchmarks"
+
+# Check if qmr-225.qmf and qmr-175-v2.qmf already completed from task-7323:
+Get-ChildItem $out -Force
+
+# If only int3_hadamard.qmf exists, run the remaining QMR profiles reusing _ref_logits.qref:
+& "$repo\target\release\qml.exe" resonance-ladder --model "$src\model.safetensors" --config "$src\config.json" --tokenizer "$src\tokenizer.json" --streaming-ref --calibrate --profiles "qmr-225,qmr-175-v2" --backend gpu-hybrid --kv-cache int8 --out-dir $out --json | Out-File -Encoding utf8 "$bench\lfm2.5-8b-a1b-ladder.json"
+
+# Benchmark quantized QMFs on titan-suite-v1 + chimera-suite-v1, then publish with scripts/chimera/publish_chimera_hf.py (lfm1.0)!
+```
+
+### Continuation Step 2 — Finish Download (if needed) & Compress `LiquidAI/LFM2.5-24B-A2B`
 ```powershell
 python scripts\chimera\download_hf_pinned.py `
   --repo "LiquidAI/LFM2.5-24B-A2B" `
   --revision "3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2" `
   --dest-dir "D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B" `
   --workers 4
-```
 
-### Run Flagship `LFM2.5-24B-A2B` Streaming Ladder & Benchmark
-```powershell
-$src = "D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B"
-$out = "D:\QML-CHIMERA\compressed-qmf\LFM2.5-24B-A2B"
-.\target\release\qml.exe resonance-ladder `
-  --model "$src" --config "$src\config.json" --tokenizer "$src\tokenizer.json" `
+$src24 = "D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B"
+$out24 = "D:\QML-CHIMERA\compressed-qmf\LFM2.5-24B-A2B"
+& .\target\release\qml.exe resonance-ladder `
+  --model "$src24" --config "$src24\config.json" --tokenizer "$src24\tokenizer.json" `
   --streaming-ref --calibrate --profiles "int3,qmr-200-v2,qmr-175-v2" `
-  --backend gpu-hybrid --kv-cache int8 --out-dir $out --json |
+  --backend gpu-hybrid --kv-cache int8 --out-dir $out24 --json |
   Out-File -Encoding utf8 "experiments\chimera-v0.9.0\benchmarks\lfm2.5-24b-a2b-ladder.json"
 ```
 
-### Known Bottlenecks & Notes
-- `LFM2.5-8B-A1B-BF16` (`15.77 GiB`) thrashes the ~`5.11 GiB` GPU expert cache (`~0.75 tok/s` decode, `65.8%` cache hit rate). Quantized `<= 3.5 GiB` artifacts (`int3`, `qmr-225`, `qmr-175-v2`) fit inside the bounded LRU GPU expert cache without swapping.
-- `LiquidAI/LFM*` models require ChatML (`<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n`) and BOS `<|startoftext|>` (`qml benchmark` and `Q-Synapse` apply this automatically).
-- On `LFM2.5-8B-A1B`, `qml resonance-ladder --streaming-ref --calibrate` emits `calibration cache not published: cache exceeds budget` when writing `_cal_profile.qcal` to disk, while still applying the in-memory `ModelCalibrationProfile` to all ladder profiles in the same command.
+### Known Bottlenecks
+- `LFM2.5-8B-A1B-BF16` (`15.77 GiB`) swaps experts against the `5.11 GiB` RTX 4070 expert cache (`0.75 tok/s`, `65.8%` hit rate); quantized `<= 3.5 GiB` artifacts (`int3`, `qmr-225`, `qmr-175-v2`) fit entirely inside VRAM cache budget.
+- `_cal_profile.qcal` emits `calibration cache not published: cache exceeds budget` on disk for 8B+ models while still applying the in-memory Hessian `ModelCalibrationProfile` during the same invocation.
 
-### Recommended Next Assignment (Post-`v0.9.0`)
-- Complete `LFM2.5-24B-A2B` streaming BOS-calibrated quantization ladder (`int3`, `qmr-200-v2`, `qmr-175-v2`) from the preserved `D:\QML-CHIMERA\original-models\LFM2.5-24B-A2B` directory, publish `ShamelesAbyss/LFM2.5-24B-A2B-QMF` (`lfm1.0`), and perform live-weight parity validation for experimental `LFM3-VL-2B` (`vision.rs`).
+### Recommended Next Development Assignment
+- Execute **`PROJECT CHIMERA Wave II (`v0.9.1`)`**: benchmark & publish `ShamelesAbyss/LFM2.5-8B-A1B-QMF`, complete flagship `LiquidAI/LFM2.5-24B-A2B` (`int3`, `qmr-200-v2`, `qmr-175-v2`) from preserved local shards, validate live-weight parity for `crates/qml-runtime/src/vision.rs` on `LiquidAI/LFM3-VL-2B`, and reclaim local 8B/24B source files post-LFS verification.

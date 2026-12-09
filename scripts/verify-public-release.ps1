@@ -8,12 +8,37 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'QML-release-integrity-verification' }
 $api = "https://api.github.com/repos/$Repository/releases"
-$release = Invoke-RestMethod -Uri "$api/tags/$Tag" -Headers $headers
+# Shared runner IPs often exhaust the 60/hour unauthenticated REST quota. Retry only rate-limit
+# responses (HTTP 403/429), waiting for the advertised quota reset (bounded); every other failure
+# stays fatal. Verification remains unauthenticated so it observes what an anonymous user sees.
+function Invoke-PublicApi([string]$Uri, [hashtable]$Headers, [string]$OutFile = '') {
+    $deadline = [DateTimeOffset]::UtcNow.AddMinutes(70)
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            if ($OutFile) { return Invoke-WebRequest -Uri $Uri -Headers $Headers -OutFile $OutFile }
+            return Invoke-RestMethod -Uri $Uri -Headers $Headers
+        } catch {
+            $response = $_.Exception.Response
+            $code = if ($response) { [int]$response.StatusCode } else { 0 }
+            if ($code -ne 403 -and $code -ne 429) { throw }
+            $wait = [Math]::Min(300, 30 * $attempt)
+            $reset = $null
+            if ($response.Headers.Contains('X-RateLimit-Reset')) {
+                $reset = [long](@($response.Headers.GetValues('X-RateLimit-Reset'))[0])
+                $wait = [Math]::Max(5, $reset - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 5)
+            }
+            if ([DateTimeOffset]::UtcNow.AddSeconds($wait) -gt $deadline) { throw }
+            Write-Host "Public API rate-limited (HTTP $code, attempt $attempt); waiting $wait s for quota reset"
+            Start-Sleep -Seconds $wait
+        }
+    }
+}
+$release = Invoke-PublicApi "$api/tags/$Tag" $headers
 if ($release.draft -or $release.tag_name -cne $Tag) { throw 'Public release identity mismatch' }
 $expectedPre = $env:ALLOW_PRERELEASE -eq 'true'
 if ([bool]$release.prerelease -ne $expectedPre) { throw 'Public release maturity flag mismatch' }
 if (-not $expectedPre) {
-    $latest = Invoke-RestMethod -Uri "$api/latest" -Headers $headers
+    $latest = Invoke-PublicApi "$api/latest" $headers
     if ($latest.tag_name -cne $Tag) { throw 'Release is not latest' }
 }
 $dist = Join-Path $PWD "target/public-verification-$Tag"
@@ -33,7 +58,7 @@ foreach ($name in $names) {
     if ($assets.Count -ne 1 -or $assets[0].size -le 0 -or $assets[0].size -gt 1GB) { throw "Missing, duplicate or oversized public asset: $name" }
     # Resolve only native GitHub's asset API internally. Never print or publish asset URLs.
     $assetUri = "https://api.github.com/repos/$Repository/releases/assets/$($assets[0].id)?verification=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
-    Invoke-WebRequest -Uri $assetUri -Headers @{Accept='application/octet-stream'; 'User-Agent'='QML-release-integrity-verification'} -OutFile (Join-Path $dist $name)
+    Invoke-PublicApi $assetUri @{Accept='application/octet-stream'; 'User-Agent'='QML-release-integrity-verification'} (Join-Path $dist $name) | Out-Null
     if ((Get-Item -LiteralPath (Join-Path $dist $name)).Length -ne $assets[0].size) { throw "Public asset byte count mismatch: $name" }
 }
 New-Item -ItemType Directory -Force -Path target | Out-Null

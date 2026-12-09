@@ -22,10 +22,12 @@ Work was executed in a cloud sandbox (2 cores, 7 GB RAM, Linux). No local hardwa
 | 24B CRC-32 incident root cause | **Blocked — awaiting local confirmation** | [`docs/incidents/2026-12-24B-CRC32.md`](docs/incidents/2026-12-24B-CRC32.md) |
 | HF card gaps (Mistral generation_config, `base_model_relation`, `library_name`, checksum naming, Qwen-Coder int2) | Deferred (reported only; needs operator-confirmed publication) | [`docs/archival/HF_INVENTORY_AUDIT_2026-12.md`](docs/archival/HF_INVENTORY_AUDIT_2026-12.md) |
 
-Release run, source commit and public-asset verification for `v0.9.2` are recorded in §0.1 once publication completes.
+Release run, source commit and public-asset verification for `v0.9.2` are recorded in §0.1.
 
 ### 0.1 Release record
-- Pending publication.
+- `v0.9.2 | CHIMERA: Integrity & Reliability` published as a stable, non-draft, latest release from source commit `fe2484b7565f44a35745b1b521c2bed8b54aa6cf`; Rust CI run `48254195182` passed.
+- Release run `48255625022`: build (Windows, Linux), dependency-policy, assemble and publish succeeded on attempt 1. `verify-public` failed on attempts 1 and 2 with `API rate limit exceeded` (unauthenticated GitHub REST quota on the shared runner IP), not an integrity failure, and passed on attempt 3.
+- Independent check from the cloud sandbox: all 6 assets downloaded anonymously matched `SHA256SUMS.txt`, and the published Linux `qml --version` printed `qml 0.9.2`. The rate-limit-aware verifier (v0.10.0) also passed against the live release.
 
 ---
 

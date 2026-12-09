@@ -7,6 +7,7 @@
 - **Resonance-Ladder Resource Controls (`qml-cli`):** `--scratch-dir`, `--checkpoint-dir`, `--max-threads`, `--min-free-ram-gib`, `--max-temp-gib`/`--max-temp-bytes`, `--max-builder-memory-bytes`, `--max-tensor-bytes`, `--max-artifact-bytes`, `--progress`; bounded global worker pool; strict `--backend`/`--kv-cache` parsing; integrity guidance and recovered-read warnings.
 - **Sharded Verified Calibration Cache (`qml-quant`):** `save_sharded_verified`, `load_sharded_verified`, `save_auto_verified`, `estimated_cache_bytes`; staged rename publication, never-overwrite, stale-identity/tamper/missing-shard/missing-manifest rejection.
 - **Archival Audit:** Corrected `LFM2.5-350M-QMF` `qmr-300.qmf` SHA-256 in `experiments/chimera-archival-manifest.json` and `docs/CHIMERA_LEDGER.md`; added `crates/qml-format/tests/archival_manifests.rs` and `docs/archival/HF_INVENTORY_AUDIT_2026-12.md`.
+- **Dependency Maintenance (`Cargo.lock`):** Updated yanked `serde`/`serde_core`/`serde_derive` `1.0.229` → `1.0.230` so `cargo deny check` passes without suppression.
 - **Incident:** 24B `QMF CRC-32 checksum mismatch` documented in `docs/incidents/2026-12-24B-CRC32.md` as **awaiting local confirmation**; owner steps in `docs/LOCAL_VALIDATION_GUIDE.md`.
 
 ## v0.9.1 — CHIMERA Security Hotfix (2026-12-07)

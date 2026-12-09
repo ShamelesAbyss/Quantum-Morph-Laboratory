@@ -40,7 +40,7 @@ Every number below comes from CI or a cloud run of synthetic or small fixtures.
 | 15 | Publication tooling | Partial: public-release verifier hardened against rate limits; HF tooling unchanged | `scripts/verify-public-release.ps1` |
 | 16 | Manuscript foundation | Partial: draft exists, spec inconsistencies reconciled | [`docs/research/QML_TECHNICAL_MANUSCRIPT_DRAFT.md`](docs/research/QML_TECHNICAL_MANUSCRIPT_DRAFT.md) |
 | 17–19 | Visual identity, README governance, memorial | Completed: obsidian/ultraviolet/cyan preserved; memorial byte-identical (policy check) | `scripts/repository_policy.rs` |
-| 21 | Releases `v0.9.2`, `v0.10.0` | `v0.9.2` completed; `v0.10.0` see §00.1 | GitHub Releases |
+| 21 | Releases `v0.9.2`, `v0.10.0` | Completed: both published, stable, and verified | §0.1, §00.1 |
 | 22 | GUI-first local validation guide with CLI equivalents | Completed | [`docs/LOCAL_VALIDATION_GUIDE.md`](docs/LOCAL_VALIDATION_GUIDE.md) |
 
 ### Specialists
@@ -72,7 +72,25 @@ rustc --edition=2024 -D warnings scripts/repository_policy.rs -o target/rp && ./
 ```
 
 ### 00.1 `v0.10.0` release record
-- Pending publication.
+- `v0.10.0 | PROJECT CONVERGENCE` was published as a stable, non-draft, latest release: [GitHub Release v0.10.0](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases/tag/v0.10.0).
+  - Tag `v0.10.0` points to source commit `62bf992361bf3a2911a4708d1939a8784390bf17`, which was merged to `main` via PR #1.
+  - Rust CI passed on PR run `48258277985` and on main run `48259104763`, each covering Windows, Linux and the dependency policy.
+- Release run `48260136814` passed every job on its first attempt: both builds, dependency policy, assemble, publish and `verify-public`. Signing is not configured.
+  - `verify-public` checked all 6 assets, the exact source commit, full SHA-256 coverage, and the latest and maturity flags.
+- Independent check from the cloud sandbox:
+  - all 6 assets downloaded anonymously matched `SHA256SUMS.txt`
+  - the manifest `source_commit` matched
+  - the published Linux binary printed `qml 0.10.0`
+  - the portable ZIP contains `qml.exe` and `qml-desktop.exe`
+- Earlier releases (`v0.9.2`, `v0.9.1`, `v0.9.0`) are unchanged.
+- Commits on `main` for `v0.10.0`:
+  - `3c9344d` campaign crate
+  - `b0e1b0f` ladder `--events` and e2e test
+  - `4fdf1ab` desktop campaigns view
+  - `c8b2756` GPTQ Hadamard correction
+  - `f83e234` release verifier and local guide
+  - `87fcadd` `v0.9.2` record
+  - `62bf992` release preparation
 
 ---
 

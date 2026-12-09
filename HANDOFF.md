@@ -1,8 +1,78 @@
 # HANDOFF.md — Quantum Morph Laboratory
 
-**Current Workspace Version:** `0.9.2` (**CHIMERA: Integrity & Reliability**, first milestone of PROJECT CONVERGENCE)  
+**Current Workspace Version:** `0.10.0` (**PROJECT CONVERGENCE**)  
 **Policy Authority:** [`AGENTS.md`](AGENTS.md) · [`docs/GITHUB_DISTRIBUTION_POLICY.md`](docs/GITHUB_DISTRIBUTION_POLICY.md) · [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md)  
 **Owner validation steps:** [`docs/LOCAL_VALIDATION_GUIDE.md`](docs/LOCAL_VALIDATION_GUIDE.md)
+
+---
+
+## 00. PROJECT CONVERGENCE — Final Status (`v0.10.0`)
+
+This work ran in a cloud sandbox (Linux, 2 cores), with GitHub Actions on Windows and Linux. **None of the following was performed:**
+- Legion 7, RTX 4070, local-drive or GPU measurement
+- desktop GUI rendering, because the sandbox has no Vulkan or EGL surface
+
+Every number below comes from CI or a cloud run of synthetic or small fixtures.
+
+### Status by directive section
+
+| § | Objective | Status | Evidence / blocker |
+|---|---|---|---|
+| 5 | QMF integrity failure: instrumentation, located/classified errors, verified copy, safer defaults | Completed (`v0.9.2`) | §0 below; [`docs/incidents/2026-12-24B-CRC32.md`](docs/incidents/2026-12-24B-CRC32.md) |
+| 5 | 24B CRC-32 root cause | **Blocked: awaiting local confirmation** | Needs an owner re-run ([`docs/LOCAL_VALIDATION_GUIDE.md`](docs/LOCAL_VALIDATION_GUIDE.md) §4–5) |
+| 6 | Shared campaign orchestration (`qml-campaign`): 12 stages, resume, layout, admission, estimates | Completed | `crates/qml-campaign`; e2e test `crates/qml-cli/tests/research_campaign.rs` |
+| 6 | Desktop Advanced Research Campaigns view | **Partial**: compiled, Clippy-clean, engine path exercised end-to-end via CLI; **not visually verified** | `crates/qml-desktop/src/campaigns.rs`; owner visual check in guide §4 |
+| 6 | Pause | Not offered (unsupported); Cancel and Resume are functional | `CampaignRunner` has no pause |
+| 6 | Live VRAM telemetry in campaigns | Deferred | Desktop shows threads, RAM and scratch; VRAM must be read from `nvidia-smi` |
+| 7 | Local archival: recovery bundle, `SHA256SUMS.txt`, `archival-manifest.json` | Completed | `crates/qml-campaign/src/archive.rs`; e2e archive verification |
+| 7 | Hugging Face publication from campaigns | Deferred: needs separate owner authorization | Not implemented by design |
+| 8 | Mathematical audit | Completed | [`research/CONVERGENCE_MATH_AUDIT.md`](research/CONVERGENCE_MATH_AUDIT.md) |
+| 8 | Hadamard Hessian tail/multi-block defect | Completed (corrected and tested) | `rotate_hessian_segment_hadamard`; 1e-10 quadratic-form test |
+| 8 | Sharded calibration duplicate guard; MoE expert `w2` prefix | Completed | `load_sharded_dir`; `qml-runtime` calibration |
+| 8 | Block-diagonal GPTQ, calibration size, MoE Hessians, tied head, Pass-1 RTN, VQ error feedback | Deferred (documented as experiments P1–P9; no allocation changes) | Math audit §experiments |
+| 9 | Q-Scope / Q-Behavior / Q-Entangle / Q-Genesis integration into compression | Deferred | Not started; needs measured evaluation |
+| 10 | Liquid architectures beyond current support (`Lfm3Vl` live weights, Audio/Omni) | Deferred | Still at the architectural-audit stage |
+| 11 | Runtime / GPU performance | Deferred: requires local GPU | No RTX 4070 numbers exist; none are claimed |
+| 12 | Large-model resource governance | Completed (`v0.9.2` ladder limits, campaign estimates, scratch on output volume) | `LadderResources`; `estimate_resources` |
+| 13 | External benchmark comparisons | Deferred | Requires local GPU runs |
+| 14 | HF archival integrity: checksum correction and manifest regression tests | Completed | `crates/qml-format/tests/archival_manifests.rs` |
+| 14 | HF card gaps (Mistral `generation_config.json` and chat template, `base_model_relation`, `library_name`, checksum naming, Qwen-Coder `int2.qmf`, 21 files with Windows paths) | Deferred: reported only; publication needs owner authorization | [`docs/archival/HF_INVENTORY_AUDIT_2026-12.md`](docs/archival/HF_INVENTORY_AUDIT_2026-12.md) |
+| 15 | Publication tooling | Partial: public-release verifier hardened against rate limits; HF tooling unchanged | `scripts/verify-public-release.ps1` |
+| 16 | Manuscript foundation | Partial: draft exists, spec inconsistencies reconciled | [`docs/research/QML_TECHNICAL_MANUSCRIPT_DRAFT.md`](docs/research/QML_TECHNICAL_MANUSCRIPT_DRAFT.md) |
+| 17–19 | Visual identity, README governance, memorial | Completed: obsidian/ultraviolet/cyan preserved; memorial byte-identical (policy check) | `scripts/repository_policy.rs` |
+| 21 | Releases `v0.9.2`, `v0.10.0` | `v0.9.2` completed; `v0.10.0` see §00.1 | GitHub Releases |
+| 22 | GUI-first local validation guide with CLI equivalents | Completed | [`docs/LOCAL_VALIDATION_GUIDE.md`](docs/LOCAL_VALIDATION_GUIDE.md) |
+
+### Specialists
+- **Archival auditor:** inventoried the published HF repositories. It found the `qmr-300.qmf` checksum error, which was corrected in `v0.9.2`, and the card gaps listed above.
+- **Math auditor:** produced the CONVERGENCE math audit. The Hadamard tail defect was confirmed and fixed in `v0.10.0`. The other findings are recorded as experiments.
+
+### Tests
+On the `v0.10.0` branch before the version bump, `cargo test --workspace` gave 257 passed, 0 failed, 5 ignored (pre-existing). The following were also clean:
+- `cargo fmt --check`
+- `cargo clippy --workspace --all-targets -D warnings`
+- `cargo deny check` (advisories, bans, licenses, sources)
+- repository policy: 71 documents and the permanent memorial
+
+### Remaining technical debt and open questions
+- **24B incident class:** persistent versus unstable is unknown until the owner's re-run.
+- **Hadamard correction impact:** the correction changes GPTQ outputs only for layers whose width is not a multiple of 64. No published artifact has been re-measured against it.
+- **Standalone EXE engine:** the standalone `.exe` asset does not contain `qml.exe`, so campaign users of that asset must set the engine path.
+- **HF metadata:** Hugging Face metadata drift remains until the owner authorizes publication.
+
+### Continuation commands
+```powershell
+# Owner: GUI-first validation, see docs/LOCAL_VALIDATION_GUIDE.md §4. CLI equivalent:
+qml resonance-ladder --model "$src24" --config "$src24\config.json" --tokenizer "$src24\tokenizer.json" --streaming-ref --calibrate --profiles "int3,qmr-200-v2,qmr-175-v2" --backend gpu-hybrid --kv-cache int8 --out-dir $out24 --max-threads 10 --min-free-ram-gib 6 --checkpoint-dir "$out24\.ckpt" --progress --events --json
+```
+```bash
+# Developer reproduction
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo deny check
+rustc --edition=2024 -D warnings scripts/repository_policy.rs -o target/rp && ./target/rp .
+```
+
+### 00.1 `v0.10.0` release record
+- Pending publication.
 
 ---
 

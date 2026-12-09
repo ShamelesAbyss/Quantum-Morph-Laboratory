@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.10.0 — PROJECT CONVERGENCE (2026-12-09)
+
+- **Research Campaign Orchestration (`qml-campaign`, new crate):**
+  - 12 dependency-ordered stages with atomic `campaign.json` state, interruption marking and resume reuse; stale artifacts move to `recovery/superseded/`
+  - campaign directory layout
+  - traversal-safe source resolution and architecture admission; resource estimates are labelled as estimates
+  - measured-only reports (`not measured` otherwise)
+  - SHA-256-verified recovery bundle and local archival (`SHA256SUMS.txt`, `archival-manifest.json`)
+- **Ladder Event Protocol (`qml-cli`):** `resonance-ladder --events` emits `QML-EVENT` lines for resources, stages, profile progress and results.
+- **Desktop Advanced Research Campaigns (`qml-desktop`):**
+  - Q-Forge mode toggle and campaign controller with estimate, confirm and live stage grid and telemetry
+  - Cancel and Resume (Pause is not offered)
+  - profile results with Register in Q-Hub and Open in Q-Synapse
+  - history with Reopen, Resume, Rerun with changes, Export report and measured-only comparison
+  - auto-detected engine path
+  - Not rendered in the cloud (no GPU surface).
+- **GPTQ Hadamard Hessian Correction (`qml-quant`):**
+  - New `rotate_hessian_segment_hadamard`: `S·H·S` on tail columns and per-sub-block `Q·H·Qᵀ` for multi-block segments.
+  - `build_gptq_block_plans` returns `Result` and refuses misaligned calibration and Hadamard layouts.
+  - `load_sharded_dir` rejects tensors duplicated across shards.
+- **MoE Expert Calibration Naming (`qml-runtime`):** expert `w2` accumulators use the text-model prefix.
+- **Documentation:**
+  - GUI-first `docs/LOCAL_VALIDATION_GUIDE.md`
+  - QMF v1 size bound corrected to `64 GiB`
+  - VQ initialization described as farthest-point
+- **Release Verifier:** `scripts/verify-public-release.ps1` retries only HTTP 403/429, waiting until the advertised rate-limit reset (bounded at 70 minutes). It stays unauthenticated, and its integrity checks are unchanged.
+- **Tests:** end-to-end campaign test through the real `qml` binary, Hadamard segment quadratic-form tests, and a duplicate-shard rejection test.
+
 ## v0.9.2 — CHIMERA: Integrity & Reliability (2026-12-08)
 
 - **Located, Classified Container Integrity Failures (`qml-format`):** Added `QmfError::IntegrityFailure` (`IntegrityDiagnostic`: stage, owner, offset, length, expected/observed CRC-32, `persistent` vs `unstable` class), per-blob verified scratch-to-stage copy with bounded re-reads (`INTEGRITY_REREADS=2`, `MAX_COPY_ATTEMPTS=2`), overlap/out-of-bounds blob rejection, `PublicationIntegrityReport`, and `DiskBuildOptions::for_output` (scratch on the output volume). Fault-injection and 2/4/8 GiB boundary tests.

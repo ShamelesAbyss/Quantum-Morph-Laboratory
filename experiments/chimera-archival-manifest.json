@@ -29,7 +29,7 @@
         {
           "filename": "qmr-300.qmf",
           "size_bytes": 132914351,
-          "sha256": "261b3e6b35a6638da34b54a44c04994c43b5ea40c7041e9b21a65c19",
+          "sha256": "261b3e6b35a6638da34b54a1429054a44c04994c43b5ea40c7041e9b21a65c19",
           "verified": true,
           "complete_effective_bpp": 2.9996,
           "titan_suite_v1": "0/12",

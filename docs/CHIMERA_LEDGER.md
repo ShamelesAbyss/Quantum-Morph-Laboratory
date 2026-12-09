@@ -29,7 +29,7 @@
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
 | `BF16` Reference | Uncompressed | `709,123,075` | `16.004` | `676.00 MiB` | `6/12 (50.0%)` | `1.000x` | `100.0%` | `1.000` | — (deleted post-archive) |
 | `int3_hadamard.qmf` | Conventional INT3 (BOS) | `144,286,004` | `3.256` | `137.31 MiB` | `1/12 (8.3%)` | `2.060x` | `40.5%` | `0.767` | `2c5289d650e24c6977641500d725a62083997bab6ec9d6d075ba7703bd96d82d` |
-| `qmr-300.qmf` | QMR-300 (Liquid protected) | `132,914,351` | `3.000` | `126.47 MiB` | `0/12 (0.0%)` | `3.197x` | `36.4%` | `0.715` | `261b3e6b35a6638da34b54a44c04994c43b5ea40c7041e9b21a65c19` |
+| `qmr-300.qmf` | QMR-300 (Liquid protected) | `132,914,351` | `3.000` | `126.47 MiB` | `0/12 (0.0%)` | `3.197x` | `36.4%` | `0.715` | `261b3e6b35a6638da34b54a1429054a44c04994c43b5ea40c7041e9b21a65c19` |
 | `qmr-275.qmf` | QMR-275 (Liquid protected) | `121,847,897` | `2.750` | `115.92 MiB` | `0/12 (0.0%)` | `1.226x` | `29.5%` | `0.712` | `6123e4b5a836e506240c04d51e5672c9eaf1e45133225d05e68fb3dd0ce2b644` |
 
 > Note: On `354M` tied-embedding models (`18.9%` of parameters in `[65536, 1024]` tied `embed_tokens`/`lm_head`), even uniform `INT3` (`3.256 bpp`) falls to `1/12` on reasoning benchmarks despite fluent token output and low perplexity distortion (`1.226x` on `QMR-275`).

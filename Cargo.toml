@@ -15,6 +15,7 @@ members = [
     "crates/qml-cli",
     "crates/qml-desktop",
     "crates/qml-serve",
+    "crates/qml-campaign",
 ]
 
 [workspace.package]

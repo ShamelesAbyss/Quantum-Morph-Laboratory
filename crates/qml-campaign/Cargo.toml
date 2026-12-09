@@ -1,0 +1,23 @@
+[package]
+name = "qml-campaign"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Shared research-campaign orchestration, archival layout and event protocol for Quantum Morph Laboratory"
+
+[dependencies]
+qml-core = { path = "../qml-core" }
+qml-hardware = { path = "../qml-hardware" }
+qml-model = { path = "../qml-model" }
+qml-quant = { path = "../qml-quant" }
+qml-runtime = { path = "../qml-runtime" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.33"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

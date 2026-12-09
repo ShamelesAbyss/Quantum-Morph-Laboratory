@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.10.1 — CONVERGENCE: Refinement (2026-12-09)
+
+- **Release Identity (`qml-core`):** new `qml_core::release` module (version from the manifest, project name, release title). The desktop labels use it, which corrects the stale `PROJECT CHIMERA` label. Tests tie `RELEASE_NOTES.md` and `docs/releases/v<version>.md` to it.
+- **Campaign Configuration (`qml-desktop`):**
+  - responsive full-width form with an aligned label column, monospace paths and full-path tooltips
+  - required and optional markers
+  - per-field path validation; BEGIN is disabled with listed problems
+  - auto-detection of `config.json`, `tokenizer.json` and the campaign name (operator edits preserved)
+  - preferences saved in `campaign-preferences.json` (profile selection never saved)
+  - tooltips for mathematical and resource options
+  - **Storage needed (est.)** tile
+  - expanded confirmation summary
+- **Campaign Validation (`qml-campaign`):** `CONTEXT_LIMIT_RANGE` (256–131072). Out-of-range context limits are rejected before start instead of failing at the benchmark stage.
+- **Tests (`qml-cli`):**
+  - e2e campaign with GPTQ calibration and `chimera-suite-v1` benchmarks
+  - e2e cancel then resume
+  - the synthetic tokenizer gains ChatML markers
+- **System Observatory (`qml-desktop`):**
+  - bounded frame-timing statistics (median/p95/p99/max of UI build time and frame interval)
+  - VRAM reported as unavailable
+  - copyable diagnostics report without host name, user name or paths
+- **GPTQ Research API (`qml-quant`):** `with_research_block_size`, `validate_research_hessian_block_size`, `hessian_storage_bytes` and `MAX_HESSIAN_BLOCK_SIZE`, plus a synthetic block-size experiment (`research/VELOCITY_GPTQ_BLOCK_EXPERIMENT.md`). The default stays at 64.
+- **Q-Core CPU Kernels (`qml-quant`):** INT8, INT4 and INT3/INT2 matvec kernels hoist the group-metadata decode and the per-group input sums. Outputs are bit-identical, verified against the old kernels. Measured on a cloud CPU: decode is 1.3–3.0× faster. Timing harness: `crates/qml-runtime/tests/qcore_perf.rs` (ignored by default). Report: `research/VELOCITY_QCORE_CPU_PERF.md`.
+- **Policy:** permanent attribution policy added to `AGENTS.md`.
+
 ## v0.10.0 — PROJECT CONVERGENCE (2026-12-09)
 
 - **Research Campaign Orchestration (`qml-campaign`, new crate):**

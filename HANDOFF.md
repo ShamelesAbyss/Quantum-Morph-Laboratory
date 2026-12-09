@@ -1,8 +1,36 @@
 # HANDOFF.md — Quantum Morph Laboratory
 
-**Current Workspace Version:** `0.10.0` (**PROJECT CONVERGENCE**)  
+**Current Workspace Version:** `0.10.1` (**PROJECT CONVERGENCE — CONVERGENCE: Refinement**)  
 **Policy Authority:** [`AGENTS.md`](AGENTS.md) · [`docs/GITHUB_DISTRIBUTION_POLICY.md`](docs/GITHUB_DISTRIBUTION_POLICY.md) · [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md)  
 **Owner validation steps:** [`docs/LOCAL_VALIDATION_GUIDE.md`](docs/LOCAL_VALIDATION_GUIDE.md)
+
+---
+
+## 000. PROJECT VELOCITY — Status (`v0.10.1 | CONVERGENCE: Refinement`)
+
+This work ran in a cloud sandbox (Linux, 2 cores), with GitHub Actions on Windows and Linux. No GPU, RTX 4070, local-drive or rendered-GUI measurement was performed. The desktop cannot render in the sandbox (no Vulkan/EGL surface), so no screenshots exist and none are claimed.
+
+| § | Objective | Status | Evidence / blocker |
+|---|---|---|---|
+| 2 | Permanent attribution policy in `AGENTS.md` | Implemented | `AGENTS.md` "Permanent attribution policy" |
+| 3 | Memorial byte-for-byte; protections enforced | Verified | `repository_policy` and release contract; `cmp` of README/RELEASE_NOTES memorial tails |
+| 4 | Narrow campaign inputs; responsive, aligned, validated form | Implemented, compiled, tested helpers; **not visually verified** | `campaigns.rs` `form_row`; owner checks in `docs/LOCAL_VALIDATION_GUIDE.md` §11 |
+| 4 | Version label `PROJECT CHIMERA` → authoritative release identity | Implemented and tested | `qml_core::release`; notes-heading tests |
+| 4 | Auto-detection, preferences, path validation, tooltips, storage estimate, confirmation summary, conservative defaults | Implemented; pure logic unit-tested | `crates/qml-desktop/src/campaign_form.rs` |
+| 5 | Q-Core CPU performance (Specialist A) | Implemented; bit-identical; measured in the cloud (4 vCPU Xeon): decode 1.3–3.0× faster. Not independently re-measured on the owner CPU | `research/VELOCITY_QCORE_CPU_PERF.md`; `crates/qml-runtime/tests/qcore_perf.rs` |
+| 6 | GPU/WGPU | Not measured (no GPU). Owner A/B instructions added | Guide §11 |
+| 7 | Q-Synapse controls | Audited: temperature, top-p, repeat penalty, max tokens and context turns all reach the sampler. No change needed | `qsynapse.rs` → `qml-serve` → `SamplingParams` |
+| 8 | Frame-time instrumentation (median/p95/p99), bounded | Implemented and unit-tested | `crates/qml-desktop/src/frame_stats.rs` |
+| 9 | GPTQ block size (Specialist E) | Research API and synthetic experiment, including negative results; default unchanged (64) | `research/VELOCITY_GPTQ_BLOCK_EXPERIMENT.md` |
+| 9 | Tied embeddings, MoE routing calibration, calibration corpus, Pass-1 vs Pass-2 | Deferred (tied head documented with a design sketch; would change shipped allocations) | Same document §8; `research/CONVERGENCE_MATH_AUDIT.md` |
+| 10 | Calibration + benchmark e2e; cancel/resume | Implemented and passing | `crates/qml-cli/tests/research_campaign.rs` |
+| 10 | Context limit propagation | Defect found and fixed: out-of-range values are now rejected before start | `CONTEXT_LIMIT_RANGE` |
+| 10 | Both suites in one campaign | Deferred: needs a per-suite result schema. Run the second suite from the Benchmarks view or the CLI | Guide §6 |
+| 10 | Campaign VRAM telemetry | Shown as unavailable (WGPU does not report VRAM) | Observatory |
+| 11 | Observatory diagnostics report without identifiers | Implemented and unit-tested | `crates/qml-desktop/src/diagnostics.rs` |
+| 15 | 24B CRC-32 | **Still awaiting local confirmation**; not claimed resolved | `docs/incidents/2026-12-24B-CRC32.md` |
+
+---
 
 ---
 

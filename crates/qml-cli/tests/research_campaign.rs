@@ -80,6 +80,9 @@ fn write_fixture(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
     }
     vocab.insert("<s>".into(), 256.into());
     vocab.insert("</s>".into(), 257.into());
+    // ChatML markers: the benchmark engine requires an explicit chat template.
+    vocab.insert("<|im_start|>".into(), 258.into());
+    vocab.insert("<|im_end|>".into(), 259.into());
     let tokenizer = dir.join("tokenizer.json");
     std::fs::write(
         &tokenizer,
@@ -87,7 +90,9 @@ fn write_fixture(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
             "version": "1.0",
             "added_tokens": [
                 {"id": 256, "content": "<s>", "special": true},
-                {"id": 257, "content": "</s>", "special": true}
+                {"id": 257, "content": "</s>", "special": true},
+                {"id": 258, "content": "<|im_start|>", "special": true},
+                {"id": 259, "content": "<|im_end|>", "special": true}
             ],
             "pre_tokenizer": {"type": "ByteLevel", "add_prefix_space": false},
             "model": {"type": "BPE", "vocab": vocab, "merges": []}
@@ -183,4 +188,100 @@ fn synthetic_campaign_runs_all_stages_and_archives_reproducibly() {
     assert!(!dir.join("logs/ladder-run2.log").exists());
     let reloaded = CampaignState::load(&dir).unwrap();
     assert!(!reloaded.active);
+}
+
+#[test]
+fn synthetic_campaign_with_calibration_and_benchmarks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (model, cfg, tok) = write_fixture(tmp.path());
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_qml"));
+    let mut c = config(tmp.path(), model, cfg, tok);
+    c.name = "synthetic calibrated".into();
+    c.profiles = vec!["int3".into()];
+    c.calibrate = true;
+    c.run_benchmarks = true;
+    c.benchmark_suite = "chimera-suite-v1".into();
+    c.context_limit = Some(256);
+    c.max_generation_tokens = 4;
+    c.hash_source = false;
+    let runner = CampaignRunner::start(c, exe).unwrap();
+    let log = runner.log_tail();
+    let state = runner.wait();
+    let bench_logs: String = std::fs::read_dir(state.directory.join("logs"))
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().starts_with("benchmark-"))
+                .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    for s in &state.stages {
+        assert!(
+            s.status.is_satisfied(),
+            "stage {} not satisfied: {:?}\nlog: {log:?}\nbenchmark: {bench_logs}",
+            s.stage.title(),
+            s.status
+        );
+    }
+    assert!(matches!(
+        state.stage(CampaignStage::Calibration).status,
+        StageStatus::Completed { .. }
+    ));
+    assert!(matches!(
+        state.stage(CampaignStage::ModelBenchmarks).status,
+        StageStatus::Completed { .. }
+    ));
+    let dir = &state.directory;
+    for p in &state.profiles {
+        assert_eq!(p.status, ProfileStatus::Evaluated, "{p:?}");
+        assert!(p.benchmark_summary.is_some(), "{p:?}");
+        let report = p.benchmark_report.as_ref().unwrap();
+        assert!(dir.join(report).is_file());
+    }
+    // The benchmark child received the configured suite and context limit.
+    let bench_log = std::fs::read_dir(dir.join("logs"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_string_lossy().starts_with("benchmark-"))
+        .map(|e| e.path());
+    assert!(bench_log.is_some(), "no benchmark log written");
+    let report =
+        std::fs::read_to_string(dir.join(state.profiles[0].benchmark_report.as_ref().unwrap()))
+            .unwrap();
+    assert!(
+        report.contains("chimera-suite-v1"),
+        "suite not recorded: {report}"
+    );
+}
+
+#[test]
+fn cancelled_campaign_resumes_to_completion() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (model, cfg, tok) = write_fixture(tmp.path());
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_qml"));
+    let mut c = config(tmp.path(), model, cfg, tok);
+    c.name = "synthetic cancel".into();
+    c.hash_source = false;
+    let runner = CampaignRunner::start(c, exe.clone()).unwrap();
+    runner.cancel();
+    let cancelled = runner.wait();
+    let dir = cancelled.directory.clone();
+    assert!(!cancelled.active);
+    assert!(
+        !cancelled.stages.iter().all(|s| s.status.is_satisfied()),
+        "cancellation before any work should leave stages unfinished"
+    );
+    let resumed = CampaignRunner::resume(&dir, exe).unwrap().wait();
+    assert_eq!(resumed.runs, 2);
+    for s in &resumed.stages {
+        assert!(
+            s.status.is_satisfied(),
+            "{}: {:?}",
+            s.stage.title(),
+            s.status
+        );
+    }
+    for p in &resumed.profiles {
+        assert_eq!(p.status, ProfileStatus::Evaluated, "{p:?}");
+    }
 }

@@ -27,8 +27,8 @@ pub use events::{EVENT_PREFIX, LadderEvent};
 pub use layout::CampaignLayout;
 pub use runner::{CampaignRunner, locate_qml_executable};
 pub use state::{
-    CampaignConfig, CampaignStage, CampaignState, CampaignSummary, ProfileRecord, ProfileStatus,
-    StageStatus, list_campaigns,
+    CONTEXT_LIMIT_RANGE, CampaignConfig, CampaignStage, CampaignState, CampaignSummary,
+    ProfileRecord, ProfileStatus, StageStatus, list_campaigns,
 };
 
 /// QML version recorded in every campaign archive.

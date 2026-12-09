@@ -98,7 +98,7 @@ Change the incident status only after repeated clean 24B publications.
 
 ## 6. TITAN and CHIMERA benchmarks (GPU, not performed in cloud)
 
-GUI: the campaign's **Model benchmarks** stage runs the selected suites for each successful profile. The **Benchmarks** view runs a single artifact on its own.
+GUI: the campaign's **Model benchmarks** stage runs the selected suite (one suite per campaign) for each successful profile; run the other suite from the **Benchmarks** view or the CLI below. The **Benchmarks** view runs a single artifact on its own.
 
 CLI:
 ```powershell
@@ -151,3 +151,20 @@ Append the following to `HANDOFF.md`:
 - GUI steps or CLI command used
 - full output tail
 - pass or fail for each section above
+
+## 11. v0.10.1 desktop checks (not rendered in cloud)
+
+Open **Q-Forge Studio → ADVANCED RESEARCH CAMPAIGNS** and check each item at three settings: a 2560×1440 window, a small window of about 1280×720, and Windows display scaling at 150% or more.
+- Path fields fill the card width. A long path such as `D:\QML-CHIMERA\research-campaigns` is fully readable or shows in full on hover. No label, field or button is clipped or overlapping.
+- Selecting the LFM2.5-24B-A2B folder fills in `config.json`, `tokenizer.json` and the campaign name. Editing one of them and then reselecting the source keeps your edit.
+- The engine field shows `found` for the bundled `qml.exe` (portable ZIP).
+- Clearing a required field disables **BEGIN RESEARCH CAMPAIGN** and lists the problem.
+- **Estimate resources** shows **Storage needed (est.)**. The confirmation summary lists source, output, profiles and limits.
+- Restarting the app after a started campaign restores the folders, engine and limits, but not the profile selection.
+- **System Observatory** shows the version as `v0.10.1 PROJECT CONVERGENCE` and lists frame timing. **Copy diagnostics report** pastes without your user name or paths.
+
+GPU timing (owner only; never substitute cloud numbers): run the same artifact twice, changing only the backend, and record tok/s and peak VRAM (`nvidia-smi`):
+```powershell
+qml benchmark $p --config "$src24\config.json" --tokenizer "$src24\tokenizer.json" --suite titan-suite-v1 --backend cpu --kv-cache int8 --json-out bench-cpu.json
+qml benchmark $p --config "$src24\config.json" --tokenizer "$src24\tokenizer.json" --suite titan-suite-v1 --backend gpu-hybrid --kv-cache int8 --json-out bench-gpu.json
+```

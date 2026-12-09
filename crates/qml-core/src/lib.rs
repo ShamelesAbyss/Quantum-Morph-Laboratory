@@ -6,6 +6,7 @@
 
 pub mod cache;
 pub mod publication;
+pub mod release;
 pub mod rng;
 pub mod sha256;
 pub mod svd;

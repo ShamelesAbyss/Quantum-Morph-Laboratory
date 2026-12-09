@@ -290,3 +290,9 @@ All titles and arXiv identifiers below were checked against the arXiv API (expor
 | MC-MoE | Mixture Compressor for Mixture-of-Experts LLMs Gains More | [arXiv:2410.06270](https://arxiv.org/abs/2410.06270) |
 
 GPTQ details quoted in this audit (B = 128 lazy batches with global updates; λ = 1 % of mean diagonal; 128 × 2048-token C4 calibration) come from §3–§4 of the arXiv v2 PDF.
+
+---
+
+## 9. Follow-up: Hessian block-size experiment (v0.10.0)
+
+The P2 synthetic follow-up (block sizes 64/128/256/512 for INT3, INT3 + Hadamard and INT4 GPTQ, held-out activations, memory and time cost, and an i.i.d. negative control) is recorded in [`VELOCITY_GPTQ_BLOCK_EXPERIMENT.md`](VELOCITY_GPTQ_BLOCK_EXPERIMENT.md). The production default stays at `DEFAULT_HESSIAN_BLOCK_SIZE = 64`. Larger blocks are available only through the explicit, validated research constructor `LayerCalibrationAccumulator::with_research_block_size`.

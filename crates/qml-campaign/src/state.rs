@@ -181,6 +181,9 @@ pub struct CampaignConfig {
     pub hash_artifacts: bool,
 }
 
+/// Context-length overrides accepted by the `qml` benchmark and serve engines.
+pub const CONTEXT_LIMIT_RANGE: std::ops::RangeInclusive<usize> = 256..=131_072;
+
 impl CampaignConfig {
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
@@ -221,6 +224,16 @@ impl CampaignConfig {
         }
         if self.max_generation_tokens == 0 {
             return Err("maximum generation tokens must be positive".into());
+        }
+        if let Some(c) = self
+            .context_limit
+            .filter(|c| !CONTEXT_LIMIT_RANGE.contains(c))
+        {
+            return Err(format!(
+                "context limit {c} is outside the supported range {}..={} tokens",
+                CONTEXT_LIMIT_RANGE.start(),
+                CONTEXT_LIMIT_RANGE.end()
+            ));
         }
         Ok(())
     }
@@ -649,6 +662,8 @@ mod tests {
             |c: &mut CampaignConfig| c.max_threads = Some(0),
             |c: &mut CampaignConfig| c.min_free_ram_gib = Some(f64::NAN),
             |c: &mut CampaignConfig| c.benchmark_suite = "mmlu".into(),
+            |c: &mut CampaignConfig| c.context_limit = Some(64),
+            |c: &mut CampaignConfig| c.context_limit = Some(200_000),
         ] {
             let mut c = ok.clone();
             mutate(&mut c);

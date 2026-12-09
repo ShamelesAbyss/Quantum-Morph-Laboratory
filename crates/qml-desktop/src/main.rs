@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod campaign_form;
 mod campaigns;
+mod diagnostics;
+mod frame_stats;
 mod prism;
 mod qsynapse;
 mod state;
@@ -272,6 +275,7 @@ pub struct QmlDesktopApp {
     pub qcore_zen_mode: bool,
     pub last_frame_instant: Instant,
     pub smoothed_fps: f32,
+    pub frame_stats: frame_stats::FrameStats,
 
     pub cam_singularity: OrbitCamera,
     pub cam_qhub: OrbitCamera,
@@ -357,15 +361,15 @@ impl QmlDesktopApp {
             active_tab: initial_tab,
             persisted,
             hardware,
-            status_banner:
-                "CHIMERA Observatory online — PRISM WGPU 3D Renderer & Q-Core Liquid Hybrid/MoE/VL GPU ready (source models opened read-only)."
-                    .to_owned(),
-            activity_log: vec![
-                format!(
-                    "Quantum Morph Laboratory v{} (PROJECT CHIMERA — Hybrid Intelligence) initialized.",
-                    env!("CARGO_PKG_VERSION")
-                ),
-            ],
+            status_banner: format!(
+                "{} Observatory online — PRISM WGPU 3D Renderer & Q-Core Liquid Hybrid/MoE/VL GPU ready (source models opened read-only).",
+                qml_core::release::PROJECT
+            ),
+            activity_log: vec![format!(
+                "Quantum Morph Laboratory {} ({}) initialized.",
+                qml_core::release::identity_label(),
+                qml_core::release::RELEASE_TITLE
+            )],
             busy_label: None,
             cancel_flag: Arc::new(AtomicBool::new(false)),
             pause_flag: Arc::new(AtomicBool::new(false)),
@@ -433,6 +437,7 @@ impl QmlDesktopApp {
             qcore_zen_mode: false,
             last_frame_instant: Instant::now(),
             smoothed_fps: 60.0,
+            frame_stats: frame_stats::FrameStats::default(),
 
             cam_singularity: OrbitCamera::new(0.45, 0.28, 7.6, 0.14),
             cam_qhub: OrbitCamera::new(0.50, 0.25, 7.4, 0.08),
@@ -1649,6 +1654,7 @@ impl QmlDesktopApp {
 
 impl eframe::App for QmlDesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let build_start = Instant::now();
         self.poll_worker();
         self.handle_global_shortcuts(ctx);
         self.frames_rendered = self.frames_rendered.saturating_add(1);
@@ -1707,6 +1713,8 @@ impl eframe::App for QmlDesktopApp {
 
         // Measure genuine frame delta & smoothed FPS (never fabricated)
         let now = Instant::now();
+        self.frame_stats
+            .record_interval(now.duration_since(self.last_frame_instant));
         let dt = now
             .duration_since(self.last_frame_instant)
             .as_secs_f32()
@@ -1776,7 +1784,7 @@ impl eframe::App for QmlDesktopApp {
                         );
                         theme::pill_badge(
                             ui,
-                            &format!("v{} PROJECT CHIMERA", env!("CARGO_PKG_VERSION")),
+                            &qml_core::release::identity_label(),
                             theme::ULTRAVIOLET,
                         );
 
@@ -1979,6 +1987,7 @@ impl eframe::App for QmlDesktopApp {
                         NavTab::SystemObservatory => views::show_system_observatory(self, ui, ctx),
                     });
             });
+        self.frame_stats.record_build(build_start.elapsed());
     }
 }
 
@@ -2174,14 +2183,20 @@ fn main() -> eframe::Result<()> {
     install_crash_logger();
     append_log_line(
         "INFO",
-        "Launching qml-desktop (PROJECT CHIMERA — Hybrid Intelligence).",
+        &format!(
+            "Launching qml-desktop ({}).",
+            qml_core::release::identity_label()
+        ),
     );
     let launch = parse_launch_options();
 
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_title("Quantum Morph Laboratory — PROJECT CHIMERA")
+            .with_title(format!(
+                "Quantum Morph Laboratory — {}",
+                qml_core::release::identity_label()
+            ))
             .with_inner_size(launch.window_size)
             .with_min_inner_size(Vec2::new(1024.0, 680.0))
             .with_icon(Arc::new(theme::generate_app_icon_data())),

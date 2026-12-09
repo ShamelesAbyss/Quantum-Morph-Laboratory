@@ -15,6 +15,39 @@ use serde::{Deserialize, Serialize};
 
 const BASE_HEADER_BYTES: usize = 16;
 
+/// Visit the contiguous sub-ranges of the flat row-major index range `[start, end)` that share
+/// one quantization group, calling `f(group_index, run_start, run_end)` in ascending order.
+///
+/// Lets matvec kernels decode per-group metadata (FP16 scales/mins) once per run instead of once
+/// per element while preserving the exact element visiting order. `group_size` must be non-zero
+/// (guaranteed by every constructor and `from_parts`).
+#[inline]
+fn for_each_group_run(
+    start: usize,
+    end: usize,
+    group_size: usize,
+    mut f: impl FnMut(usize, usize, usize),
+) {
+    let mut idx = start;
+    while idx < end {
+        let g = idx / group_size;
+        let run_end = (g * group_size).saturating_add(group_size).min(end);
+        f(g, idx, run_end);
+        idx = run_end;
+    }
+}
+
+/// Extract the 4-bit code stored at flat element index `flat_idx` (low nibble first).
+#[inline]
+fn nibble_at(packed: &[u8], flat_idx: usize) -> u8 {
+    let byte = packed[flat_idx / 2];
+    if flat_idx.is_multiple_of(2) {
+        byte & 0x0f
+    } else {
+        (byte >> 4) & 0x0f
+    }
+}
+
 /// Dense IEEE-754 binary16 (`FP16`) baseline.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fp16Matrix {
@@ -375,14 +408,21 @@ impl LinearOperator for Int8SymMatrix {
                 actual: vector.len(),
             });
         }
+        // The FP16 group scale is decoded once per contiguous group run instead of once per
+        // element; the per-element arithmetic and accumulation order are unchanged, so the
+        // result is bit-identical to the element-wise formulation.
         let compute_row = |r: usize| -> f64 {
             let base = r * self.cols;
             let mut acc = 0.0_f64;
-            for (c, &x) in vector.iter().enumerate() {
-                let idx = base + c;
-                let scale = f64::from(f16_to_f32(self.scales_f16[idx / self.group_size]));
-                acc += (f64::from(self.codes[idx]) * scale) * x;
-            }
+            for_each_group_run(base, base + self.cols, self.group_size, |g, start, end| {
+                let scale = f64::from(f16_to_f32(self.scales_f16[g]));
+                for (&q, &x) in self.codes[start..end]
+                    .iter()
+                    .zip(&vector[start - base..end - base])
+                {
+                    acc += (f64::from(q) * scale) * x;
+                }
+            });
             acc
         };
         let out = if self.rows >= 64 {
@@ -681,12 +721,19 @@ impl LinearOperator for Int4SymGroupMatrix {
                 actual: vector.len(),
             });
         }
+        // The group scale is decoded once per contiguous group run instead of once per element;
+        // the per-element value `(nibble - 8) * scale` and the accumulation order are unchanged,
+        // so the result is bit-identical to the `decode_at` formulation.
         let compute_row = |r: usize| -> f64 {
             let base = r * self.cols;
             let mut acc = 0.0_f64;
-            for (c, &x) in vector.iter().enumerate() {
-                acc += self.decode_at(base + c) * x;
-            }
+            for_each_group_run(base, base + self.cols, self.group_size, |g, start, end| {
+                let scale = f64::from(f16_to_f32(self.scales_f16[g]));
+                for (idx, &x) in (start..end).zip(&vector[start - base..end - base]) {
+                    let q = i32::from(nibble_at(&self.packed_nibbles, idx)) - 8;
+                    acc += (f64::from(q) * scale) * x;
+                }
+            });
             acc
         };
         let out = if self.rows >= 64 {
@@ -881,12 +928,20 @@ impl LinearOperator for Int4AsymGroupMatrix {
                 actual: vector.len(),
             });
         }
+        // Group scale/min are decoded once per contiguous group run instead of once per element;
+        // the per-element value `nibble * scale + min` and the accumulation order are unchanged,
+        // so the result is bit-identical to the `decode_at` formulation.
         let compute_row = |r: usize| -> f64 {
             let base = r * self.cols;
             let mut acc = 0.0_f64;
-            for (c, &x) in vector.iter().enumerate() {
-                acc += self.decode_at(base + c) * x;
-            }
+            for_each_group_run(base, base + self.cols, self.group_size, |g, start, end| {
+                let scale = f64::from(f16_to_f32(self.scales_f16[g]));
+                let min_v = f64::from(f16_to_f32(self.mins_f16[g]));
+                for (idx, &x) in (start..end).zip(&vector[start - base..end - base]) {
+                    let w = f64::from(nibble_at(&self.packed_nibbles, idx)) * scale + min_v;
+                    acc += w * x;
+                }
+            });
             acc
         };
         let out = if self.rows >= 64 {
@@ -1337,5 +1392,110 @@ mod tests {
         assert!(err("BF16") < err("INT8_SYM"));
         assert!(err("INT8_SYM") < err("INT4_SYM_G32(Q4_0)"));
         assert!(err("INT4_SYM_G32(Q4_0)") < 0.15);
+    }
+
+    // ---- Bit-identity regression tests for the grouped-run matvec kernels ----
+    //
+    // The `reference_*` functions are verbatim copies of the pre-optimization element-wise
+    // kernels (FP16 metadata decoded per element). The optimized kernels must reproduce them
+    // bit-for-bit, including shapes where groups straddle row boundaries (flat grouping),
+    // odd column counts (nibble parity flips between rows), and both the serial (`rows < 64`)
+    // and rayon (`rows >= 64`) paths.
+
+    fn reference_int8_sym_matvec(m: &Int8SymMatrix, vector: &[f64]) -> Vec<f64> {
+        (0..m.rows)
+            .map(|r| {
+                let base = r * m.cols;
+                let mut acc = 0.0_f64;
+                for (c, &x) in vector.iter().enumerate() {
+                    let idx = base + c;
+                    let scale = f64::from(f16_to_f32(m.scales_f16[idx / m.group_size]));
+                    acc += (f64::from(m.codes[idx]) * scale) * x;
+                }
+                acc
+            })
+            .collect()
+    }
+
+    fn reference_int4_sym_matvec(m: &Int4SymGroupMatrix, vector: &[f64]) -> Vec<f64> {
+        (0..m.rows)
+            .map(|r| {
+                let base = r * m.cols;
+                let mut acc = 0.0_f64;
+                for (c, &x) in vector.iter().enumerate() {
+                    acc += m.decode_at(base + c) * x;
+                }
+                acc
+            })
+            .collect()
+    }
+
+    fn reference_int4_asym_matvec(m: &Int4AsymGroupMatrix, vector: &[f64]) -> Vec<f64> {
+        (0..m.rows)
+            .map(|r| {
+                let base = r * m.cols;
+                let mut acc = 0.0_f64;
+                for (c, &x) in vector.iter().enumerate() {
+                    acc += m.decode_at(base + c) * x;
+                }
+                acc
+            })
+            .collect()
+    }
+
+    fn assert_bits_eq(name: &str, got: &[f64], want: &[f64]) {
+        assert_eq!(got.len(), want.len(), "{name}: length");
+        for (i, (g, w)) in got.iter().zip(want).enumerate() {
+            assert_eq!(g.to_bits(), w.to_bits(), "{name}: row {i}: {g} vs {w}");
+        }
+    }
+
+    #[test]
+    fn grouped_run_matvec_kernels_are_bit_identical_to_elementwise_reference() {
+        // (rows, cols, group_size): aligned, straddling, odd cols, group > cols, group = 1.
+        let shapes = [
+            (8, 64, 32),
+            (7, 45, 16),
+            (5, 33, 64),
+            (96, 100, 32),
+            (65, 77, 128),
+            (4, 9, 1),
+            (70, 128, 128),
+        ];
+        for (i, &(rows, cols, g)) in shapes.iter().enumerate() {
+            let mat = sample_matrix(rows, cols, 900 + i as u64);
+            let mut rng = DeterministicRng::new(1_000 + i as u64);
+            let x: Vec<f64> = (0..cols).map(|_| rng.next_normal()).collect();
+
+            let q8 = Int8SymMatrix::quantize(&mat, g).unwrap();
+            assert_bits_eq(
+                "int8_sym",
+                &q8.matvec(&x).unwrap(),
+                &reference_int8_sym_matvec(&q8, &x),
+            );
+            let g4 = g.max(2);
+            let q4s = Int4SymGroupMatrix::quantize(&mat, g4).unwrap();
+            assert_bits_eq(
+                "int4_sym",
+                &q4s.matvec(&x).unwrap(),
+                &reference_int4_sym_matvec(&q4s, &x),
+            );
+            let q4a = Int4AsymGroupMatrix::quantize(&mat, g4).unwrap();
+            assert_bits_eq(
+                "int4_asym",
+                &q4a.matvec(&x).unwrap(),
+                &reference_int4_asym_matvec(&q4a, &x),
+            );
+        }
+    }
+
+    #[test]
+    fn for_each_group_run_partitions_range_in_order() {
+        let mut runs = Vec::new();
+        for_each_group_run(5, 23, 8, |g, s, e| runs.push((g, s, e)));
+        assert_eq!(runs, vec![(0, 5, 8), (1, 8, 16), (2, 16, 23)]);
+        runs.clear();
+        for_each_group_run(4, 4, 8, |g, s, e| runs.push((g, s, e)));
+        assert!(runs.is_empty());
     }
 }

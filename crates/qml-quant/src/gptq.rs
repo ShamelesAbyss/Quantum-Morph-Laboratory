@@ -38,6 +38,54 @@ const CALIBRATION_SET_MAGIC: &[u8] = b"QCALSET1\0";
 /// `HadamardSpec` (`block_size = 64`) and groupwise quantization (`g = 64` / `g = 128`).
 pub const DEFAULT_HESSIAN_BLOCK_SIZE: usize = 64;
 
+/// Largest Hessian block size accepted anywhere (the calibration-cache validator bound).
+pub const MAX_HESSIAN_BLOCK_SIZE: usize = 4096;
+
+/// Exact in-memory Hessian storage of one layer's block-diagonal statistics, in bytes:
+/// `8 · Σ_b len_b²` (f64 entries) for `cols.div_ceil(block_size)` blocks, excluding the
+/// `8 · cols` bytes of `input_rms`. On-disk calibration caches store f32, i.e. half of this.
+///
+/// Returns `None` when `block_size == 0` or the byte count overflows `u64`.
+pub fn hessian_storage_bytes(cols: usize, block_size: usize) -> Option<u64> {
+    if block_size == 0 {
+        return None;
+    }
+    let bs = block_size as u64;
+    let cols = cols as u64;
+    let full = cols / bs;
+    let tail = cols % bs;
+    let full_entries = full.checked_mul(bs.checked_mul(bs)?)?;
+    let entries = full_entries.checked_add(tail.checked_mul(tail)?)?;
+    entries.checked_mul(8)
+}
+
+/// Validate an explicit **research** Hessian block size before calibration.
+///
+/// The production collectors always use [`DEFAULT_HESSIAN_BLOCK_SIZE`]; larger blocks extend
+/// GPTQ error compensation across more columns at `≈ block_size / 64` times the Hessian memory
+/// (see `research/VELOCITY_GPTQ_BLOCK_EXPERIMENT.md`). The block size must be in
+/// `1..=MAX_HESSIAN_BLOCK_SIZE`, and when Hadamard incoherence is enabled it must be a multiple
+/// of the Hadamard block so every calibration block admits an exact local rotation
+/// ([`rotate_hessian_segment_hadamard`]).
+pub fn validate_research_hessian_block_size(
+    block_size: usize,
+    hadamard: HadamardSpec,
+) -> Result<(), MatrixError> {
+    if block_size == 0 || block_size > MAX_HESSIAN_BLOCK_SIZE {
+        return Err(MatrixError::DimensionMismatch {
+            expected: MAX_HESSIAN_BLOCK_SIZE,
+            actual: block_size,
+        });
+    }
+    if hadamard.is_enabled() && !block_size.is_multiple_of(hadamard.block_size) {
+        return Err(MatrixError::DimensionMismatch {
+            expected: hadamard.block_size,
+            actual: block_size,
+        });
+    }
+    Ok(())
+}
+
 /// Streaming accumulator for per-linear-layer input activation covariance (`Xᵀ X`).
 #[derive(Debug, Clone)]
 pub struct LayerCalibrationAccumulator {
@@ -67,6 +115,31 @@ impl LayerCalibrationAccumulator {
             sum_sq: vec![0.0_f64; cols],
             block_xtx,
         }
+    }
+
+    /// Research-only constructor with an explicit, validated Hessian block size.
+    ///
+    /// Unlike [`Self::new`] (which the production collectors call with
+    /// [`DEFAULT_HESSIAN_BLOCK_SIZE`]), this refuses block sizes that are zero, exceed
+    /// [`MAX_HESSIAN_BLOCK_SIZE`], or are incompatible with `hadamard`
+    /// ([`validate_research_hessian_block_size`]), so a larger calibration memory footprint is
+    /// always an explicit caller decision.
+    pub fn with_research_block_size(
+        tensor_name: impl Into<String>,
+        cols: usize,
+        block_size: usize,
+        hadamard: HadamardSpec,
+    ) -> Result<Self, MatrixError> {
+        if cols == 0 {
+            return Err(MatrixError::Empty);
+        }
+        validate_research_hessian_block_size(block_size, hadamard)?;
+        Ok(Self::new(tensor_name, cols, block_size))
+    }
+
+    /// Hessian block size used by this accumulator.
+    pub fn block_size(&self) -> usize {
+        self.block_size
     }
 
     /// Observe one activation vector `x` entering this linear projection (`x.len() == cols`).
@@ -2020,6 +2093,446 @@ mod tests {
             err_e_cal < err_e_wo,
             "Calibrated ECHO ({err_e_cal:.5}) should beat unweighted ECHO ({err_e_wo:.5})"
         );
+    }
+
+    // ---- Research: Hessian block size / cross-block compensation (VELOCITY experiment) ----
+
+    /// Calibration and held-out activations drawn from ONE generator call (same latent basis and
+    /// outlier layout), split into disjoint sample sets. `correlated_activation_samples` draws its
+    /// latent basis from `seed`, so two different seeds are two different distributions.
+    fn split_activation_draws(
+        cols: usize,
+        n_cal: usize,
+        n_test: usize,
+        seed: u64,
+    ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+        let mut all = correlated_activation_samples(cols, n_cal + n_test, seed);
+        let test = all.split_off(n_cal);
+        (all, test)
+    }
+
+    fn gaussian_weights(rows: usize, cols: usize, seed: u64) -> DenseMatrix {
+        let mut rng = DeterministicRng::new(seed);
+        let data: Vec<f64> = (0..rows * cols).map(|_| rng.next_normal() * 0.25).collect();
+        DenseMatrix::from_flat(rows, cols, data).unwrap()
+    }
+
+    /// Mean squared output error `E_x ||(W - Ŵ) x||²` over `samples`, plus `E_x ||W x||²`.
+    fn mean_sq_output_error<O: LinearOperator + ?Sized>(
+        w: &DenseMatrix,
+        op: &O,
+        samples: &[Vec<f64>],
+    ) -> (f64, f64) {
+        let w_hat = op.reconstruct_dense().unwrap();
+        let (rows, cols) = (w.rows(), w.cols());
+        let diff: Vec<f64> = w
+            .as_slice()
+            .iter()
+            .zip(w_hat.as_slice())
+            .map(|(a, b)| a - b)
+            .collect();
+        let (mut err, mut refe) = (0.0_f64, 0.0_f64);
+        for x in samples {
+            for r in 0..rows {
+                let (mut e, mut y) = (0.0_f64, 0.0_f64);
+                for c in 0..cols {
+                    e += diff[r * cols + c] * x[c];
+                    y += w.as_slice()[r * cols + c] * x[c];
+                }
+                err += e * e;
+                refe += y * y;
+            }
+        }
+        let n = samples.len().max(1) as f64;
+        (err / n, refe / n)
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum BlockExpFormat {
+        /// INT3 asymmetric, g = 64, no rotation.
+        Int3,
+        /// INT3 asymmetric, g = 64, randomized Hadamard (block 64).
+        Int3Hadamard,
+        /// INT4 symmetric Q4_0, g = 32 (the GPTQ entry point has no Hadamard option).
+        Int4,
+    }
+
+    const BLOCK_EXP_HADAMARD: HadamardSpec = HadamardSpec {
+        block_size: 64,
+        seed: 0x5EED_0064,
+    };
+
+    fn block_exp_hadamard(fmt: BlockExpFormat) -> HadamardSpec {
+        match fmt {
+            BlockExpFormat::Int3Hadamard => BLOCK_EXP_HADAMARD,
+            _ => HadamardSpec::NONE,
+        }
+    }
+
+    /// GPTQ (stats given) or RTN (stats `None`) held-out mean squared output error.
+    fn block_exp_error(
+        fmt: BlockExpFormat,
+        w: &DenseMatrix,
+        stats: Option<&LayerCalibrationStats>,
+        test: &[Vec<f64>],
+    ) -> (f64, f64) {
+        let had = block_exp_hadamard(fmt);
+        match (fmt, stats) {
+            (BlockExpFormat::Int3 | BlockExpFormat::Int3Hadamard, Some(s)) => {
+                mean_sq_output_error(w, &quantize_int3_gptq(w, 64, had, s, 0.01).unwrap(), test)
+            }
+            (BlockExpFormat::Int3 | BlockExpFormat::Int3Hadamard, None) => {
+                mean_sq_output_error(w, &Int3AsymGroupMatrix::quantize(w, 64, had).unwrap(), test)
+            }
+            (BlockExpFormat::Int4, Some(s)) => {
+                mean_sq_output_error(w, &quantize_int4_sym_gptq(w, 32, s, 0.01).unwrap(), test)
+            }
+            (BlockExpFormat::Int4, None) => {
+                mean_sq_output_error(w, &Int4SymGroupMatrix::quantize(w, 32).unwrap(), test)
+            }
+        }
+    }
+
+    fn research_stats(
+        samples: &[Vec<f64>],
+        block_size: usize,
+        hadamard: HadamardSpec,
+    ) -> LayerCalibrationStats {
+        let cols = samples[0].len();
+        let mut acc = LayerCalibrationAccumulator::with_research_block_size(
+            "exp", cols, block_size, hadamard,
+        )
+        .unwrap();
+        for x in samples {
+            acc.observe(x);
+        }
+        acc.finalize()
+    }
+
+    #[test]
+    fn default_hessian_block_size_is_unchanged() {
+        // Production calibration memory must never grow silently.
+        assert_eq!(DEFAULT_HESSIAN_BLOCK_SIZE, 64);
+        let acc = LayerCalibrationAccumulator::new("t", 128, DEFAULT_HESSIAN_BLOCK_SIZE);
+        assert_eq!(acc.block_size(), 64);
+    }
+
+    #[test]
+    fn research_block_size_validation_and_memory_accounting() {
+        let had = HadamardSpec::new(64, 1);
+        for bs in [64usize, 128, 256, 512, MAX_HESSIAN_BLOCK_SIZE] {
+            assert!(
+                validate_research_hessian_block_size(bs, had).is_ok(),
+                "bs={bs}"
+            );
+        }
+        for bs in [0usize, 32, 96, 192 + 1, MAX_HESSIAN_BLOCK_SIZE + 64] {
+            assert!(
+                validate_research_hessian_block_size(bs, had).is_err(),
+                "bs={bs}"
+            );
+        }
+        // Without rotation any size in range is acceptable.
+        assert!(validate_research_hessian_block_size(96, HadamardSpec::NONE).is_ok());
+        assert!(validate_research_hessian_block_size(0, HadamardSpec::NONE).is_err());
+        assert!(
+            LayerCalibrationAccumulator::with_research_block_size("t", 0, 64, had).is_err(),
+            "zero columns must be refused"
+        );
+        assert!(LayerCalibrationAccumulator::with_research_block_size("t", 160, 96, had).is_err());
+
+        // Exact byte formula: 8 · (full · bs² + tail²).
+        assert_eq!(
+            hessian_storage_bytes(160, 64),
+            Some(8 * (2 * 64 * 64 + 32 * 32))
+        );
+        assert_eq!(hessian_storage_bytes(512, 256), Some(8 * 2 * 256 * 256));
+        assert_eq!(hessian_storage_bytes(100, 256), Some(8 * 100 * 100));
+        assert_eq!(hessian_storage_bytes(10, 0), None);
+        assert_eq!(
+            hessian_storage_bytes(usize::MAX, MAX_HESSIAN_BLOCK_SIZE),
+            None
+        );
+        // For cols a multiple of bs the footprint is exactly 8 · cols · bs (linear in bs).
+        for bs in [64usize, 128, 256] {
+            assert_eq!(
+                hessian_storage_bytes(4096, bs),
+                Some(8 * 4096 * bs as u64),
+                "bs={bs}"
+            );
+        }
+        // The formula matches the allocation actually made by the accumulator.
+        for (cols, bs) in [(160usize, 64usize), (320, 256), (512, 128), (100, 256)] {
+            let samples = correlated_activation_samples(cols, 4, 5);
+            let stats = LayerCalibrationStats::from_samples("t", &samples, bs).unwrap();
+            let actual: u64 = stats
+                .hessian_blocks
+                .iter()
+                .map(|b| 8 * b.len() as u64)
+                .sum();
+            assert_eq!(Some(actual), hessian_storage_bytes(cols, bs), "{cols}/{bs}");
+        }
+    }
+
+    #[test]
+    fn wide_hessian_blocks_contain_default_blocks_exactly() {
+        // Block-diagonal statistics at bs = 256 must contain the bs = 64 blocks as their
+        // diagonal sub-blocks (same samples, same normalization); only off-diagonal coupling is
+        // added. Tolerance: summation order is identical, so equality is exact up to 1e-12.
+        let cols = 320;
+        let samples = correlated_activation_samples(cols, 64, 77);
+        let small = LayerCalibrationStats::from_samples("t", &samples, 64).unwrap();
+        let wide = research_stats(&samples, 256, BLOCK_EXP_HADAMARD);
+        assert_eq!(wide.hessian_blocks.len(), 2);
+        assert_eq!(small.input_rms, wide.input_rms);
+        for (b, hs) in small.hessian_blocks.iter().enumerate() {
+            let start = b * 64;
+            let wb = start / 256;
+            let off = start - wb * 256;
+            let n_wide = (cols - wb * 256).min(256);
+            let hw = &wide.hessian_blocks[wb];
+            for i in 0..64 {
+                for j in 0..64 {
+                    let a = hs[i * 64 + j];
+                    let c = hw[(off + i) * n_wide + off + j];
+                    assert!((a - c).abs() <= 1e-12 * a.abs().max(1.0), "b={b} {i},{j}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn research_block_size_gptq_is_deterministic() {
+        let w = gaussian_weights(16, 256, 3);
+        let (cal, test) = split_activation_draws(256, 256, 32, 41);
+        let stats = research_stats(&cal, 128, BLOCK_EXP_HADAMARD);
+        let a = quantize_int3_gptq(&w, 64, BLOCK_EXP_HADAMARD, &stats, 0.01).unwrap();
+        let b = quantize_int3_gptq(&w, 64, BLOCK_EXP_HADAMARD, &stats, 0.01).unwrap();
+        assert_eq!(
+            a.reconstruct_dense().unwrap().as_slice(),
+            b.reconstruct_dense().unwrap().as_slice()
+        );
+        assert_eq!(a.matvec(&test[0]).unwrap(), b.matvec(&test[0]).unwrap());
+        // Same packed size as the default block size: the block size is calibration-only.
+        let s64 = LayerCalibrationStats::from_samples("t", &cal, 64).unwrap();
+        let c = quantize_int3_gptq(&w, 64, BLOCK_EXP_HADAMARD, &s64, 0.01).unwrap();
+        assert_eq!(
+            a.storage_breakdown().total_bytes(),
+            c.storage_breakdown().total_bytes()
+        );
+    }
+
+    #[test]
+    fn larger_hessian_blocks_reduce_held_out_output_error() {
+        // Fixed fixture: 32 × 256 Gaussian weights (seed 11), 2048 calibration + 256 held-out
+        // activations from one `correlated_activation_samples` draw (seed 1011).
+        // Measured (see research/VELOCITY_GPTQ_BLOCK_EXPERIMENT.md) the 64 → 256 gain on this
+        // fixture is far above the asserted margin; the margin only guards the direction and a
+        // minimum effect size so that harmless float-order changes cannot flip the test.
+        let w = gaussian_weights(32, 256, 11);
+        let (cal, test) = split_activation_draws(256, 2048, 256, 1011);
+        for fmt in [
+            BlockExpFormat::Int3,
+            BlockExpFormat::Int3Hadamard,
+            BlockExpFormat::Int4,
+        ] {
+            let had = block_exp_hadamard(fmt);
+            let e64 = block_exp_error(fmt, &w, Some(&research_stats(&cal, 64, had)), &test).0;
+            let e256 = block_exp_error(fmt, &w, Some(&research_stats(&cal, 256, had)), &test).0;
+            let rtn = block_exp_error(fmt, &w, None, &test).0;
+            assert!(e64 < rtn, "{fmt:?}: GPTQ-64 {e64} must beat RTN {rtn}");
+            assert!(
+                e256 < 0.95 * e64,
+                "{fmt:?}: block 256 ({e256:.6}) should beat block 64 ({e64:.6}) by ≥ 5 %"
+            );
+        }
+    }
+
+    /// Controlled comparison table for research/VELOCITY_GPTQ_BLOCK_EXPERIMENT.md.
+    /// Run: `cargo test -p qml-quant --release -- --ignored --nocapture gptq_block_size_experiment`
+    #[test]
+    #[ignore = "research experiment; prints the block-size comparison table"]
+    fn gptq_block_size_experiment() {
+        use std::time::Instant;
+        let rows = 64;
+        let cols = 512;
+        let n_test = 512;
+        let seeds = [11u64, 12, 13];
+        let blocks = [64usize, 128, 256, 512];
+        let formats = [
+            BlockExpFormat::Int3,
+            BlockExpFormat::Int3Hadamard,
+            BlockExpFormat::Int4,
+        ];
+        println!("rows={rows} cols={cols} n_test={n_test} seeds={seeds:?} damp=0.01");
+        println!(
+            "weights: N(0, 0.25²) seed s; activations: correlated_activation_samples seed 1000+s"
+        );
+        for n_cal in [512usize, 4096] {
+            println!("\n## n_cal = {n_cal} (in-distribution held-out)");
+            println!(
+                "| format | RTN | {} |",
+                blocks.map(|b| format!("bs {b}")).join(" | ")
+            );
+            for fmt in formats {
+                let had = block_exp_hadamard(fmt);
+                let mut rtn_rel = Vec::new();
+                let mut rel = vec![Vec::new(); blocks.len()];
+                let mut wins = vec![0usize; blocks.len()];
+                for &s in &seeds {
+                    let w = gaussian_weights(rows, cols, s);
+                    let (cal, test) = split_activation_draws(cols, n_cal, n_test, 1000 + s);
+                    let (e_rtn, y) = block_exp_error(fmt, &w, None, &test);
+                    rtn_rel.push(e_rtn / y);
+                    let mut e_base = 0.0;
+                    for (k, &bs) in blocks.iter().enumerate() {
+                        let st = research_stats(&cal, bs, had);
+                        let (e, y) = block_exp_error(fmt, &w, Some(&st), &test);
+                        if k == 0 {
+                            e_base = e;
+                        }
+                        if e < e_base {
+                            wins[k] += 1;
+                        }
+                        rel[k].push(e / y);
+                    }
+                }
+                let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+                let base = mean(&rel[0]);
+                let cells: Vec<String> = rel
+                    .iter()
+                    .zip(&wins)
+                    .enumerate()
+                    .map(|(k, (v, &wn))| {
+                        let m = mean(v);
+                        if k == 0 {
+                            format!("{m:.5}")
+                        } else {
+                            format!(
+                                "{m:.5} ({:+.1} %, {wn}/{})",
+                                100.0 * (m / base - 1.0),
+                                seeds.len()
+                            )
+                        }
+                    })
+                    .collect();
+                println!(
+                    "| {fmt:?} | {:.5} | {} |",
+                    mean(&rtn_rel),
+                    cells.join(" | ")
+                );
+            }
+        }
+
+        // Distribution shift: calibrate on one latent basis, evaluate on another.
+        println!("\n## distribution shift: cal seed 1000+s, test seed 5000+s (n_cal = 4096)");
+        for fmt in formats {
+            let had = block_exp_hadamard(fmt);
+            let mut cells = Vec::new();
+            let mut rtn = 0.0;
+            for &bs in &blocks {
+                let mut acc = 0.0;
+                for &s in &seeds {
+                    let w = gaussian_weights(rows, cols, s);
+                    let cal = correlated_activation_samples(cols, 4096, 1000 + s);
+                    let test = correlated_activation_samples(cols, n_test, 5000 + s);
+                    if bs == blocks[0] {
+                        let (e, y) = block_exp_error(fmt, &w, None, &test);
+                        rtn += e / y / seeds.len() as f64;
+                    }
+                    let (e, y) =
+                        block_exp_error(fmt, &w, Some(&research_stats(&cal, bs, had)), &test);
+                    acc += e / y / seeds.len() as f64;
+                }
+                cells.push(format!("{acc:.5}"));
+            }
+            println!("| {fmt:?} | {rtn:.5} | {} |", cells.join(" | "));
+        }
+
+        // Negative control: i.i.d. N(0, 1) activations (H ≈ 2I, no cross-column correlation).
+        // Larger blocks should give no systematic gain here.
+        println!("\n## negative control: i.i.d. N(0,1) activations (n_cal = 4096)");
+        for fmt in formats {
+            let had = block_exp_hadamard(fmt);
+            let mut cells = Vec::new();
+            let mut rtn = 0.0;
+            for &bs in &blocks {
+                let mut acc = 0.0;
+                for &s in &seeds {
+                    let w = gaussian_weights(rows, cols, s);
+                    let mut rng = DeterministicRng::new(9000 + s);
+                    let mut draw = |n: usize| -> Vec<Vec<f64>> {
+                        (0..n)
+                            .map(|_| (0..cols).map(|_| rng.next_normal()).collect())
+                            .collect()
+                    };
+                    let cal = draw(4096);
+                    let test = draw(n_test);
+                    if bs == blocks[0] {
+                        let (e, y) = block_exp_error(fmt, &w, None, &test);
+                        rtn += e / y / seeds.len() as f64;
+                    }
+                    let (e, y) =
+                        block_exp_error(fmt, &w, Some(&research_stats(&cal, bs, had)), &test);
+                    acc += e / y / seeds.len() as f64;
+                }
+                cells.push(format!("{acc:.5}"));
+            }
+            println!("| {fmt:?} | {rtn:.5} | {} |", cells.join(" | "));
+        }
+
+        // Cost: Hessian memory and wall-clock (single seed, n_cal = 4096, median of 3).
+        println!("\n## cost (cols = {cols}, rows = {rows}, n_cal = 4096, median of 3 runs)");
+        println!("| bs | H bytes (f64) | accumulate ms | INT3-Had GPTQ ms | INT4 GPTQ ms |");
+        let w = gaussian_weights(rows, cols, 11);
+        let (cal, _) = split_activation_draws(cols, 4096, 0, 1011);
+        let median = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        for &bs in &blocks {
+            let mut t_acc = Vec::new();
+            let mut t_q3 = Vec::new();
+            let mut t_q4 = Vec::new();
+            let mut st = None;
+            for _ in 0..3 {
+                let t0 = Instant::now();
+                let s = research_stats(&cal, bs, BLOCK_EXP_HADAMARD);
+                t_acc.push(t0.elapsed().as_secs_f64() * 1e3);
+                let t0 = Instant::now();
+                let _ = quantize_int3_gptq(&w, 64, BLOCK_EXP_HADAMARD, &s, 0.01).unwrap();
+                t_q3.push(t0.elapsed().as_secs_f64() * 1e3);
+                let t0 = Instant::now();
+                let _ = quantize_int4_sym_gptq(&w, 32, &s, 0.01).unwrap();
+                t_q4.push(t0.elapsed().as_secs_f64() * 1e3);
+                st = Some(s);
+            }
+            let bytes: usize = st.unwrap().hessian_blocks.iter().map(|b| b.len() * 8).sum();
+            println!(
+                "| {bs} | {bytes} | {:.1} | {:.1} | {:.1} |",
+                median(t_acc),
+                median(t_q3),
+                median(t_q4)
+            );
+        }
+
+        // Projected Hessian RAM for one dense decoder layer (four input streams:
+        // attention-in h, o_proj-in h, mlp-in h, down-in i), f64, illustrative dimensions.
+        println!("\n## projected Hessian RAM per decoder layer (f64; streams h, h, h, i)");
+        for (label, h, i) in [
+            ("h=2048,i=8192", 2048usize, 8192usize),
+            ("h=4096,i=14336", 4096, 14336),
+        ] {
+            let cells: Vec<String> = [64usize, 128, 256, 1024]
+                .iter()
+                .map(|&bs| {
+                    let b = 3 * hessian_storage_bytes(h, bs).unwrap()
+                        + hessian_storage_bytes(i, bs).unwrap();
+                    format!("bs {bs}: {:.1} MiB", b as f64 / (1024.0 * 1024.0))
+                })
+                .collect();
+            println!("| {label} | {} |", cells.join(" | "));
+        }
     }
 }
 

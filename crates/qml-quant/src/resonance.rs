@@ -166,6 +166,23 @@ fn rotate_input_if_enabled(vector: &[f64], hadamard: HadamardSpec) -> Vec<f64> {
     out
 }
 
+/// Per-group sums of the (rotated) input vector, `sums[g] = Σ x[g*group_size..end]`, summed
+/// left-to-right exactly like the per-row loops of the asymmetric group kernels.
+///
+/// These sums are row-independent, so asymmetric kernels compute them once per matvec instead
+/// of once per row.
+fn group_input_sums(x: &[f64], group_size: usize) -> Vec<f64> {
+    x.chunks(group_size.max(1))
+        .map(|chunk| {
+            let mut xsum = 0.0_f64;
+            for &xv in chunk {
+                xsum += xv;
+            }
+            xsum
+        })
+        .collect()
+}
+
 /// Closed-form optimal affine `(scale, min)` refit for a quantized group using exact
 /// least-squares linear regression (`min + scale * q ≈ w`) + 2 alternating refinements.
 #[inline]
@@ -473,19 +490,32 @@ impl LinearOperator for Int3AsymGroupMatrix {
         let x = rotate_input_if_enabled(vector, self.hadamard);
         let gpr = self.cols.div_ceil(self.group_size);
         let prb = self.cols.div_ceil(8) * 3;
+        // Row-independent per-group input sums are hoisted out of the row loop (bit-identical).
+        let xsums = group_input_sums(&x, self.group_size);
         let row_dot = |r: usize| -> f64 {
             let p_row = &self.packed[r * prb..(r + 1) * prb];
             let mut sum = 0.0_f64;
-            for g in 0..gpr {
+            for (g, &xsum) in xsums.iter().enumerate() {
                 let scale = f64::from(f16_to_f32(self.scales_f16[r * gpr + g]));
                 let min_q = f64::from(f16_to_f32(self.mins_f16[r * gpr + g]));
                 let start = g * self.group_size;
                 let end = (start + self.group_size).min(self.cols);
+                // Load each 24-bit block (8 codes) once instead of once per code; codes are
+                // visited in the same column order, so `qx` is bit-identical.
                 let mut qx = 0.0_f64;
-                let mut xsum = 0.0_f64;
-                for (c, &xv) in x.iter().enumerate().take(end).skip(start) {
-                    qx += f64::from(Self::unpack_code(p_row, c)) * xv;
-                    xsum += xv;
+                let mut c = start;
+                while c < end {
+                    let blk = c >> 3;
+                    let base = blk * 3;
+                    let bits = u32::from(p_row[base])
+                        | (u32::from(p_row[base + 1]) << 8)
+                        | (u32::from(p_row[base + 2]) << 16);
+                    let blk_end = ((blk + 1) << 3).min(end);
+                    for (cc, &xv) in (c..blk_end).zip(&x[c..blk_end]) {
+                        let code = (bits >> ((cc & 7) * 3)) & 0x07;
+                        qx += f64::from(code) * xv;
+                    }
+                    c = blk_end;
                 }
                 sum += scale * qx + min_q * xsum;
             }
@@ -720,20 +750,20 @@ impl LinearOperator for Int2AsymGroupMatrix {
         let x = rotate_input_if_enabled(vector, self.hadamard);
         let gpr = self.cols.div_ceil(self.group_size);
         let prb = self.cols.div_ceil(4);
+        // Row-independent per-group input sums are hoisted out of the row loop (bit-identical).
+        let xsums = group_input_sums(&x, self.group_size);
         let row_dot = |r: usize| -> f64 {
             let p_row = &self.packed[r * prb..(r + 1) * prb];
             let mut sum = 0.0_f64;
-            for g in 0..gpr {
+            for (g, &xsum) in xsums.iter().enumerate() {
                 let scale = f64::from(f16_to_f32(self.scales_f16[r * gpr + g]));
                 let min_q = f64::from(f16_to_f32(self.mins_f16[r * gpr + g]));
                 let start = g * self.group_size;
                 let end = (start + self.group_size).min(self.cols);
                 let mut qx = 0.0_f64;
-                let mut xsum = 0.0_f64;
-                for (c, &xv) in x.iter().enumerate().take(end).skip(start) {
+                for (c, &xv) in (start..end).zip(&x[start..end]) {
                     let q = (p_row[c >> 2] >> ((c & 3) * 2)) & 0x03;
                     qx += f64::from(q) * xv;
-                    xsum += xv;
                 }
                 sum += scale * qx + min_q * xsum;
             }
@@ -2775,5 +2805,105 @@ mod tests {
             q_alloc.quality_tier() >= ResonanceCandidateKind::TernaryHadamardG128.quality_tier(),
             "q_proj dropped unreasonably: {q_alloc:?}"
         );
+    }
+
+    // ---- Bit-identity regression tests for the hoisted-group-sum INT3/INT2 kernels ----
+    //
+    // Verbatim copies of the pre-optimization per-row kernels (per-row `xsum`, per-code 24-bit
+    // reload for INT3). The optimized kernels must match them bit-for-bit.
+
+    fn reference_int3_matvec(m: &Int3AsymGroupMatrix, vector: &[f64]) -> Vec<f64> {
+        let x = rotate_input_if_enabled(vector, m.hadamard);
+        let gpr = m.cols.div_ceil(m.group_size);
+        let prb = m.cols.div_ceil(8) * 3;
+        (0..m.rows)
+            .map(|r| {
+                let p_row = &m.packed[r * prb..(r + 1) * prb];
+                let mut sum = 0.0_f64;
+                for g in 0..gpr {
+                    let scale = f64::from(f16_to_f32(m.scales_f16[r * gpr + g]));
+                    let min_q = f64::from(f16_to_f32(m.mins_f16[r * gpr + g]));
+                    let start = g * m.group_size;
+                    let end = (start + m.group_size).min(m.cols);
+                    let mut qx = 0.0_f64;
+                    let mut xsum = 0.0_f64;
+                    for (c, &xv) in x.iter().enumerate().take(end).skip(start) {
+                        qx += f64::from(Int3AsymGroupMatrix::unpack_code(p_row, c)) * xv;
+                        xsum += xv;
+                    }
+                    sum += scale * qx + min_q * xsum;
+                }
+                sum
+            })
+            .collect()
+    }
+
+    fn reference_int2_matvec(m: &Int2AsymGroupMatrix, vector: &[f64]) -> Vec<f64> {
+        let x = rotate_input_if_enabled(vector, m.hadamard);
+        let gpr = m.cols.div_ceil(m.group_size);
+        let prb = m.cols.div_ceil(4);
+        (0..m.rows)
+            .map(|r| {
+                let p_row = &m.packed[r * prb..(r + 1) * prb];
+                let mut sum = 0.0_f64;
+                for g in 0..gpr {
+                    let scale = f64::from(f16_to_f32(m.scales_f16[r * gpr + g]));
+                    let min_q = f64::from(f16_to_f32(m.mins_f16[r * gpr + g]));
+                    let start = g * m.group_size;
+                    let end = (start + m.group_size).min(m.cols);
+                    let mut qx = 0.0_f64;
+                    let mut xsum = 0.0_f64;
+                    for (c, &xv) in x.iter().enumerate().take(end).skip(start) {
+                        let q = (p_row[c >> 2] >> ((c & 3) * 2)) & 0x03;
+                        qx += f64::from(q) * xv;
+                        xsum += xv;
+                    }
+                    sum += scale * qx + min_q * xsum;
+                }
+                sum
+            })
+            .collect()
+    }
+
+    #[test]
+    fn int3_int2_matvec_kernels_are_bit_identical_to_per_row_reference() {
+        // (rows, cols, group_size, hadamard_block): aligned/unaligned groups (incl. group sizes
+        // that are not multiples of 8), ragged tails, serial and rayon row paths.
+        let shapes = [
+            (8, 64, 64, 0),
+            (7, 45, 12, 0),
+            (70, 130, 64, 64),
+            (66, 256, 128, 128),
+            (5, 37, 100, 0),
+            (96, 200, 20, 32),
+        ];
+        for (i, &(rows, cols, g, hb)) in shapes.iter().enumerate() {
+            let mat = heavy_tailed_test_matrix(rows, cols, 4_000 + i as u64);
+            let had = HadamardSpec::new(hb, 17 + i as u64);
+            let mut rng = DeterministicRng::new(5_000 + i as u64);
+            let x: Vec<f64> = (0..cols).map(|_| rng.next_normal()).collect();
+
+            let q3 = Int3AsymGroupMatrix::quantize(&mat, g, had).unwrap();
+            let (got, want) = (q3.matvec(&x).unwrap(), reference_int3_matvec(&q3, &x));
+            assert_eq!(got.len(), want.len());
+            for (r, (a, b)) in got.iter().zip(&want).enumerate() {
+                assert_eq!(
+                    a.to_bits(),
+                    b.to_bits(),
+                    "int3 shape {i} row {r}: {a} vs {b}"
+                );
+            }
+
+            let q2 = Int2AsymGroupMatrix::quantize(&mat, g, had).unwrap();
+            let (got, want) = (q2.matvec(&x).unwrap(), reference_int2_matvec(&q2, &x));
+            assert_eq!(got.len(), want.len());
+            for (r, (a, b)) in got.iter().zip(&want).enumerate() {
+                assert_eq!(
+                    a.to_bits(),
+                    b.to_bits(),
+                    "int2 shape {i} row {r}: {a} vs {b}"
+                );
+            }
+        }
     }
 }

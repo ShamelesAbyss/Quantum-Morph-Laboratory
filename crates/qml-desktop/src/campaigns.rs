@@ -10,6 +10,10 @@
 //! checkpoints and completed profiles are reused).
 
 use crate::QmlDesktopApp;
+use crate::campaign_form::{
+    CampaignPreferences, FieldCheck, PathKind, accept_choice, check_path, discover_source,
+    load_preferences_from, preferences_path, save_preferences_to,
+};
 use crate::theme::{
     AMBER, AMETHYST, CRIMSON, CYAN, EMERALD, TEXT_MUTED, TEXT_PRIMARY, ULTRAVIOLET, accent_card,
     glass_card, metric_tile, pill_badge,
@@ -58,7 +62,16 @@ pub struct CampaignUi {
     message: Option<(String, Color32)>,
     qml_exe: String,
     confirm_start: bool,
+    /// Values last filled automatically from source discovery; a field is only overwritten
+    /// again while it still holds the automatic value (never after the operator edits it).
+    auto_config: Option<String>,
+    auto_tokenizer: Option<String>,
+    auto_name: Option<String>,
 }
+
+const BACKENDS: &[&str] = &["gpu-hybrid", "gpu", "cpu"];
+const KV_CACHES: &[&str] = &["int8", "fp64"];
+const SUITES: &[&str] = &["titan-suite-v1", "chimera-suite-v1"];
 
 fn default_output_root() -> String {
     if cfg!(windows) && Path::new("D:\\").exists() {
@@ -96,7 +109,7 @@ impl Default for CampaignUi {
     fn default() -> Self {
         let mut ui = Self {
             open: false,
-            name: "LFM2.5-24B-A2B research campaign".into(),
+            name: String::new(),
             source: String::new(),
             config_json: String::new(),
             tokenizer_json: String::new(),
@@ -130,7 +143,11 @@ impl Default for CampaignUi {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
             confirm_start: false,
+            auto_config: None,
+            auto_tokenizer: None,
+            auto_name: None,
         };
+        ui.apply_preferences(&load_preferences_from(&preferences_path()));
         ui.refresh_history();
         ui
     }
@@ -171,6 +188,142 @@ fn open_folder(path: &Path) {
 }
 
 impl CampaignUi {
+    /// Apply saved operator preferences. Invalid or stale values are ignored; profile
+    /// selection is intentionally never restored (defaults stay conservative).
+    fn apply_preferences(&mut self, p: &CampaignPreferences) {
+        if let Some(v) = p.output_root.as_ref().filter(|v| !v.trim().is_empty()) {
+            self.output_root = v.clone();
+        }
+        if let Some(v) = &p.scratch_dir {
+            self.scratch_dir = v.clone();
+        }
+        if let Some(v) = p.qml_exe.as_ref().filter(|v| Path::new(v.trim()).is_file()) {
+            self.qml_exe = v.clone();
+        }
+        if let Some(v) = accept_choice(p.backend.as_ref(), BACKENDS) {
+            self.backend = v;
+        }
+        if let Some(v) = accept_choice(p.kv_cache.as_ref(), KV_CACHES) {
+            self.kv_cache = v;
+        }
+        if let Some(v) = accept_choice(p.benchmark_suite.as_ref(), SUITES) {
+            self.benchmark_suite = v;
+        }
+        if let Some(v) = p.max_generation_tokens.filter(|v| (1..=2048).contains(v)) {
+            self.max_generation_tokens = v;
+        }
+        if let Some(v) = p.max_threads.filter(|v| (1..=256).contains(v)) {
+            self.max_threads = v;
+        }
+        if let Some(v) = p
+            .min_free_ram_gib
+            .filter(|v| v.is_finite() && (0.0..=256.0).contains(v))
+        {
+            self.min_free_ram_gib = v;
+        }
+        if let Some(v) = &p.max_temp_gib {
+            self.max_temp_gib = v.clone();
+        }
+        if let Some(v) = p.use_checkpoints {
+            self.use_checkpoints = v;
+        }
+        if let Some(v) = p.streaming_reference {
+            self.streaming_reference = v;
+        }
+        if let Some(v) = p.calibrate {
+            self.calibrate = v;
+        }
+    }
+
+    fn current_preferences(&self) -> CampaignPreferences {
+        CampaignPreferences {
+            output_root: Some(self.output_root.trim().to_owned()),
+            scratch_dir: Some(self.scratch_dir.trim().to_owned()),
+            qml_exe: Some(self.qml_exe.trim().to_owned()),
+            backend: Some(self.backend.clone()),
+            kv_cache: Some(self.kv_cache.clone()),
+            benchmark_suite: Some(self.benchmark_suite.clone()),
+            max_generation_tokens: Some(self.max_generation_tokens),
+            max_threads: Some(self.max_threads),
+            min_free_ram_gib: Some(self.min_free_ram_gib),
+            max_temp_gib: Some(self.max_temp_gib.trim().to_owned()),
+            use_checkpoints: Some(self.use_checkpoints),
+            streaming_reference: Some(self.streaming_reference),
+            calibrate: Some(self.calibrate),
+        }
+    }
+
+    /// Fill config.json, tokenizer.json and the campaign name from the source location,
+    /// without overwriting anything the operator typed.
+    fn apply_source_discovery(&mut self) {
+        self.estimate = None;
+        let Some(d) = discover_source(&self.source) else {
+            return;
+        };
+        let fill = |field: &mut String, auto: &mut Option<String>, found: Option<String>| {
+            let untouched = field.trim().is_empty() || auto.as_deref() == Some(field.as_str());
+            if let (true, Some(v)) = (untouched, found) {
+                *field = v.clone();
+                *auto = Some(v);
+            }
+        };
+        let cfg = d.config_json.map(|p| p.display().to_string());
+        let tok = d.tokenizer_json.map(|p| p.display().to_string());
+        let name = (!d.suggested_name.is_empty())
+            .then(|| format!("{} research campaign", d.suggested_name));
+        fill(&mut self.config_json, &mut self.auto_config, cfg);
+        fill(&mut self.tokenizer_json, &mut self.auto_tokenizer, tok);
+        fill(&mut self.name, &mut self.auto_name, name);
+    }
+
+    /// Human-readable reasons the campaign cannot start yet (empty when ready).
+    fn blocking_problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut check =
+            |label: &str, value: &str, kind: PathKind| match check_path(value, kind, true) {
+                FieldCheck::Error(e) => out.push(format!("{label}: {e}")),
+                FieldCheck::Unset => out.push(format!("{label} is required")),
+                FieldCheck::Ok(_) => {}
+            };
+        check("Source checkpoint", &self.source, PathKind::Source);
+        check("config.json", &self.config_json, PathKind::JsonFile);
+        check("tokenizer.json", &self.tokenizer_json, PathKind::JsonFile);
+        check("Output folder", &self.output_root, PathKind::OutputDir);
+        check("qml engine", &self.qml_exe, PathKind::Executable);
+        if let FieldCheck::Error(e) = check_path(&self.scratch_dir, PathKind::ExistingDir, false) {
+            out.push(format!("Scratch folder: {e}"));
+        }
+        if self.name.trim().is_empty() {
+            out.push("Campaign name is required".into());
+        }
+        if self.selected.is_empty() {
+            out.push("select at least one compression profile".into());
+        }
+        if !self.max_temp_gib.trim().is_empty()
+            && self
+                .max_temp_gib
+                .trim()
+                .parse::<f64>()
+                .map_or(true, |v| v.is_nan() || v <= 0.0)
+        {
+            out.push("max temp must be a positive number of GiB".into());
+        }
+        if !self.context_limit.trim().is_empty()
+            && !self
+                .context_limit
+                .trim()
+                .parse::<usize>()
+                .is_ok_and(|v| qml_campaign::CONTEXT_LIMIT_RANGE.contains(&v))
+        {
+            out.push(format!(
+                "context limit must be a whole number from {} to {}",
+                qml_campaign::CONTEXT_LIMIT_RANGE.start(),
+                qml_campaign::CONTEXT_LIMIT_RANGE.end()
+            ));
+        }
+        out
+    }
+
     fn is_running(&self) -> bool {
         self.runner.as_ref().is_some_and(CampaignRunner::is_running)
     }
@@ -295,6 +448,14 @@ impl CampaignUi {
                         self.viewing = None;
                         self.runner = Some(r);
                         self.message = Some(("Research campaign started.".into(), EMERALD));
+                        if let Err(e) =
+                            save_preferences_to(&preferences_path(), &self.current_preferences())
+                        {
+                            self.message = Some((
+                                format!("Campaign started; preferences not saved: {e}"),
+                                AMBER,
+                            ));
+                        }
                     }
                     Err(e) => self.message = Some((e, CRIMSON)),
                 }
@@ -353,54 +514,158 @@ impl CampaignUi {
     }
 }
 
-fn path_row(ui: &mut egui::Ui, label: &str, value: &mut String, kind: &str, enabled: bool) {
-    ui.label(label);
-    ui.add_enabled(
-        enabled,
-        egui::TextEdit::singleline(value).desired_width(420.0),
+/// Width reserved for the label column of the configuration form.
+const LABEL_WIDTH: f32 = 210.0;
+/// Approximate width of one file-selection button (used to size the text field beside it).
+const PICKER_WIDTH: f32 = 118.0;
+/// Narrowest text field before the row is allowed to scroll horizontally.
+const MIN_FIELD_WIDTH: f32 = 220.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Picker {
+    None,
+    Folder,
+    Source,
+    Json,
+    Exe,
+}
+
+impl Picker {
+    fn buttons(self) -> f32 {
+        match self {
+            Self::None => 0.0,
+            Self::Source => 2.0,
+            _ => 1.0,
+        }
+    }
+}
+
+/// Right-aligned label cell with a required/optional marker and an explanatory tooltip.
+fn form_label(ui: &mut egui::Ui, label: &str, required: bool, tip: &str) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(LABEL_WIDTH, ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(LABEL_WIDTH);
+            if required {
+                ui.label(RichText::new("*").color(CYAN).strong())
+                    .on_hover_text("Required");
+            } else {
+                ui.label(RichText::new("optional").color(TEXT_MUTED).small());
+            }
+            ui.label(RichText::new(label).color(TEXT_PRIMARY))
+                .on_hover_text(tip);
+        },
     );
+}
+
+/// Status line under a field, aligned with the input column.
+fn field_status(ui: &mut egui::Ui, check: &FieldCheck) {
+    let (text, color) = match check {
+        FieldCheck::Ok(m) => (format!("✔ {m}"), EMERALD),
+        FieldCheck::Error(m) => (format!("✖ {m}"), CRIMSON),
+        FieldCheck::Unset => return,
+    };
     ui.horizontal(|ui| {
-        ui.add_enabled_ui(enabled, |ui| match kind {
-            "dir" => {
-                if ui.button("Folder...").clicked()
-                    && let Some(p) = rfd::FileDialog::new().pick_folder()
-                {
-                    *value = p.display().to_string();
+        ui.add_space(LABEL_WIDTH + ui.spacing().item_spacing.x);
+        ui.label(RichText::new(text).color(color).small());
+    });
+}
+
+/// One responsive form row: label, a text field that fills the remaining width (full path on
+/// hover, horizontal scrolling for long values) and file-selection buttons. Returns true when
+/// the value changed (typed or picked).
+#[allow(clippy::too_many_arguments)]
+fn form_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    required: bool,
+    tip: &str,
+    value: &mut String,
+    hint: &str,
+    picker: Picker,
+    enabled: bool,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        form_label(ui, label, required, tip);
+        let reserve = picker.buttons() * PICKER_WIDTH;
+        let width = (ui.available_width() - reserve).max(MIN_FIELD_WIDTH);
+        let edit = egui::TextEdit::singleline(value)
+            .hint_text(hint)
+            .desired_width(width)
+            .font(egui::TextStyle::Monospace);
+        let resp = ui.add_enabled(enabled, edit);
+        changed |= resp.changed();
+        let full = value.trim();
+        if !full.is_empty() {
+            resp.on_hover_text(full.to_owned());
+        }
+        ui.add_enabled_ui(enabled, |ui| {
+            let picked = match picker {
+                Picker::None => None,
+                Picker::Folder => ui
+                    .button("Browse folder…")
+                    .clicked()
+                    .then(|| rfd::FileDialog::new().pick_folder())
+                    .flatten(),
+                Picker::Source => {
+                    let file = ui
+                        .button("File…")
+                        .on_hover_text("A .safetensors file or a .safetensors.index.json index")
+                        .clicked()
+                        .then(|| {
+                            rfd::FileDialog::new()
+                                .add_filter("Safetensors / Index", &["safetensors", "json"])
+                                .pick_file()
+                        })
+                        .flatten();
+                    let dir = ui
+                        .button("Folder…")
+                        .on_hover_text("A checkpoint folder (sharded models)")
+                        .clicked()
+                        .then(|| rfd::FileDialog::new().pick_folder())
+                        .flatten();
+                    file.or(dir)
                 }
-            }
-            "source" => {
-                if ui.button("File...").clicked()
-                    && let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Safetensors / Index", &["safetensors", "json"])
-                        .pick_file()
-                {
-                    *value = p.display().to_string();
-                }
-                if ui.button("Sharded Folder...").clicked()
-                    && let Some(p) = rfd::FileDialog::new().pick_folder()
-                {
-                    *value = p.display().to_string();
-                }
-            }
-            "exe" => {
-                if ui.button("File...").clicked()
-                    && let Some(p) = rfd::FileDialog::new().pick_file()
-                {
-                    *value = p.display().to_string();
-                }
-            }
-            _ => {
-                if ui.button("File...").clicked()
-                    && let Some(p) = rfd::FileDialog::new()
-                        .add_filter("JSON", &["json"])
-                        .pick_file()
-                {
-                    *value = p.display().to_string();
-                }
+                Picker::Json => ui
+                    .button("Browse file…")
+                    .clicked()
+                    .then(|| {
+                        rfd::FileDialog::new()
+                            .add_filter("JSON", &["json"])
+                            .pick_file()
+                    })
+                    .flatten(),
+                Picker::Exe => ui
+                    .button("Browse file…")
+                    .clicked()
+                    .then(|| rfd::FileDialog::new().pick_file())
+                    .flatten(),
+            };
+            if let Some(p) = picked {
+                *value = p.display().to_string();
+                changed = true;
             }
         });
     });
-    ui.end_row();
+    changed
+}
+
+/// Keep a full-width card so its contents can use all horizontal space.
+fn wide_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    glass_card().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui);
+    });
+}
+
+fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
+    ui.label(RichText::new(title).color(TEXT_PRIMARY).strong().size(14.5));
+    if !subtitle.is_empty() {
+        ui.label(RichText::new(subtitle).color(TEXT_MUTED));
+    }
+    ui.add_space(4.0);
 }
 
 /// Register a campaign artifact in Q-Hub; returns the registry entry.
@@ -465,99 +730,225 @@ pub fn show(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     show_history(app, ui);
 }
 
+const TIP_STREAMING: &str = "Evaluate the original model layer by layer from disk instead of \
+loading it whole. Needed for models larger than host RAM (e.g. 24B); slower for small models.";
+const TIP_CALIBRATE: &str = "Collect activation statistics (a Hessian approximation) on a small \
+calibration corpus and use GPTQ error compensation while quantizing. Usually improves quality at \
+the cost of extra time, RAM and a cached calibration file.";
+const TIP_BACKEND: &str = "Execution backend for evaluation and benchmarks. gpu-hybrid places as \
+many layers on the GPU as fit in VRAM and runs the rest on the CPU.";
+const TIP_KV: &str = "Attention key/value cache precision. int8 stores keys and values in 8 bits \
+with scales instead of 64-bit floats, greatly reducing KV memory at a small accuracy cost.";
+const TIP_CHECKPOINTS: &str = "Write forge checkpoints so an interrupted compression resumes from \
+the last completed tensor instead of starting over.";
+const TIP_THREADS: &str = "Upper bound on worker threads for compression, calibration and \
+evaluation. Lower it if the host becomes unstable.";
+const TIP_MIN_RAM: &str = "If free host RAM falls below this value the forge suspends safely \
+and records its checkpoint status instead of risking host instability.";
+const TIP_MAX_TEMP: &str = "Upper bound on temporary scratch storage. Leave empty for the engine \
+default.";
+const TIP_HASH_SOURCE: &str = "Record SHA-256 of every source file in the campaign provenance. \
+Reads the whole checkpoint once (slow for large models).";
+const TIP_HASH_ARTIFACTS: &str = "Re-read each published artifact and verify its SHA-256 before \
+writing the recovery bundle and archive manifest.";
+
+fn family_tip(f: ProfileFamily) -> &'static str {
+    match f {
+        ProfileFamily::ConventionalBaseline => {
+            "Conventional scalar quantization baselines (e.g. INT3 with Hadamard rotation). \
+             Useful reference points for the research profiles."
+        }
+        ProfileFamily::Resonance => {
+            "Project Resonance mixed-precision allocations (MAP-B) near 2 bits per parameter. \
+             The target bpp is the allocator budget; the measured artifact bpp is reported later."
+        }
+        ProfileFamily::TitanResonance => {
+            "Project Titan sub-2-bit allocations. Experimental: expect large quality loss on \
+             most models."
+        }
+    }
+}
+
 fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
     let c = &mut app.campaigns;
     let editable = !running;
-    glass_card().show(ui, |ui| {
-        egui::Grid::new("campaign_cfg")
-            .num_columns(3)
-            .spacing([10.0, 6.0])
-            .show(ui, |ui| {
-                ui.label("Campaign name:");
-                ui.add_enabled(
-                    editable,
-                    egui::TextEdit::singleline(&mut c.name).desired_width(420.0),
-                );
-                ui.end_row();
-                path_row(ui, "Source checkpoint:", &mut c.source, "source", editable);
-                path_row(ui, "config.json:", &mut c.config_json, "json", editable);
-                path_row(
-                    ui,
-                    "tokenizer.json:",
-                    &mut c.tokenizer_json,
-                    "json",
-                    editable,
-                );
-                ui.label("Source model ID (optional):");
-                ui.add_enabled(
-                    editable,
-                    egui::TextEdit::singleline(&mut c.source_model_id)
-                        .hint_text("e.g. LiquidAI/LFM2.5-24B-A2B")
-                        .desired_width(420.0),
-                );
-                ui.end_row();
-                ui.label("Source revision (optional):");
-                ui.add_enabled(
-                    editable,
-                    egui::TextEdit::singleline(&mut c.source_revision)
-                        .hint_text("commit hash")
-                        .desired_width(420.0),
-                );
-                ui.end_row();
-                path_row(
-                    ui,
-                    "Campaign output folder:",
-                    &mut c.output_root,
-                    "dir",
-                    editable,
-                );
-                path_row(
-                    ui,
-                    "Scratch folder (optional):",
-                    &mut c.scratch_dir,
-                    "dir",
-                    editable,
-                );
-                path_row(ui, "qml engine (qml.exe):", &mut c.qml_exe, "exe", editable);
-            });
+    ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(26.0);
+
+    wide_card(ui, |ui| {
+        section_title(
+            ui,
+            "Source model",
+            "Select a checkpoint folder or file; config.json and tokenizer.json beside it are \
+             filled in automatically.",
+        );
+        if form_row(
+            ui,
+            "Source checkpoint",
+            true,
+            "Safetensors file, sharded index or checkpoint folder. Opened read-only.",
+            &mut c.source,
+            "D:\\models\\LFM2.5-24B-A2B",
+            Picker::Source,
+            editable,
+        ) {
+            c.apply_source_discovery();
+        }
+        field_status(ui, &check_path(&c.source, PathKind::Source, true));
+        if form_row(
+            ui,
+            "config.json",
+            true,
+            "Model architecture configuration.",
+            &mut c.config_json,
+            "detected from the source folder",
+            Picker::Json,
+            editable,
+        ) {
+            c.auto_config = None;
+            c.estimate = None;
+        }
+        field_status(ui, &check_path(&c.config_json, PathKind::JsonFile, true));
+        if form_row(
+            ui,
+            "tokenizer.json",
+            true,
+            "Hugging Face tokenizer definition.",
+            &mut c.tokenizer_json,
+            "detected from the source folder",
+            Picker::Json,
+            editable,
+        ) {
+            c.auto_tokenizer = None;
+        }
+        field_status(ui, &check_path(&c.tokenizer_json, PathKind::JsonFile, true));
+        form_row(
+            ui,
+            "Source model ID",
+            false,
+            "Hugging Face repository ID recorded in provenance; not used to download anything.",
+            &mut c.source_model_id,
+            "e.g. LiquidAI/LFM2.5-24B-A2B",
+            Picker::None,
+            editable,
+        );
+        form_row(
+            ui,
+            "Source revision",
+            false,
+            "Commit hash of the source checkpoint, recorded in provenance.",
+            &mut c.source_revision,
+            "commit hash",
+            Picker::None,
+            editable,
+        );
     });
     ui.add_space(6.0);
 
-    glass_card().show(ui, |ui| {
-        ui.label(
-            RichText::new("Compression profiles")
-                .color(TEXT_PRIMARY)
-                .strong(),
+    wide_card(ui, |ui| {
+        section_title(ui, "Campaign & storage", "");
+        if form_row(
+            ui,
+            "Campaign name",
+            true,
+            "Shown in history and reports. Suggested from the source folder name.",
+            &mut c.name,
+            "e.g. LFM2.5-24B-A2B research campaign",
+            Picker::None,
+            editable,
+        ) {
+            c.auto_name = None;
+        }
+        if c.name.trim().is_empty() {
+            field_status(ui, &FieldCheck::Error("required".into()));
+        }
+        if form_row(
+            ui,
+            "Campaign output folder",
+            true,
+            "Each campaign gets its own subfolder with profiles, reports, logs and recovery data.",
+            &mut c.output_root,
+            "D:\\QML-CHIMERA\\research-campaigns",
+            Picker::Folder,
+            editable,
+        ) {
+            c.estimate = None;
+        }
+        field_status(ui, &check_path(&c.output_root, PathKind::OutputDir, true));
+        form_row(
+            ui,
+            "Scratch folder",
+            false,
+            "Temporary construction storage. Defaults to the output volume; use a fast drive with \
+             enough free space.",
+            &mut c.scratch_dir,
+            "same volume as the output folder",
+            Picker::Folder,
+            editable,
         );
-        ui.label(
-            RichText::new(
-                "Listed from the engine's profile definitions. Each selected profile is compressed, \
-                 verified and evaluated sequentially; selecting many profiles multiplies runtime \
-                 and disk use.",
-            )
-            .color(TEXT_MUTED)
-            .small(),
+        field_status(
+            ui,
+            &check_path(&c.scratch_dir, PathKind::ExistingDir, false),
+        );
+        form_row(
+            ui,
+            "qml engine",
+            true,
+            "The qml command-line engine that runs each stage. Detected automatically next to \
+             qml-desktop (Portable ZIP / Linux archive) or on PATH.",
+            &mut c.qml_exe,
+            if cfg!(windows) { "qml.exe" } else { "qml" },
+            Picker::Exe,
+            editable,
+        );
+        field_status(ui, &check_path(&c.qml_exe, PathKind::Executable, true));
+    });
+    ui.add_space(6.0);
+
+    wide_card(ui, |ui| {
+        section_title(
+            ui,
+            "Compression profiles",
+            "Each selected profile is compressed, verified and evaluated in turn; every extra \
+             profile adds runtime and disk use. Defaults are a conservative starting set.",
         );
         ui.add_enabled_ui(editable, |ui| {
             ui.horizontal(|ui| {
-                if ui.small_button("Defaults").clicked() {
+                if ui
+                    .button("Recommended defaults")
+                    .on_hover_text("INT3 baseline plus QMR-275 and QMR-200-v2")
+                    .clicked()
+                {
                     c.selected = default_profile_keys().into_iter().collect();
+                    c.estimate = None;
                 }
-                if ui.small_button("Clear").clicked() {
+                if ui.button("Clear").clicked() {
                     c.selected.clear();
+                    c.estimate = None;
                 }
+                ui.label(
+                    RichText::new(format!("{} selected", c.selected.len()))
+                        .color(if c.selected.is_empty() { CRIMSON } else { CYAN }),
+                );
             });
             for (family, title) in [
                 (ProfileFamily::ConventionalBaseline, "Conventional baseline"),
                 (ProfileFamily::Resonance, "Project Resonance (MAP-B)"),
                 (ProfileFamily::TitanResonance, "Project Titan (sub-2-bit)"),
             ] {
-                ui.label(RichText::new(title).color(AMETHYST));
+                ui.label(RichText::new(title).color(AMETHYST).strong())
+                    .on_hover_text(family_tip(family));
                 ui.horizontal_wrapped(|ui| {
-                    for p in research_profiles().into_iter().filter(|p| p.family == family) {
+                    for p in research_profiles()
+                        .into_iter()
+                        .filter(|p| p.family == family)
+                    {
                         let mut on = c.selected.contains(&p.key);
                         if ui
-                            .checkbox(&mut on, format!("{} ({:.2} bpp target)", p.label, p.target_bpp))
+                            .checkbox(&mut on, format!("{}  ·  {:.2} bpp", p.label, p.target_bpp))
+                            .on_hover_text(format!(
+                                "Engine key `{}`; allocator target {:.2} bits per parameter.",
+                                p.key, p.target_bpp
+                            ))
                             .changed()
                         {
                             if on {
@@ -574,87 +965,108 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
     });
     ui.add_space(6.0);
 
-    glass_card().show(ui, |ui| {
+    wide_card(ui, |ui| {
+        section_title(ui, "Evaluation, execution & resources", "");
         ui.add_enabled_ui(editable, |ui| {
-            egui::Grid::new("campaign_opts")
-                .num_columns(2)
-                .spacing([12.0, 6.0])
-                .show(ui, |ui| {
-                    ui.label("Evaluation:");
-                    ui.horizontal(|ui| {
-                        ui.checkbox(
-                            &mut c.streaming_reference,
-                            "Streaming reference (large models)",
-                        );
-                        ui.checkbox(&mut c.calibrate, "GPTQ calibration");
-                    });
-                    ui.end_row();
-                    ui.label("Backend / KV cache:");
-                    ui.horizontal(|ui| {
-                        for b in ["gpu-hybrid", "gpu", "cpu"] {
-                            ui.selectable_value(&mut c.backend, b.to_owned(), b);
-                        }
-                        ui.separator();
-                        for k in ["int8", "fp64"] {
-                            ui.selectable_value(&mut c.kv_cache, k.to_owned(), k);
-                        }
-                    });
-                    ui.end_row();
-                    ui.label("Benchmarks:");
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut c.run_benchmarks, "Run");
-                        for s in ["titan-suite-v1", "chimera-suite-v1"] {
-                            ui.selectable_value(&mut c.benchmark_suite, s.to_owned(), s);
-                        }
-                        ui.label("max tokens");
-                        ui.add(egui::DragValue::new(&mut c.max_generation_tokens).range(1..=2048));
-                        ui.label("context limit");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut c.context_limit)
-                                .hint_text("model default")
-                                .desired_width(90.0),
-                        );
-                    });
-                    ui.end_row();
-                    ui.label("Resources:");
-                    ui.horizontal(|ui| {
-                        ui.label("threads");
-                        ui.add(egui::DragValue::new(&mut c.max_threads).range(1..=256));
-                        ui.label("min free RAM GiB");
-                        ui.add(
-                            egui::DragValue::new(&mut c.min_free_ram_gib)
-                                .range(0.0..=256.0)
-                                .speed(0.25),
-                        );
-                        ui.label("max temp GiB");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut c.max_temp_gib)
-                                .hint_text("engine default")
-                                .desired_width(90.0),
-                        );
-                        ui.checkbox(&mut c.use_checkpoints, "Forge checkpoints");
-                    });
-                    ui.end_row();
-                    ui.label("Integrity:");
-                    ui.horizontal(|ui| {
-                        ui.checkbox(
-                            &mut c.hash_source,
-                            "SHA-256 source files (reads whole checkpoint)",
-                        );
-                        ui.checkbox(
-                            &mut c.hash_artifacts,
-                            "Re-verify artifact SHA-256 for archive",
-                        );
-                    });
-                    ui.end_row();
-                });
+            ui.horizontal_wrapped(|ui| {
+                form_label(
+                    ui,
+                    "Evaluation",
+                    false,
+                    "Reference and calibration options.",
+                );
+                ui.checkbox(&mut c.streaming_reference, "Streaming reference")
+                    .on_hover_text(TIP_STREAMING);
+                ui.checkbox(&mut c.calibrate, "GPTQ calibration")
+                    .on_hover_text(TIP_CALIBRATE);
+            });
+            ui.horizontal_wrapped(|ui| {
+                form_label(ui, "Backend", true, TIP_BACKEND);
+                for b in BACKENDS {
+                    ui.selectable_value(&mut c.backend, (*b).to_owned(), *b)
+                        .on_hover_text(TIP_BACKEND);
+                }
+                ui.add_space(16.0);
+                ui.label(RichText::new("KV cache").color(TEXT_PRIMARY))
+                    .on_hover_text(TIP_KV);
+                for k in KV_CACHES {
+                    ui.selectable_value(&mut c.kv_cache, (*k).to_owned(), *k)
+                        .on_hover_text(TIP_KV);
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                form_label(
+                    ui,
+                    "Benchmarks",
+                    false,
+                    "Deterministic capability suites run on each successful profile.",
+                );
+                ui.checkbox(&mut c.run_benchmarks, "Run suite");
+                for s in SUITES {
+                    ui.selectable_value(&mut c.benchmark_suite, (*s).to_owned(), *s);
+                }
+                ui.add_space(12.0);
+                ui.label(RichText::new("max tokens").color(TEXT_PRIMARY))
+                    .on_hover_text("Generation limit per benchmark prompt.");
+                ui.add(egui::DragValue::new(&mut c.max_generation_tokens).range(1..=2048));
+                ui.label(RichText::new("context limit").color(TEXT_PRIMARY))
+                    .on_hover_text("Override the model context length: 256 to 131072 tokens; empty uses the model default.");
+                ui.add(
+                    egui::TextEdit::singleline(&mut c.context_limit)
+                        .hint_text("model default")
+                        .desired_width(110.0),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                form_label(
+                    ui,
+                    "Resources",
+                    true,
+                    "Host safety limits honoured by the engine.",
+                );
+                ui.label(RichText::new("threads").color(TEXT_PRIMARY))
+                    .on_hover_text(TIP_THREADS);
+                ui.add(egui::DragValue::new(&mut c.max_threads).range(1..=256))
+                    .on_hover_text(TIP_THREADS);
+                ui.label(RichText::new("min free RAM (GiB)").color(TEXT_PRIMARY))
+                    .on_hover_text(TIP_MIN_RAM);
+                ui.add(
+                    egui::DragValue::new(&mut c.min_free_ram_gib)
+                        .range(0.0..=256.0)
+                        .speed(0.25),
+                )
+                .on_hover_text(TIP_MIN_RAM);
+                ui.label(RichText::new("max temp (GiB)").color(TEXT_PRIMARY))
+                    .on_hover_text(TIP_MAX_TEMP);
+                ui.add(
+                    egui::TextEdit::singleline(&mut c.max_temp_gib)
+                        .hint_text("engine default")
+                        .desired_width(110.0),
+                );
+                ui.checkbox(&mut c.use_checkpoints, "Forge checkpoints")
+                    .on_hover_text(TIP_CHECKPOINTS);
+            });
+            ui.horizontal_wrapped(|ui| {
+                form_label(
+                    ui,
+                    "Integrity",
+                    false,
+                    "Provenance and archive verification.",
+                );
+                ui.checkbox(&mut c.hash_source, "SHA-256 source files")
+                    .on_hover_text(TIP_HASH_SOURCE);
+                ui.checkbox(&mut c.hash_artifacts, "Re-verify artifact SHA-256")
+                    .on_hover_text(TIP_HASH_ARTIFACTS);
+            });
         });
     });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
 
+    let problems = c.blocking_problems();
     ui.horizontal(|ui| {
         if ui
             .add_enabled(editable, egui::Button::new("Estimate resources"))
+            .on_hover_text("Arithmetic from file headers; nothing is compressed.")
             .clicked()
         {
             c.run_estimate();
@@ -664,8 +1076,12 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
                 .color(Color32::WHITE)
                 .strong(),
         )
-        .fill(ULTRAVIOLET);
-        if ui.add_enabled(editable, begin).clicked() {
+        .fill(ULTRAVIOLET)
+        .min_size(egui::vec2(240.0, 30.0));
+        let resp = ui.add_enabled(editable && problems.is_empty(), begin);
+        if !problems.is_empty() {
+            resp.on_disabled_hover_text(problems.join("\n"));
+        } else if resp.clicked() {
             c.run_estimate();
             c.confirm_start = matches!(c.estimate, Some(Ok(_)));
             if let Some(Err(e)) = &c.estimate {
@@ -673,45 +1089,57 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
             }
         }
     });
+    if editable && !problems.is_empty() {
+        ui.label(RichText::new(format!("Before starting: {}", problems.join(" · "))).color(AMBER));
+    }
 
     if let Some(est) = &c.estimate {
-        glass_card().show(ui, |ui| match est {
+        wide_card(ui, |ui| match est {
             Ok(e) => {
                 ui.label(
                     RichText::new(
-                        "Planning estimate (arithmetic from file headers — not a measurement)",
+                        "Planning estimate — arithmetic from file headers, not a measurement",
                     )
                     .color(CYAN),
                 );
+                let needed = e
+                    .estimated_artifact_bytes
+                    .saturating_add(e.estimated_peak_scratch_bytes);
                 ui.horizontal_wrapped(|ui| {
                     metric_tile(
                         ui,
                         "Source",
                         &gib(e.source_bytes),
-                        &format!("{} params", e.parameters),
+                        &format!("{} parameters", group_digits(e.parameters)),
                         CYAN,
                     );
                     metric_tile(
                         ui,
                         "Artifacts (est.)",
                         &gib(e.estimated_artifact_bytes),
-                        "sum of profiles",
+                        "sum of selected profiles",
                         ULTRAVIOLET,
                     );
                     metric_tile(
                         ui,
                         "Peak scratch (est.)",
                         &gib(e.estimated_peak_scratch_bytes),
-                        "largest profile",
+                        "largest single profile",
                         AMETHYST,
                     );
                     metric_tile(
                         ui,
-                        "Output volume free",
-                        &e.output_volume_free_bytes.map_or("unknown".into(), gib),
-                        "measured now",
-                        EMERALD,
+                        "Storage needed (est.)",
+                        &gib(needed),
+                        "artifacts + peak scratch",
+                        AMBER,
                     );
+                    let (free, sub, col) = match e.output_volume_free_bytes {
+                        Some(f) if f < needed => (gib(f), "free now — insufficient", CRIMSON),
+                        Some(f) => (gib(f), "free now on output volume", EMERALD),
+                        None => ("unknown".into(), "volume not detected", TEXT_MUTED),
+                    };
+                    metric_tile(ui, "Output volume", &free, sub, col);
                     metric_tile(ui, "Host RAM", &gib(e.host_total_ram_bytes), "total", AMBER);
                 });
                 for w in &e.warnings {
@@ -719,25 +1147,92 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
                 }
             }
             Err(e) => {
-                ui.label(RichText::new(e).color(CRIMSON));
+                ui.label(RichText::new(format!("Cannot estimate: {e}")).color(CRIMSON));
             }
         });
     }
 
     if c.confirm_start {
         accent_card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             ui.label(
-                RichText::new(format!(
-                    "Start \"{}\" with {} profile(s)? Long campaigns can run for many hours; \
-                     you can cancel at any time and resume later.",
-                    c.name.trim(),
-                    c.selected.len()
-                ))
-                .color(TEXT_PRIMARY),
+                RichText::new("Confirm research campaign")
+                    .color(TEXT_PRIMARY)
+                    .strong()
+                    .size(14.5),
+            );
+            let labels: Vec<String> = research_profiles()
+                .into_iter()
+                .filter(|p| c.selected.contains(&p.key))
+                .map(|p| p.label)
+                .collect();
+            let opt = |b: bool| if b { "yes" } else { "no" };
+            let rows = [
+                ("Name", c.name.trim().to_owned()),
+                ("Source", c.source.trim().to_owned()),
+                ("Output folder", c.output_root.trim().to_owned()),
+                (
+                    "Profiles",
+                    format!("{} — {}", labels.len(), labels.join(", ")),
+                ),
+                (
+                    "Backend / KV cache",
+                    format!("{} / {}", c.backend, c.kv_cache),
+                ),
+                (
+                    "Evaluation",
+                    format!(
+                        "streaming reference: {} · GPTQ calibration: {}",
+                        opt(c.streaming_reference),
+                        opt(c.calibrate)
+                    ),
+                ),
+                (
+                    "Benchmarks",
+                    if c.run_benchmarks {
+                        format!(
+                            "{} (max {} tokens)",
+                            c.benchmark_suite, c.max_generation_tokens
+                        )
+                    } else {
+                        "not run".into()
+                    },
+                ),
+                (
+                    "Resources",
+                    format!(
+                        "{} threads · min free RAM {:.1} GiB · max temp {} · checkpoints {}",
+                        c.max_threads,
+                        c.min_free_ram_gib,
+                        if c.max_temp_gib.trim().is_empty() {
+                            "engine default".into()
+                        } else {
+                            format!("{} GiB", c.max_temp_gib.trim())
+                        },
+                        opt(c.use_checkpoints)
+                    ),
+                ),
+            ];
+            egui::Grid::new("campaign_confirm")
+                .num_columns(2)
+                .spacing([14.0, 4.0])
+                .show(ui, |ui| {
+                    for (k, v) in rows {
+                        ui.label(RichText::new(k).color(TEXT_MUTED));
+                        ui.label(RichText::new(v).color(TEXT_PRIMARY));
+                        ui.end_row();
+                    }
+                });
+            ui.label(
+                RichText::new(
+                    "Long campaigns can run for many hours. You can cancel at any time and \
+                     resume later; verified work is reused.",
+                )
+                .color(TEXT_MUTED),
             );
             ui.horizontal(|ui| {
                 if ui
-                    .button(RichText::new("Confirm and start").color(EMERALD))
+                    .button(RichText::new("Confirm and start").color(EMERALD).strong())
                     .clicked()
                 {
                     c.confirm_start = false;
@@ -749,6 +1244,18 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
             });
         });
     }
+}
+
+fn group_digits(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn show_progress(app: &mut QmlDesktopApp, ui: &mut egui::Ui, _ctx: &egui::Context) {

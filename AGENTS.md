@@ -37,6 +37,19 @@ Follow [docs/GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md) 
 - Preserve the exact permanent dedication as the final README section. CI and release validation must enforce documentation compliance and memorial integrity.
 - Do not weaken this rule without explicit owner authorization AND clarification from GitHub Support.
 
+## Permanent attribution policy — owner directive
+
+These rules apply to every future development agent and contributor tool.
+
+- Public founder attribution belongs exclusively to **ShamelesAbyss**. Never present an AI agent, assistant or tool vendor as an author, founder, maintainer, collaborator or contributor of this project.
+- Do not add optional AI-agent `Co-authored-by` trailers to commits. Where an agent platform makes a trailer mandatory and cannot be disabled, include only that required trailer, once, and keep such commits few and consolidated.
+- Do not insert promotional agent or vendor footers, links or "created with" lines into pull requests, issues, comments, release notes or documentation.
+- Do not add agent or vendor branding to the application, the README, release notes, artwork or generated reports.
+- Commit with the owner's authorized Git identity where the platform permits it.
+- Do not add any agent account as a repository collaborator or Hugging Face contributor.
+- Never rewrite or amend historical commits, force-push, delete branches, move or modify tags, or edit published releases without explicit owner authorization.
+- The memorial dedication to **Ashlan Haley Rapponotti** is permanent and non-negotiable: preserve it byte-for-byte in `README.md` and `RELEASE_NOTES.md`, and keep every automated memorial check (repository policy, CI and release validation) enabled and unweakened.
+
 ## Architecture and coding conventions
 
 - Keep parsers and numerical kernels independently testable and free of CLI presentation concerns. Return descriptive errors for untrusted input; do not panic on malformed files.

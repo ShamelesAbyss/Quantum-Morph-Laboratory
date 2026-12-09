@@ -278,7 +278,10 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
         accent_card().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("WELCOME TO PROJECT CHIMERA — HYBRID INTELLIGENCE")
+                    RichText::new(format!(
+                        "WELCOME TO QUANTUM MORPH LABORATORY — {}",
+                        qml_core::release::identity_label()
+                    ))
                         .color(EMERALD)
                         .size(12.5)
                         .strong(),
@@ -2665,6 +2668,79 @@ pub fn show_system_observatory(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: 
     if app.fullscreen_3d {
         return;
     }
+    ui.add_space(10.0);
+
+    // Measured frame timing (bounded window) and a shareable diagnostics report.
+    glass_card().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(
+            RichText::new("FRAME TIMING & DIAGNOSTICS")
+                .color(CYAN)
+                .size(12.0)
+                .strong(),
+        );
+        let build = app.frame_stats.build();
+        let interval = app.frame_stats.interval();
+        let fmt = |p: Option<crate::frame_stats::Percentiles>| {
+            p.map_or_else(
+                || "no samples yet".to_owned(),
+                |p| {
+                    format!(
+                        "median {:.2} ms · p95 {:.2} ms · p99 {:.2} ms · max {:.2} ms",
+                        p.median_ms, p.p95_ms, p.p99_ms, p.max_ms
+                    )
+                },
+            )
+        };
+        egui::Grid::new("frame_timing_grid")
+            .num_columns(2)
+            .spacing([14.0, 4.0])
+            .show(ui, |ui| {
+                ui.label(RichText::new("UI build time (CPU)").color(TEXT_MUTED))
+                    .on_hover_text("Time spent building each frame inside the UI update.");
+                ui.label(RichText::new(fmt(build)).color(TEXT_PRIMARY).monospace());
+                ui.end_row();
+                ui.label(RichText::new("Frame interval").color(TEXT_MUTED))
+                    .on_hover_text(
+                        "Wall time between frames. The UI repaints on demand, so idle time is \
+                         included; it reflects frame rate only while something animates.",
+                    );
+                ui.label(RichText::new(fmt(interval)).color(TEXT_PRIMARY).monospace());
+                ui.end_row();
+                ui.label(RichText::new("Window").color(TEXT_MUTED));
+                ui.label(
+                    RichText::new(format!("last {} frames", build.map_or(0, |p| p.samples)))
+                        .color(TEXT_PRIMARY),
+                );
+                ui.end_row();
+                ui.label(RichText::new("VRAM").color(TEXT_MUTED));
+                ui.label(
+                    RichText::new("unavailable — WGPU does not report VRAM capacity or usage")
+                        .color(TEXT_MUTED),
+                );
+                ui.end_row();
+            });
+        if ui
+            .button("Copy diagnostics report")
+            .on_hover_text(
+                "Copies hardware, engine version and frame timing as plain text. No host name, \
+                 user name or file paths are included.",
+            )
+            .clicked()
+        {
+            let text = crate::diagnostics::report(&crate::diagnostics::DiagnosticsInput {
+                hardware: &app.hardware,
+                wgpu_ready: app.wgpu_ready,
+                frame_build: build,
+                frame_interval: interval,
+                app_volume_free_bytes: qml_campaign::source::volume_free_bytes(
+                    &crate::state::app_data_dir(),
+                ),
+            });
+            ctx.copy_text(text);
+            app.log("Diagnostics report copied to the clipboard.");
+        }
+    });
     ui.add_space(10.0);
 
     // PROJECT PRISM Graphics Quality Presets & Controls (persisted cleanly)

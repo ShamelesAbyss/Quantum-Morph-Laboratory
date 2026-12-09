@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod campaigns;
 mod prism;
 mod qsynapse;
 mod state;
@@ -248,6 +249,7 @@ pub struct QmlDesktopApp {
     pub infer_stats: Option<(usize, f64, f64)>,
     pub infer_fidelity: Option<qml_runtime::InferenceComparison>,
     pub qsynapse: qsynapse::QSynapseState,
+    pub campaigns: campaigns::CampaignUi,
 
     // Q-Behavior Observatory state
     pub behavior_intervention_layer: usize,
@@ -412,6 +414,7 @@ impl QmlDesktopApp {
             infer_stats: None,
             infer_fidelity: None,
             qsynapse: qsynapse::QSynapseState::default(),
+            campaigns: campaigns::CampaignUi::default(),
 
             behavior_intervention_layer: 0,
             behavior_report: None,

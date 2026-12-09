@@ -16,6 +16,7 @@ egui_plot = "0.31"
 png = "0.18"
 wgpu = "24"
 qml-behavior = { path = "../qml-behavior" }
+qml-campaign = { path = "../qml-campaign" }
 qml-core = { path = "../qml-core" }
 qml-forge = { path = "../qml-forge" }
 qml-format = { path = "../qml-format" }

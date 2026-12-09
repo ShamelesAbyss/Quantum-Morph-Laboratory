@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 
 const LOG_TAIL_LINES: usize = 400;
 
-/// Locate the `qml` CLI next to the running executable (desktop and CLI ship side by side).
+/// Locate the `qml` CLI next to the running executable (desktop and CLI ship side by side),
+/// falling back to `PATH`.
 pub fn locate_qml_executable() -> Option<PathBuf> {
     let name = if cfg!(windows) { "qml.exe" } else { "qml" };
     let exe = std::env::current_exe().ok()?;
@@ -33,6 +34,9 @@ pub fn locate_qml_executable() -> Option<PathBuf> {
     // `cargo test` places binaries one level above `deps/`.
     if let Some(up) = dir.parent() {
         candidates.push(up.join(name));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        candidates.extend(std::env::split_paths(&path).map(|d| d.join(name)));
     }
     candidates.into_iter().find(|p| p.is_file())
 }

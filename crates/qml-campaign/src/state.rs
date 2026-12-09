@@ -589,7 +589,7 @@ pub fn list_campaigns(root: &Path, assume_no_live_runner: bool) -> Vec<CampaignS
             CampaignSummary::from_state(&s)
         })
         .collect();
-    out.sort_by(|a, b| b.created_unix.cmp(&a.created_unix));
+    out.sort_by_key(|a| std::cmp::Reverse(a.created_unix));
     out
 }
 

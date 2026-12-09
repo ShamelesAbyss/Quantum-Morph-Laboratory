@@ -1249,6 +1249,22 @@ pub fn show_qforge(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Conte
         Some(("MORPHOGENESIS CHAMBER", ULTRAVIOLET)),
     );
 
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut app.campaigns.open, false, "SINGLE ARTIFACT FORGE");
+        ui.selectable_value(
+            &mut app.campaigns.open,
+            true,
+            RichText::new("ADVANCED RESEARCH CAMPAIGNS")
+                .color(CYAN)
+                .strong(),
+        );
+    });
+    ui.add_space(6.0);
+    if app.campaigns.open {
+        crate::campaigns::show(app, ui, ctx);
+        return;
+    }
+
     let time_sec = app.start_time.elapsed().as_secs_f32();
     let dt = (1.0 / app.smoothed_fps.max(15.0)).clamp(0.004, 0.05);
     let (cr, shared_l) = app.forge_report.as_ref().map_or((None, 0), |(r, _)| {

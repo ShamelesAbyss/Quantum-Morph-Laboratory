@@ -2624,6 +2624,7 @@ dependencies = [
  "egui_plot",
  "png",
  "qml-behavior",
+ "qml-campaign",
  "qml-core",
  "qml-forge",
  "qml-format",

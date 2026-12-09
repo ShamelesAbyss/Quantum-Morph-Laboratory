@@ -194,6 +194,22 @@ pub fn inspect_source(
     })
 }
 
+/// Header-only scan (no hashing, no payload reads): `(total_bytes, total_parameters, files)`.
+pub fn quick_scan(source: &Path) -> Result<(u64, u64, usize), String> {
+    let files = resolve_source_files(source)?;
+    let (mut bytes, mut params) = (0u64, 0u64);
+    for f in &files {
+        let file = std::fs::File::open(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let meta = qml_model::inspect_safetensors(std::io::BufReader::new(file))
+            .map_err(|e| format!("{}: {e}", f.display()))?;
+        bytes = bytes.saturating_add(meta.file_bytes);
+        for t in &meta.tensors {
+            params = params.saturating_add(t.shape.iter().product::<u64>());
+        }
+    }
+    Ok((bytes, params, files.len()))
+}
+
 /// Run the native runtime admission check on `config.json`.
 pub fn admit_architecture(config_json: &Path) -> AdmissionReport {
     let bytes = match std::fs::read(config_json) {

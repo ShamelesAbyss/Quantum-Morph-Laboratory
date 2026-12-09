@@ -30,6 +30,26 @@ This work ran in a cloud sandbox (Linux, 2 cores), with GitHub Actions on Window
 | 11 | Observatory diagnostics report without identifiers | Implemented and unit-tested | `crates/qml-desktop/src/diagnostics.rs` |
 | 15 | 24B CRC-32 | **Still awaiting local confirmation**; not claimed resolved | `docs/incidents/2026-12-24B-CRC32.md` |
 
+### Release evidence (`v0.10.1`)
+- Commit `e0003d6` on `main`. Rust CI run 48271443370 passed (Windows, Linux, dependency policy). Release run 48272931900 passed (build, assemble, publish, verify-public).
+- The public release `v0.10.1 | CONVERGENCE: Refinement` is non-draft and marked latest, with 6 assets. An anonymous download passed `sha256sum -c` for every file.
+- Local gates before tagging: `cargo fmt --check`, workspace `clippy -D warnings`, workspace tests (275 passed, 6 ignored, before the Q-Core patch; affected crates re-run after it: 90 passed), `cargo deny check`, `repository_policy`, `release_contract validate`.
+
+### Next agent: start here
+1. Read `AGENTS.md`, especially the permanent attribution policy and memorial protection. Work on `main` only. Never rewrite history or edit published releases.
+2. Owner-only validation is pending (`docs/LOCAL_VALIDATION_GUIDE.md` §4–6, §11):
+   - visual check of the campaign form at 1440p, on a small screen and at high DPI
+   - GPU CPU-vs-hybrid timings
+   - 24B CRC-32 re-run
+   - re-running the Q-Core timing harness on the owner CPU
+3. Deferred engineering, in suggested order:
+   - running both benchmark suites in one campaign (needs a per-suite result map in `ProfileRecord` and the reports)
+   - tied embedding/head allocation (design sketch in `research/VELOCITY_GPTQ_BLOCK_EXPERIMENT.md` §8; changes shipped allocations, so it needs an end-to-end KL check)
+   - GPTQ block-size ablation on real activations
+   - further Q-Core work: FP16 lookup table, INT4 nibble pairs, per-token allocations, prefill (`research/VELOCITY_QCORE_CPU_PERF.md`)
+   - MoE routing calibration and the Pass-1 vs Pass-2 study
+4. A `v0.11.0 | PROJECT VELOCITY` release is justified only after substantial, validated improvements. Update `RELEASE_TITLE` and `PROJECT` in `crates/qml-core/src/release.rs` with the version bump.
+
 ---
 
 ---

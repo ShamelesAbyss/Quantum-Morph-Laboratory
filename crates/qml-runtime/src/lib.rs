@@ -2315,7 +2315,9 @@ impl QCoreModel {
                         .map(|e| {
                             (
                                 LayerCalibrationAccumulator::new(
-                                    format!("model.layers.{l}.feed_forward.experts.{e}.w2.weight"),
+                                    format!(
+                                        "{lang_prefix}.layers.{l}.feed_forward.experts.{e}.w2.weight"
+                                    ),
                                     moe_inter,
                                     bs,
                                 ),

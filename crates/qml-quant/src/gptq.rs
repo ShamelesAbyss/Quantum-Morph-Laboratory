@@ -261,7 +261,11 @@ impl ModelCalibrationProfile {
                     }
                     acc.calibration_tokens = acc.calibration_tokens.max(shard.calibration_tokens);
                     for (name, stats) in shard.layers {
-                        acc.layers.insert(name, stats);
+                        // A tensor present in two shards is ambiguous: refuse rather than let
+                        // file order silently pick one Hessian.
+                        if acc.layers.insert(name, stats).is_some() {
+                            return Err(invalid("duplicate tensor across calibration shards"));
+                        }
                     }
                 }
             }
@@ -537,6 +541,71 @@ impl ModelCalibrationProfile {
     }
 }
 
+/// Rotate the symmetric covariance block `H` of columns `[block_col_offset, block_col_offset + n)`
+/// into the coordinates of the forward transform [`apply_hadamard_forward`] applied to rows of
+/// length `total_cols`: `H' = Q_B H Q_Bᵀ`, where `Q_B` is the restriction of the block-diagonal
+/// transform to this column range.
+///
+/// Columns inside complete Hadamard blocks receive `H_b · S`; trailing columns
+/// (`total_cols % hadamard.block_size`) are sign-flipped only, so they receive `S H S`
+/// (`h'_ij = s_i s_j h_ij`). Returns `None` when the range straddles a Hadamard block boundary,
+/// in which case no exact block-local rotation exists and callers must refuse the layout.
+pub fn rotate_hessian_segment_hadamard(
+    h_block: &[f64],
+    n: usize,
+    hadamard: HadamardSpec,
+    block_col_offset: usize,
+    total_cols: usize,
+) -> Option<Vec<f64>> {
+    if !hadamard.is_enabled() {
+        return Some(h_block.to_vec());
+    }
+    let hb = hadamard.block_size;
+    let end = block_col_offset + n;
+    let full_end = (total_cols / hb) * hb;
+    if h_block.len() != n * n || end > total_cols || !block_col_offset.is_multiple_of(hb) {
+        return None;
+    }
+    // The range must cover whole Hadamard blocks, except that it may end in the sign-only tail.
+    let rotated_end = end.min(full_end);
+    if rotated_end > block_col_offset && !(rotated_end - block_col_offset).is_multiple_of(hb) {
+        return None;
+    }
+    let all = crate::resonance::hadamard_signs(end, hadamard.seed);
+    let signs = &all[block_col_offset..end];
+    let rotated = rotated_end.saturating_sub(block_col_offset);
+    let apply = |row: &mut [f64]| {
+        for (v, &s) in row.iter_mut().zip(signs) {
+            *v *= s;
+        }
+        for chunk in row[..rotated].chunks_exact_mut(hb) {
+            crate::resonance::fwht_in_place(chunk);
+        }
+    };
+    // M = H Qᵀ (rows), then Q M (rows of the transpose).
+    let mut m = h_block.to_vec();
+    for r in 0..n {
+        apply(&mut m[r * n..(r + 1) * n]);
+    }
+    let mut t = vec![0.0_f64; n * n];
+    for r in 0..n {
+        for c in 0..n {
+            t[c * n + r] = m[r * n + c];
+        }
+    }
+    for r in 0..n {
+        apply(&mut t[r * n..(r + 1) * n]);
+    }
+    for r in 0..n {
+        for c in (r + 1)..n {
+            let avg = 0.5 * (t[r * n + c] + t[c * n + r]);
+            t[r * n + c] = avg;
+            t[c * n + r] = avg;
+        }
+    }
+    Some(t)
+}
+
 /// Rotate a symmetric `n × n` covariance block `H` into Hadamard coordinates `Q H Qᵀ`,
 /// where `Q` is the exact orthogonal forward transform [`apply_hadamard_forward`] on `block_offset`.
 pub fn rotate_hessian_block_hadamard(
@@ -609,7 +678,7 @@ fn build_gptq_block_plans(
     stats: &LayerCalibrationStats,
     hadamard: HadamardSpec,
     damp_percent: f64,
-) -> Vec<GptqBlockPlan> {
+) -> Result<Vec<GptqBlockPlan>, MatrixError> {
     let bs = stats.block_size;
     let num_blocks = cols.div_ceil(bs);
     let mut plans = Vec::with_capacity(num_blocks);
@@ -620,8 +689,15 @@ fn build_gptq_block_plans(
         let raw_h = stats.hessian_blocks.get(b).filter(|v| v.len() == len * len);
 
         let h_rot = match raw_h {
-            Some(hb) if hadamard.is_enabled() && len == hadamard.block_size => {
-                rotate_hessian_block_hadamard(hb, len, hadamard, start)
+            Some(hb) if hadamard.is_enabled() => {
+                rotate_hessian_segment_hadamard(hb, len, hadamard, start, cols).ok_or(
+                    // Calibration blocks must align with Hadamard blocks; otherwise the GPTQ
+                    // solver would optimise in the wrong coordinates.
+                    MatrixError::DimensionMismatch {
+                        expected: hadamard.block_size,
+                        actual: bs,
+                    },
+                )?
             }
             Some(hb) => hb.clone(),
             None => {
@@ -658,7 +734,7 @@ fn build_gptq_block_plans(
             u_chol,
         });
     }
-    plans
+    Ok(plans)
 }
 
 /// Compute upper-triangular Cholesky `U` of `(H + λ I)^{-1}` such that `Uᵀ U = (H + λ I)^{-1}`
@@ -923,7 +999,7 @@ pub fn quantize_int3_gptq(
     let rows = matrix.rows();
     let cols = matrix.cols();
     let rotated = rotate_rows_helper(matrix, hadamard);
-    let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent);
+    let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent)?;
     let bs = stats.block_size;
     let gpr = cols.div_ceil(group_size);
     let prb = cols.div_ceil(8) * 3;
@@ -1035,7 +1111,7 @@ pub fn quantize_int2_gptq(
     let rows = matrix.rows();
     let cols = matrix.cols();
     let rotated = rotate_rows_helper(matrix, hadamard);
-    let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent);
+    let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent)?;
     let bs = stats.block_size;
     let gpr = cols.div_ceil(group_size);
     let prb = cols.div_ceil(4);
@@ -1135,7 +1211,7 @@ pub fn quantize_ternary_gptq(
     let rows = matrix.rows();
     let cols = matrix.cols();
     let rotated = rotate_rows_helper(matrix, hadamard);
-    let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent);
+    let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent)?;
     let bs = stats.block_size;
     let gpr = cols.div_ceil(group_size);
     let prb = cols.div_ceil(5);
@@ -1308,7 +1384,7 @@ pub fn quantize_int4_sym_gptq(
     }
     let rows = matrix.rows();
     let cols = matrix.cols();
-    let plans = build_gptq_block_plans(cols, stats, HadamardSpec::NONE, damp_percent);
+    let plans = build_gptq_block_plans(cols, stats, HadamardSpec::NONE, damp_percent)?;
     let bs = stats.block_size;
 
     // Collect per-column activation weights for weighted symmetric scale fitting
@@ -1421,7 +1497,7 @@ pub fn fit_vq_calibrated(
     let rows = matrix.rows();
     let cols = matrix.cols();
     let rotated = rotate_rows_helper(matrix, hadamard);
-    let plans = build_gptq_block_plans(cols, stats, hadamard, 0.01);
+    let plans = build_gptq_block_plans(cols, stats, hadamard, 0.01)?;
     let bs = stats.block_size;
     let mut col_weights = vec![1.0_f64; cols];
     for (b, plan) in plans.iter().enumerate() {
@@ -1835,6 +1911,45 @@ mod tests {
     }
 
     #[test]
+    fn hadamard_segment_rotation_is_exact_for_tail_and_aligned_blocks() {
+        // Audit B1: tail columns (cols % 64) are sign-flipped by the forward transform, so the
+        // matching Hessian rotation is S H S; stats blocks that are multiples of the Hadamard
+        // block rotate per sub-block; misaligned layouts are refused.
+        let had = HadamardSpec::new(64, 0x51DE_CAFE);
+        for (cols, stats_bs) in [(96usize, 64usize), (160, 64), (160, 128), (192, 128)] {
+            let samples = correlated_activation_samples(cols, 40, cols as u64);
+            let stats = LayerCalibrationStats::from_samples("t", &samples, stats_bs).unwrap();
+            for x in samples.iter().take(4) {
+                let mut x_rot = x.clone();
+                apply_hadamard_forward(&mut x_rot, 64, had.seed);
+                for (b, hb) in stats.hessian_blocks.iter().enumerate() {
+                    let start = b * stats_bs;
+                    let n = (cols - start).min(stats_bs);
+                    let h_rot = rotate_hessian_segment_hadamard(hb, n, had, start, cols)
+                        .expect("aligned layout must rotate");
+                    let (mut q0, mut q1) = (0.0_f64, 0.0_f64);
+                    for i in 0..n {
+                        for j in 0..n {
+                            q0 += x[start + i] * hb[i * n + j] * x[start + j];
+                            q1 += x_rot[start + i] * h_rot[i * n + j] * x_rot[start + j];
+                        }
+                    }
+                    assert!(
+                        (q0 - q1).abs() / q0.abs().max(1.0) < 1e-10,
+                        "cols={cols} bs={stats_bs} block={b}: {q0} vs {q1}"
+                    );
+                }
+            }
+        }
+        let samples = correlated_activation_samples(96, 8, 3);
+        let stats = LayerCalibrationStats::from_samples("t", &samples, 32).unwrap();
+        assert!(
+            rotate_hessian_segment_hadamard(&stats.hessian_blocks[0], 32, had, 0, 96).is_none(),
+            "a calibration block smaller than the Hadamard block has no exact local rotation"
+        );
+    }
+
+    #[test]
     fn gptq_hadamard_strictly_beats_weight_only_on_output_activation_error() {
         let rows = 64;
         let cols = 128;
@@ -1968,6 +2083,10 @@ mod aegis_calibration_tests {
         assert_eq!(merged.layers.len(), 2);
         assert!(merged.get("layer0.q").is_some());
         assert!(merged.get("layer1.k").is_some());
+        // A tensor duplicated across shards is ambiguous and must be refused.
+        p1.save_verified(&dir.join("c.qcal"), &id).unwrap();
+        let err = ModelCalibrationProfile::load_sharded_dir(&dir).unwrap_err();
+        assert!(err.to_string().contains("duplicate"), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
     fn sharding_fixture() -> ModelCalibrationProfile {

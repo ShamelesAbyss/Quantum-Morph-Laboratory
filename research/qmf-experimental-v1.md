@@ -31,4 +31,4 @@ All integers and IEEE-754 floating-point values are little-endian.
 
 ## Safety Invariants
 
-Parsers enforce strict bounds (`manifest_len <= 16 MiB`, total size `<= 256 MiB`), checked integer arithmetic, exact file length match, zero reserved bits, valid UTF-8 manifest JSON, duplicate tensor/latent rejection, valid shared latent ID resolution, finite floating-point checks, per-blob CRC-32 verification, and whole-file CRC-32 verification.
+Parsers enforce strict bounds (`manifest_len <= 16 MiB`, total size `<= 64 GiB` by default (`DEFAULT_QMF_V1_MAX_FILE_BYTES`, `crates/qml-format/src/v1.rs`)), checked integer arithmetic, exact file length match, zero reserved bits, valid UTF-8 manifest JSON, duplicate tensor/latent rejection, valid shared latent ID resolution, finite floating-point checks, per-blob CRC-32 verification, and whole-file CRC-32 verification.

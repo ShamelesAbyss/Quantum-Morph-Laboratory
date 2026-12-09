@@ -35,7 +35,7 @@ Source: `research/qmf-experimental-v1.md`, `crates/qml-format/src/v1.rs`.
 - Layout: 32-byte header (magic `QMF\0`, version 1, little-endian flag, `manifest_len ≤ 16 MiB`, `payload_len`, zero reserved), then a canonical UTF-8 JSON manifest, contiguous payload blobs addressed by `(offset, len, crc32)`, and a whole-file CRC-32 trailer.
 - Representations: dense f32/f16/bf16, INT8/INT4 groups, INT3/INT2 asymmetric groups with f16 scale+min, packed ternary (5 trits/byte), VQ/RVQ codebooks, low-rank error adapters (ECHO), RMQ shared latents.
 - Safety: checked arithmetic, exact length match, duplicate-name rejection, bounded streaming reads.
-- Editorial TODO: `research/qmf-experimental-v1.md` still states a total-size bound of 256 MiB, but the code default is `DEFAULT_QMF_V1_MAX_FILE_BYTES = 64 GiB` (`crates/qml-format/src/v1.rs:34`). The specification should be reconciled before the manuscript cites it.
+- Resolved in v0.10.0: `research/qmf-experimental-v1.md` now states the code default total-size bound `DEFAULT_QMF_V1_MAX_FILE_BYTES = 64 GiB`.
 - Complete bpp definition: \(8 \times\) total file bytes / parameter count, including scales, codebooks, adapters, FP32 one-dimensional tensors, manifest and CRC (`crates/qml-quant/src/lib.rs:67-72`; `experiments/exp-006-event-horizon-wave3-7b-sub2bit.toml`, `complete_byte_accounting`).
 
 ## 3. Quantization methodology

@@ -4,7 +4,7 @@ mod serve_cli;
 use qml_core::{DenseMatrix, DeterministicRng};
 use qml_forge::{
     ForgeControl, ForgeResourcePolicy, TransformStrategy, compare_safetensors_and_qmf,
-    forge_path_to_file_atomic, forge_path_to_file_atomic_with_options, forge_safetensors_to_qmf,
+    forge_path_to_file_atomic_with_options, forge_safetensors_to_qmf,
 };
 use qml_format::{QmfArchiveV1, QmfBudget, QmfFileReader, QmfRankOne, peek_qmf_version};
 use qml_genesis::{GenesisConfig, run_genesis};
@@ -933,6 +933,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
     let mut seed = 42_u64;
     let mut json = false;
     let mut construction = qml_format::DiskBuildOptions::default();
+    let mut scratch_explicit = false;
     let mut overwrite = false;
     let mut max_threads = ForgeResourcePolicy::safe_default_threads();
     let mut min_free_ram_bytes: Option<u64> = None;
@@ -946,6 +947,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
                     return ExitCode::from(2);
                 };
                 construction.scratch_directory = PathBuf::from(path);
+                scratch_explicit = true;
                 i += 2;
             }
             "--overwrite" => {
@@ -1247,6 +1249,11 @@ fn run_morph(args: Vec<String>) -> ExitCode {
         })),
         ..ForgeControl::default()
     };
+    if !scratch_explicit {
+        // Stage multi-GiB scratch payloads on the output volume, not the system temp volume.
+        construction.scratch_directory =
+            qml_format::DiskBuildOptions::for_output(&output).scratch_directory;
+    }
     let report = match forge_path_to_file_atomic_with_options(
         &source,
         &output,
@@ -2363,6 +2370,152 @@ fn ladder_keeps_evaluation_and_generation_rates_separate() {
     assert_eq!(ladder_throughput(30, 6.0, None), (5.0, None));
 }
 
+/// Resource governance shared by every heavyweight `resonance-ladder` stage (forge scratch,
+/// worker threads, host-RAM floor, checkpoints, and construction limits).
+#[derive(Default)]
+struct LadderResources {
+    scratch_dir: Option<PathBuf>,
+    max_threads: Option<usize>,
+    min_free_ram_bytes: Option<u64>,
+    checkpoint_dir: Option<PathBuf>,
+    limits: qml_format::ArtifactLimits,
+    progress: bool,
+}
+
+impl LadderResources {
+    /// Consume a resource option at `args[*i]` (advancing past its value). Returns `Ok(false)`
+    /// when the argument is not a resource option.
+    fn parse_option(&mut self, args: &[String], i: &mut usize) -> Result<bool, String> {
+        let flag = args[*i].as_str();
+        let value = |i: &mut usize| -> Result<String, String> {
+            *i += 1;
+            args.get(*i)
+                .cloned()
+                .ok_or_else(|| format!("{flag} requires a value"))
+        };
+        let bytes = |v: String| -> Result<u64, String> {
+            v.parse::<u64>()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or_else(|| format!("{flag} requires a positive byte count"))
+        };
+        let gib = |v: String| -> Result<u64, String> {
+            v.parse::<f64>()
+                .ok()
+                .filter(|g| g.is_finite() && *g >= 0.0)
+                .map(|g| (g * 1024.0 * 1024.0 * 1024.0) as u64)
+                .ok_or_else(|| format!("{flag} requires a non-negative number of GiB"))
+        };
+        match flag {
+            "--scratch-dir" => self.scratch_dir = Some(PathBuf::from(value(i)?)),
+            "--checkpoint-dir" => self.checkpoint_dir = Some(PathBuf::from(value(i)?)),
+            "--progress" => self.progress = true,
+            "--max-threads" => {
+                self.max_threads = Some(
+                    value(i)?
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .ok_or("--max-threads requires a positive integer")?,
+                );
+            }
+            "--min-free-ram-gib" => self.min_free_ram_bytes = Some(gib(value(i)?)?),
+            "--max-temp-gib" => {
+                self.limits.max_temporary_bytes = gib(value(i)?)?.max(1);
+            }
+            "--max-temp-bytes" => self.limits.max_temporary_bytes = bytes(value(i)?)?,
+            "--max-builder-memory-bytes" => self.limits.max_resident_bytes = bytes(value(i)?)?,
+            "--max-tensor-bytes" => self.limits.max_tensor_bytes = bytes(value(i)?)?,
+            "--max-artifact-bytes" => self.limits.max_artifact_bytes = bytes(value(i)?)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn threads(&self) -> usize {
+        self.max_threads
+            .unwrap_or_else(ForgeResourcePolicy::safe_default_threads)
+    }
+
+    /// Bound the process-wide Rayon pool used by streaming calibration, reference evaluation and
+    /// benchmarks; forge stages additionally build their own bounded pools.
+    fn install_global_thread_limit(&self) -> Result<(), String> {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(self.threads())
+            .build_global()
+            .map_err(|e| format!("cannot bound worker threads: {e}"))
+    }
+
+    fn disk_options(&self, output: &std::path::Path) -> qml_format::DiskBuildOptions {
+        let mut options = qml_format::DiskBuildOptions::for_output(output);
+        if let Some(dir) = &self.scratch_dir {
+            options.scratch_directory = dir.clone();
+        }
+        options.limits = self.limits.clone();
+        options
+    }
+
+    fn control(&self, source_bytes: u64, label: &str, json: bool) -> ForgeControl {
+        let adaptive = ForgeResourcePolicy::adaptive_for_source(source_bytes);
+        let resources = ForgeResourcePolicy {
+            max_threads: self.threads(),
+            min_free_ram_bytes: self
+                .min_free_ram_bytes
+                .unwrap_or(adaptive.min_free_ram_bytes),
+            checkpoint_dir: self
+                .checkpoint_dir
+                .as_ref()
+                .map(|d| d.join(label.to_lowercase())),
+        };
+        let show = self.progress || !json;
+        let last = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+        let label = label.to_owned();
+        ForgeControl {
+            resources,
+            on_telemetry: Some(std::sync::Arc::new(move |t| {
+                let bucket = (t.percent / 5.0) as usize;
+                let prev = last.swap(bucket, std::sync::atomic::Ordering::Relaxed);
+                if show && (prev != bucket || t.pressure_warning || t.paused) {
+                    eprintln!(
+                        "  [forge {label} {:.1}% | {}/{} | threads={} | RAM {:.2}/{:.2} GiB free | {}] {} ({})",
+                        t.percent,
+                        t.completed_tensors,
+                        t.total_tensors,
+                        t.max_threads,
+                        t.host_free_ram_bytes as f64 / 1_073_741_824.0,
+                        t.host_total_ram_bytes as f64 / 1_073_741_824.0,
+                        t.checkpoint_status,
+                        t.stage,
+                        t.tensor_name,
+                    );
+                }
+            })),
+            ..ForgeControl::default()
+        }
+    }
+
+    fn describe(&self, out: &std::path::Path) -> String {
+        let scratch = self
+            .scratch_dir
+            .clone()
+            .unwrap_or_else(|| qml_format::DiskBuildOptions::for_output(out).scratch_directory);
+        format!(
+            "threads={} min_free_ram={} scratch={} checkpoints={} max_temp={:.1} GiB",
+            self.threads(),
+            self.min_free_ram_bytes
+                .map_or("adaptive".to_owned(), |b| format!(
+                    "{:.1} GiB",
+                    b as f64 / 1_073_741_824.0
+                )),
+            scratch.display(),
+            self.checkpoint_dir
+                .as_ref()
+                .map_or("disabled".to_owned(), |d| d.display().to_string()),
+            self.limits.max_temporary_bytes as f64 / 1_073_741_824.0,
+        )
+    }
+}
+
 fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     let mut synthetic = false;
     let mut model_path: Option<PathBuf> = None;
@@ -2378,9 +2531,21 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     let mut streaming_ref = false;
     let mut kv_mode = qml_runtime::KvCacheMode::Fp64;
     let mut json = false;
+    let mut resources = LadderResources::default();
 
     let mut i = 0;
     while i < args.len() {
+        match resources.parse_option(&args, &mut i) {
+            Ok(true) => {
+                i += 1;
+                continue;
+            }
+            Ok(false) => {}
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(2);
+            }
+        }
         match args[i].as_str() {
             "--synthetic" => synthetic = true,
             "--json" => json = true,
@@ -2392,7 +2557,11 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 i += 1;
                 match args.get(i).map(String::as_str) {
                     Some("int8") => kv_mode = qml_runtime::KvCacheMode::Int8,
-                    _ => kv_mode = qml_runtime::KvCacheMode::Fp64,
+                    Some("fp64") => kv_mode = qml_runtime::KvCacheMode::Fp64,
+                    other => {
+                        eprintln!("--kv-cache requires int8 or fp64 (got {other:?})");
+                        return ExitCode::from(2);
+                    }
                 }
             }
             "--model" => {
@@ -2424,7 +2593,13 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 match args.get(i).map(String::as_str) {
                     Some("cpu") => backend = qml_runtime::QCoreBackend::Cpu,
                     Some("gpu-hybrid") => backend = qml_runtime::QCoreBackend::GpuHybrid,
-                    _ => backend = qml_runtime::QCoreBackend::GpuFull,
+                    Some("gpu" | "gpu-full") => backend = qml_runtime::QCoreBackend::GpuFull,
+                    other => {
+                        eprintln!(
+                            "--backend requires cpu, gpu, gpu-full or gpu-hybrid (got {other:?})"
+                        );
+                        return ExitCode::from(2);
+                    }
                 }
             }
             other => {
@@ -2433,6 +2608,11 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             }
         }
         i += 1;
+    }
+
+    if let Err(e) = resources.install_global_thread_limit() {
+        eprintln!("{e}");
+        return ExitCode::FAILURE;
     }
 
     let ladder_specs: Vec<(String, Option<f64>, TransformStrategy)> =
@@ -2680,7 +2860,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
 
     let (Some(model_p), Some(cfg_p), Some(tok_p)) = (model_path, cfg_path, tok_path) else {
         eprintln!(
-            "usage: qml resonance-ladder --model M.safetensors --config config.json --tokenizer tokenizer.json [--ref-qmf REF.qmf] [--out-dir DIR] [--profiles ...] [--backend gpu|cpu] [--json]"
+            "usage: qml resonance-ladder --model M.safetensors --config config.json --tokenizer tokenizer.json [--ref-qmf REF.qmf] [--out-dir DIR] [--profiles ...] [--backend cpu|gpu|gpu-hybrid] [--kv-cache fp64|int8] [--calibrate] [--streaming-ref] [--scratch-dir DIR] [--checkpoint-dir DIR] [--max-threads N] [--min-free-ram-gib G] [--max-temp-gib G] [--max-builder-memory-bytes N] [--max-tensor-bytes N] [--max-artifact-bytes N] [--progress] [--json]"
         );
         return ExitCode::from(2);
     };
@@ -2777,6 +2957,12 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         .unwrap_or(0);
     let use_streaming_ref =
         streaming_ref || (ref_qmf_path.is_none() && source_bytes > 6_500_000_000);
+    if !json || resources.progress {
+        eprintln!(
+            "  [resources] {}",
+            resources.describe(&work_dir.join("profile.qmf"))
+        );
+    }
 
     // Bind every weight byte, configuration, tokenizer, datasets and execution mode.
     let cache_identity = (|| -> std::io::Result<String> {
@@ -2821,10 +3007,12 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
 
     let ref_cache_file = work_dir.join("_ref_logits.qref");
     let cal_cache_file = work_dir.join("_cal_profile.qcal");
+    let cal_cache_dir = work_dir.join("_cal_profile.qcal.d");
+    let cal_cached = cal_cache_file.exists() || cal_cache_dir.exists();
 
     let (ref_cache, cal_profile) = if out_dir.is_some()
         && ref_cache_file.exists()
-        && (!calibrate || cal_cache_file.exists())
+        && (!calibrate || cal_cached)
     {
         if !json {
             eprintln!(
@@ -2849,10 +3037,15 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             }
         };
         let cal = if calibrate {
-            match qml_quant::ModelCalibrationProfile::load_verified(
-                &cal_cache_file,
-                &cache_identity,
-            ) {
+            let loaded = if cal_cache_file.exists() {
+                qml_quant::ModelCalibrationProfile::load_verified(&cal_cache_file, &cache_identity)
+            } else {
+                qml_quant::ModelCalibrationProfile::load_sharded_verified(
+                    &cal_cache_dir,
+                    &cache_identity,
+                )
+            };
+            match loaded {
                 Ok(p) => Some(p),
                 Err(e) => {
                     eprintln!("failed loading cached calibration profile: {e}");
@@ -2915,9 +3108,11 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 eprintln!("reference cache not published: {e}");
             }
             if calibrate
-                && let Err(e) = streamed
-                    .calibration
-                    .save_verified(&cal_cache_file, &cache_identity)
+                && let Err(e) = streamed.calibration.save_auto_verified(
+                    &cal_cache_file,
+                    &cal_cache_dir,
+                    &cache_identity,
+                )
             {
                 eprintln!("calibration cache not published: {e}");
             }
@@ -2955,7 +3150,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             }
         } else {
             let ref_tmp = work_dir.join("_ref_bf16.qmf");
-            if let Err(e) = forge_path_to_file_atomic(
+            if let Err(e) = forge_path_to_file_atomic_with_options(
                 &model_p,
                 &ref_tmp,
                 "ref-bf16",
@@ -2965,7 +3160,9 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 &budget,
                 42,
                 None,
-                &ForgeControl::default(),
+                &resources.control(source_bytes, "ref-bf16", json),
+                &resources.disk_options(&ref_tmp),
+                false,
             ) {
                 eprintln!("failed forging BF16 reference QMF: {e}");
                 return ExitCode::FAILURE;
@@ -3009,7 +3206,8 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                         );
                     }
                     if out_dir.is_some()
-                        && let Err(e) = p.save_verified(&cal_cache_file, &cache_identity)
+                        && let Err(e) =
+                            p.save_auto_verified(&cal_cache_file, &cal_cache_dir, &cache_identity)
                     {
                         eprintln!("calibration cache not published: {e}");
                     }
@@ -3035,7 +3233,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     let mut rows = Vec::new();
     for (label, target_bpp, strat) in ladder_specs {
         let out_file = work_dir.join(format!("{}.qmf", label.to_lowercase()));
-        let rep = match forge_path_to_file_atomic(
+        let rep = match forge_path_to_file_atomic_with_options(
             &model_p,
             &out_file,
             &label,
@@ -3045,14 +3243,35 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             &budget,
             42,
             cal_profile.as_ref(),
-            &ForgeControl::default(),
+            &resources.control(source_bytes, &label, json),
+            &resources.disk_options(&out_file),
+            false,
         ) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("forge {label} failed: {e}");
+                if matches!(
+                    &e,
+                    qml_forge::ForgeError::Qmf(qml_format::QmfError::IntegrityFailure(_))
+                ) {
+                    eprintln!(
+                        "  integrity: the artifact was NOT published; earlier profiles and caches in {} are preserved. \
+                         The message above names the failing stage, byte range and owner. A 'persistent' result \
+                         points at the stored bytes (storage/scratch volume); an 'unstable' result points at host \
+                         stability (RAM/CPU/driver). Re-run with --scratch-dir on another volume to separate the two.",
+                        work_dir.display()
+                    );
+                }
                 return ExitCode::FAILURE;
             }
         };
+        if rep.integrity_recovered_reads > 0 {
+            eprintln!(
+                "  WARNING: {label} published only after {} integrity re-read(s) matched; the host read path \
+                 returned inconsistent bytes at least once. Treat this host as unstable until diagnosed.",
+                rep.integrity_recovered_reads
+            );
+        }
         let cf = match File::open(&out_file) {
             Ok(f) => f,
             Err(e) => {

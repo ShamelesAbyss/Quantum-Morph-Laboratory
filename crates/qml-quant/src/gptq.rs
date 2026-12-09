@@ -28,6 +28,12 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Target bytes per calibration shard (well under the per-envelope cache budget).
+pub const DEFAULT_CALIBRATION_SHARD_BYTES: u64 = 256 * 1024 * 1024;
+/// File name of the provenance-bound manifest completing a sharded calibration set.
+pub const CALIBRATION_SET_MANIFEST: &str = "manifest.qcalset";
+const CALIBRATION_SET_MAGIC: &[u8] = b"QCALSET1\0";
+
 /// Default block size for block-diagonal Hessian covariance (`64 × 64`), aligned with
 /// `HadamardSpec` (`block_size = 64`) and groupwise quantization (`g = 64` / `g = 128`).
 pub const DEFAULT_HESSIAN_BLOCK_SIZE: usize = 64;
@@ -264,6 +270,204 @@ impl ModelCalibrationProfile {
         out.validate_cache()?;
         Ok(out)
     }
+    /// Upper bound of the serialized single-envelope size (excluding the 138-byte envelope).
+    pub fn estimated_cache_bytes(&self) -> u64 {
+        let mut n = 6 + 4 + self.model_id.len() as u64 + 8 + 4 + 4;
+        for (name, s) in &self.layers {
+            n += 4 + name.len() as u64 + 4 + 4 + 8;
+            n += 4 + 4 * s.input_rms.len() as u64 + 4;
+            n += s
+                .hessian_blocks
+                .iter()
+                .map(|b| 4 + 4 * b.len() as u64)
+                .sum::<u64>();
+        }
+        n
+    }
+
+    /// Persist as one envelope when it fits the per-file cache budget, otherwise as a sharded
+    /// set (see [`Self::save_sharded_verified`]). Returns `true` when sharded.
+    pub fn save_auto_verified(
+        &self,
+        single_path: &std::path::Path,
+        sharded_dir: &std::path::Path,
+        identity: &str,
+    ) -> std::io::Result<bool> {
+        if self.estimated_cache_bytes() + 1024 * 1024 <= qml_core::cache::MAX_CACHE_BYTES {
+            self.save_verified(single_path, identity)?;
+            Ok(false)
+        } else {
+            self.save_sharded_verified(sharded_dir, identity, DEFAULT_CALIBRATION_SHARD_BYTES)?;
+            Ok(true)
+        }
+    }
+
+    /// Bounded sharded persistence for profiles exceeding the single-envelope cache budget.
+    ///
+    /// Each shard is a complete provenance-bound QCAL2 envelope (same identity), and a
+    /// provenance-bound set manifest recording every shard's SHA-256 and layer count is written
+    /// last. The set is staged in a private sibling directory and published by one rename, so an
+    /// interrupted save never leaves a reusable partial set; existing sets are never overwritten.
+    pub fn save_sharded_verified(
+        &self,
+        dir: &std::path::Path,
+        identity: &str,
+        max_shard_bytes: u64,
+    ) -> std::io::Result<()> {
+        use qml_core::cache::{invalid, length, string};
+        use std::io::Write;
+        self.validate_cache()?;
+        if dir.exists() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "calibration shard set already exists; refusing to overwrite",
+            ));
+        }
+        let budget = max_shard_bytes.clamp(4096, qml_core::cache::MAX_CACHE_BYTES / 2);
+        let mut shards: Vec<Vec<&LayerCalibrationStats>> = vec![Vec::new()];
+        let mut current = 0u64;
+        for s in self.layers.values() {
+            let one = Self {
+                model_id: String::new(),
+                calibration_tokens: 0,
+                block_size: self.block_size,
+                layers: BTreeMap::new(),
+            }
+            .estimated_cache_bytes()
+                + 4
+                + s.tensor_name.len() as u64
+                + 20
+                + 4 * s.input_rms.len() as u64
+                + 4
+                + s.hessian_blocks
+                    .iter()
+                    .map(|b| 4 + 4 * b.len() as u64)
+                    .sum::<u64>();
+            if one + 1024 * 1024 > qml_core::cache::MAX_CACHE_BYTES {
+                return Err(invalid(
+                    "single calibration tensor exceeds the cache budget",
+                ));
+            }
+            if current + one > budget && !shards.last().is_some_and(Vec::is_empty) {
+                shards.push(Vec::new());
+                current = 0;
+            }
+            current += one;
+            shards.last_mut().expect("shard").push(s);
+        }
+        let parent = dir
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
+        std::fs::create_dir_all(parent)?;
+        let staging = tempfile::Builder::new()
+            .prefix(".qml-qcalset-")
+            .tempdir_in(parent)?;
+        let mut records = Vec::new();
+        for (i, layers) in shards.iter().enumerate() {
+            let shard = Self {
+                model_id: self.model_id.clone(),
+                calibration_tokens: self.calibration_tokens,
+                block_size: self.block_size,
+                layers: layers
+                    .iter()
+                    .map(|s| (s.tensor_name.clone(), (*s).clone()))
+                    .collect(),
+            };
+            let name = format!("shard-{i:05}.qcal");
+            let path = staging.path().join(&name);
+            shard.save_verified(&path, identity)?;
+            let sha = qml_core::sha256_reader(std::fs::File::open(&path)?)?;
+            records.push((name, sha, layers.len()));
+        }
+        qml_core::cache::write(
+            &staging.path().join(CALIBRATION_SET_MANIFEST),
+            identity,
+            |w| {
+                w.write_all(CALIBRATION_SET_MAGIC)?;
+                string(w, &self.model_id)?;
+                w.write_all(&(self.calibration_tokens as u64).to_le_bytes())?;
+                length(w, self.block_size)?;
+                length(w, self.layers.len())?;
+                length(w, records.len())?;
+                for (name, sha, count) in &records {
+                    string(w, name)?;
+                    string(w, sha)?;
+                    length(w, *count)?;
+                }
+                Ok(())
+            },
+        )?;
+        let staged = staging.keep();
+        if let Err(e) = std::fs::rename(&staged, dir) {
+            let _ = std::fs::remove_dir_all(&staged);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Load a sharded set, verifying set provenance, every shard digest and provenance, header
+    /// consistency, duplicate-free coverage, and the exact recorded layer count.
+    pub fn load_sharded_verified(dir: &std::path::Path, identity: &str) -> std::io::Result<Self> {
+        use qml_core::cache::invalid;
+        let manifest = dir.join(CALIBRATION_SET_MANIFEST);
+        if !manifest.is_file() {
+            return Err(invalid(
+                "incomplete calibration shard set (no manifest); regenerate in a new directory",
+            ));
+        }
+        let mut r = qml_core::cache::read(&manifest, identity)?;
+        if r.bytes(CALIBRATION_SET_MAGIC.len())? != CALIBRATION_SET_MAGIC {
+            return Err(invalid("invalid calibration shard manifest"));
+        }
+        let model_id = r.string()?;
+        let calibration_tokens = r.count()?;
+        let block_size = r.len(4096)?;
+        let layer_count = r.len(10_000_000)?;
+        let shard_count = r.len(100_000)?;
+        let mut records = Vec::with_capacity(shard_count.min(4096));
+        for _ in 0..shard_count {
+            let name = r.string()?;
+            let sha = r.string()?;
+            let count = r.len(10_000_000)?;
+            if name.contains(['/', '\\']) || name.contains("..") || !name.ends_with(".qcal") {
+                return Err(invalid("invalid calibration shard name"));
+            }
+            records.push((name, sha, count));
+        }
+        r.finish()?;
+        let mut out = Self {
+            model_id,
+            calibration_tokens,
+            block_size,
+            layers: BTreeMap::new(),
+        };
+        for (name, sha, count) in records {
+            let path = dir.join(&name);
+            if qml_core::sha256_reader(std::fs::File::open(&path)?)? != sha {
+                return Err(invalid("calibration shard digest mismatch"));
+            }
+            let shard = Self::load_verified(&path, identity)?;
+            if shard.model_id != out.model_id
+                || shard.calibration_tokens != out.calibration_tokens
+                || shard.block_size != out.block_size
+                || shard.layers.len() != count
+            {
+                return Err(invalid("calibration shard header mismatch"));
+            }
+            for (k, v) in shard.layers {
+                if out.layers.insert(k, v).is_some() {
+                    return Err(invalid("duplicate calibration tensor across shards"));
+                }
+            }
+        }
+        if out.layers.len() != layer_count {
+            return Err(invalid("calibration shard set layer count mismatch"));
+        }
+        out.validate_cache()?;
+        Ok(out)
+    }
+
     fn parse_reader(mut r: qml_core::cache::Reader) -> std::io::Result<Self> {
         use qml_core::cache::invalid;
         if r.bytes(6)? != b"QCAL2\0" {
@@ -1765,5 +1969,124 @@ mod aegis_calibration_tests {
         assert!(merged.get("layer0.q").is_some());
         assert!(merged.get("layer1.k").is_some());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+    fn sharding_fixture() -> ModelCalibrationProfile {
+        let mut layers = BTreeMap::new();
+        for i in 0..6 {
+            let name = format!("model.layers.{i}.mlp.down_proj.weight");
+            let row: Vec<f64> = (0..128)
+                .map(|j| ((i * 131 + j) % 17) as f64 - 8.0)
+                .collect();
+            let stats =
+                LayerCalibrationStats::from_samples(&name, &[row.clone(), row], 16).unwrap();
+            layers.insert(name, stats);
+        }
+        ModelCalibrationProfile {
+            model_id: "synthetic-moe".into(),
+            calibration_tokens: 2,
+            block_size: 16,
+            layers,
+        }
+    }
+
+    #[test]
+    fn verified_shard_set_round_trips_across_multiple_shards() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("_cal_profile.qcal.d");
+        let p = sharding_fixture();
+        let id = qml_core::sha256_hex(b"sharded identity");
+        p.save_sharded_verified(&dir, &id, 20_000).unwrap();
+        let shards = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".qcal")
+            })
+            .count();
+        assert!(
+            shards >= 2,
+            "expected an actual split, got {shards} shard(s)"
+        );
+        // Values are persisted as f32, so compare against a single-envelope round trip.
+        let single = tmp.path().join("reference.qcal");
+        p.save_verified(&single, &id).unwrap();
+        let reference = ModelCalibrationProfile::load_verified(&single, &id).unwrap();
+        let sharded = ModelCalibrationProfile::load_sharded_verified(&dir, &id).unwrap();
+        assert!(
+            reference == sharded,
+            "sharded set differs from single-envelope round trip"
+        );
+        // Never overwrite an existing set.
+        assert!(p.save_sharded_verified(&dir, &id, 20_000).is_err());
+        // No staging directories are left behind.
+        let leftovers = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".qml-qcalset-")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn shard_set_rejects_stale_identity_missing_manifest_tamper_and_missing_shard() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = sharding_fixture();
+        let id = qml_core::sha256_hex(b"sharded identity");
+        let dir = tmp.path().join("set");
+        p.save_sharded_verified(&dir, &id, 20_000).unwrap();
+        assert!(
+            ModelCalibrationProfile::load_sharded_verified(&dir, &qml_core::sha256_hex(b"other"))
+                .is_err(),
+            "stale identity must not be reused"
+        );
+
+        let tampered = tmp.path().join("tampered");
+        p.save_sharded_verified(&tampered, &id, 20_000).unwrap();
+        let shard = tampered.join("shard-00001.qcal");
+        let mut bytes = std::fs::read(&shard).unwrap();
+        let mid = bytes.len() / 2;
+        bytes[mid] ^= 0x40;
+        std::fs::write(&shard, bytes).unwrap();
+        assert!(ModelCalibrationProfile::load_sharded_verified(&tampered, &id).is_err());
+
+        let missing = tmp.path().join("missing");
+        p.save_sharded_verified(&missing, &id, 20_000).unwrap();
+        std::fs::remove_file(missing.join("shard-00000.qcal")).unwrap();
+        assert!(ModelCalibrationProfile::load_sharded_verified(&missing, &id).is_err());
+
+        let incomplete = tmp.path().join("incomplete");
+        p.save_sharded_verified(&incomplete, &id, 20_000).unwrap();
+        std::fs::remove_file(incomplete.join(CALIBRATION_SET_MANIFEST)).unwrap();
+        let err = ModelCalibrationProfile::load_sharded_verified(&incomplete, &id).unwrap_err();
+        assert!(err.to_string().contains("incomplete"));
+    }
+
+    #[test]
+    fn auto_persistence_selects_single_file_under_budget() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = sharding_fixture();
+        let id = qml_core::sha256_hex(b"auto identity");
+        let single = tmp.path().join("_cal_profile.qcal");
+        let dir = tmp.path().join("_cal_profile.qcal.d");
+        assert!(p.estimated_cache_bytes() < qml_core::cache::MAX_CACHE_BYTES);
+        assert!(!p.save_auto_verified(&single, &dir, &id).unwrap());
+        assert!(single.is_file() && !dir.exists());
+        // The estimate is an upper bound of the real payload.
+        let on_disk = std::fs::metadata(&single).unwrap().len();
+        assert!(
+            on_disk <= p.estimated_cache_bytes() + 256,
+            "{on_disk} > estimate"
+        );
+        let loaded = ModelCalibrationProfile::load_verified(&single, &id).unwrap();
+        assert_eq!(loaded.layers.len(), p.layers.len());
+        assert_eq!(loaded.block_size, p.block_size);
     }
 }

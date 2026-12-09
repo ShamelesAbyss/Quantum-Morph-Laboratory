@@ -8,10 +8,11 @@ pub mod v1;
 
 pub use v1::{
     ArtifactLimits, BlobRef, BuilderMemoryStats, DEFAULT_QMF_V1_MAX_FILE_BYTES, DiskArtifact,
-    DiskBuildOptions, QMF_V1_FLAG_LITTLE_ENDIAN, QMF_V1_HEADER_BYTES, QMF_V1_MAX_MANIFEST_BYTES,
-    QMF_V1_VERSION, QmfArchiveV1, QmfBudget, QmfFileReader, QmfLatentCache, QmfManifest,
-    QmfOperator, QmfRepresentation, QmfTensorEntry, QmfV1Builder, SharedLatentEncoding,
-    SharedLatentEntry, SparseResidualDesc, inspect_qmf_v1_header, peek_qmf_version,
+    DiskBuildOptions, INTEGRITY_REREADS, MAX_COPY_ATTEMPTS, PublicationIntegrityReport,
+    QMF_V1_FLAG_LITTLE_ENDIAN, QMF_V1_HEADER_BYTES, QMF_V1_MAX_MANIFEST_BYTES, QMF_V1_VERSION,
+    QmfArchiveV1, QmfBudget, QmfFileReader, QmfLatentCache, QmfManifest, QmfOperator,
+    QmfRepresentation, QmfTensorEntry, QmfV1Builder, SharedLatentEncoding, SharedLatentEntry,
+    SparseResidualDesc, inspect_qmf_v1_header, peek_qmf_version,
 };
 
 use qml_core::{MatrixError, RankOneFactors};
@@ -47,6 +48,8 @@ pub enum QmfError {
         actual: usize,
     },
     ChecksumMismatch,
+    /// Located CRC-32 failure with stage, byte range, observed checksums, and classification.
+    IntegrityFailure(Box<IntegrityDiagnostic>),
     Matrix(MatrixError),
     InvalidManifest(String),
     SourceOutputAlias(String),
@@ -80,11 +83,99 @@ impl Display for QmfError {
                 "QMF length mismatch: expected {expected} bytes, received {actual}"
             ),
             Self::ChecksumMismatch => write!(f, "QMF CRC-32 checksum mismatch"),
+            Self::IntegrityFailure(d) => write!(f, "QMF CRC-32 checksum mismatch: {d}"),
             Self::Matrix(error) => write!(f, "invalid QMF matrix factors: {error}"),
             Self::InvalidManifest(msg) => write!(f, "invalid QMF v1 manifest: {msg}"),
             Self::SourceOutputAlias(msg) => {
                 write!(f, "refusing to overwrite source model file: {msg}")
             }
+        }
+    }
+}
+
+/// Pipeline stage at which a CRC-32 integrity failure was observed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntegrityStage {
+    /// Bytes re-read from the disk-backed scratch payload did not match the CRC-32 computed
+    /// from the encoder's in-memory bytes when the blob was appended.
+    ScratchPayload,
+    /// The complete staged artifact did not match the CRC-32/SHA-256 computed while writing it.
+    StagedArtifact,
+    /// An individual blob inside the staged artifact did not match its manifest CRC-32.
+    StagedBlob,
+}
+
+impl Display for IntegrityStage {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::ScratchPayload => "scratch payload re-read",
+            Self::StagedArtifact => "staged artifact verification",
+            Self::StagedBlob => "staged blob verification",
+        })
+    }
+}
+
+/// Whether repeated reads of the same byte range agreed with each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntegrityClass {
+    /// Every re-read returned the same incorrect checksum: the stored bytes differ.
+    Persistent,
+    /// Re-reads of identical bytes returned different checksums: the read path is unstable.
+    UnstableReads,
+}
+
+/// Precise location and evidence for a CRC-32 integrity failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntegrityDiagnostic {
+    pub stage: IntegrityStage,
+    pub class: IntegrityClass,
+    /// Tensor or shared-latent identifier owning the byte range, when known.
+    pub owner: Option<String>,
+    /// Offset relative to the payload section (blob stages) or file start (artifact stage).
+    pub offset: u64,
+    pub len: u64,
+    pub expected_crc32: u32,
+    /// CRC-32 of each attempt, in order.
+    pub observed_crc32: Vec<u32>,
+    /// Path of the file whose bytes were read, when known.
+    pub path: Option<String>,
+}
+
+impl Display for IntegrityDiagnostic {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let observed: Vec<String> = self
+            .observed_crc32
+            .iter()
+            .map(|c| format!("0x{c:08x}"))
+            .collect();
+        write!(
+            f,
+            "{} failed at offset {} (+{} bytes)",
+            self.stage, self.offset, self.len
+        )?;
+        if let Some(owner) = &self.owner {
+            write!(f, " in {owner}")?;
+        }
+        if let Some(path) = &self.path {
+            write!(f, " of {path}")?;
+        }
+        write!(
+            f,
+            "; expected 0x{:08x}, observed [{}] across {} reads; ",
+            self.expected_crc32,
+            observed.join(", "),
+            self.observed_crc32.len()
+        )?;
+        match self.class {
+            IntegrityClass::Persistent => f.write_str(
+                "persistent: the stored bytes differ from the encoded bytes (storage write corruption, \
+                 concurrent modification, or memory corruption before the write)",
+            ),
+            IntegrityClass::UnstableReads => f.write_str(
+                "unstable: identical bytes produced different checksums on re-read (host memory, CPU, \
+                 storage driver, or antivirus/filter-driver instability); check hardware stability \
+                 before retrying",
+            ),
         }
     }
 }

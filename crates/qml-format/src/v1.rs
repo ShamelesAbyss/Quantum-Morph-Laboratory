@@ -9,10 +9,16 @@
 //! detect accidental corruption only and do not provide cryptographic authentication.
 
 mod disk;
-pub use disk::{ArtifactLimits, BuilderMemoryStats, DiskArtifact, DiskBuildOptions};
+pub use disk::{
+    ArtifactLimits, BuilderMemoryStats, DiskArtifact, DiskBuildOptions, INTEGRITY_REREADS,
+    MAX_COPY_ATTEMPTS, PublicationIntegrityReport,
+};
 use disk::{COPY_BUFFER_BYTES, DiskPayload, ManifestCounter, PayloadStore};
 
-use crate::{Crc32, QMF_CHECKSUM_BYTES, QMF_MAGIC, QmfError, crc32};
+use crate::{
+    Crc32, IntegrityClass, IntegrityDiagnostic, IntegrityStage, QMF_CHECKSUM_BYTES, QMF_MAGIC,
+    QmfError, crc32,
+};
 use qml_core::{DenseMatrix, MatrixError, Sha256};
 use qml_quant::baselines::{QuantizedFactor, SparseResidual};
 use qml_quant::{

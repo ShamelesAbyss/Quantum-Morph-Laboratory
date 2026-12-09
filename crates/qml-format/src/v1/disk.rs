@@ -70,6 +70,20 @@ impl Default for DiskBuildOptions {
         }
     }
 }
+impl DiskBuildOptions {
+    /// Default limits with scratch staged beside `output` (same volume as the final artifact),
+    /// so multi-GiB payloads never silently land on the system temporary volume.
+    pub fn for_output(output: &Path) -> Self {
+        let scratch_directory = output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        Self {
+            scratch_directory,
+            ..Self::default()
+        }
+    }
+}
 #[derive(Debug, Clone, Default)]
 pub struct BuilderMemoryStats {
     pub payload_bytes: u64,
@@ -212,11 +226,30 @@ impl DiskArtifact {
     }
     /// Verifies the complete staged artifact and every blob before rechecking source protection.
     pub fn publish(
-        mut self,
+        self,
         output: &Path,
         sources: &[PathBuf],
         overwrite: bool,
     ) -> Result<(usize, String), QmfError> {
+        self.publish_with_report(output, sources, overwrite)
+            .map(|(n, sha, _)| (n, sha))
+    }
+
+    /// [`Self::publish`] plus a record of every integrity re-read and copy retry performed.
+    ///
+    /// Integrity policy (never weakened): every blob is checked against the CRC-32 computed from
+    /// the encoder's in-memory bytes while it is copied out of scratch, the staged artifact is
+    /// re-read and checked against the CRC-32 and SHA-256 computed while writing it, and every
+    /// blob is checked again inside the staged artifact. A mismatch is re-read at most
+    /// [`INTEGRITY_REREADS`] times. Publication proceeds only when a complete read of the stored
+    /// bytes matches; otherwise a located [`QmfError::IntegrityFailure`] is returned and the
+    /// destination is left untouched.
+    pub fn publish_with_report(
+        mut self,
+        output: &Path,
+        sources: &[PathBuf],
+        overwrite: bool,
+    ) -> Result<(usize, String, PublicationIntegrityReport), QmfError> {
         cancelled(&self.payload.options)?;
         for source in sources {
             qml_core::publication::validate_destination(output, Some(source))?;
@@ -233,65 +266,406 @@ impl DiskArtifact {
             temporary,
             self.payload.options.limits.max_temporary_bytes,
         )?;
-        let mut stage = qml_core::publication::stage(output)?;
-        disk_preflight(
-            stage.path().parent().ok_or(QmfError::InvalidDimensions)?,
-            total,
-        )?;
         let manifest_len = total
             .checked_sub(self.payload.bytes)
             .and_then(|n| n.checked_sub((QMF_V1_HEADER_BYTES + QMF_CHECKSUM_BYTES) as u64))
             .ok_or(QmfError::PayloadTooLarge)?;
+        let blobs = collect_blob_ranges(&self.manifest, self.payload.bytes)?;
+        let scratch_path = Some(self.payload.file.path().display().to_string());
+        let mut report = PublicationIntegrityReport::default();
         let mut header = [0u8; QMF_V1_HEADER_BYTES];
         header[..4].copy_from_slice(&QMF_MAGIC);
         header[4..6].copy_from_slice(&QMF_V1_VERSION.to_le_bytes());
         header[6..8].copy_from_slice(&QMF_V1_FLAG_LITTLE_ENDIAN.to_le_bytes());
         header[8..16].copy_from_slice(&manifest_len.to_le_bytes());
         header[16..24].copy_from_slice(&self.payload.bytes.to_le_bytes());
-        // Both hashing and JSON serialization stream directly to the final sibling stage.
-        let mut writer = ChecksummedWriter {
-            file: stage.as_file_mut(),
-            crc: Crc32::new(),
-            sha: Sha256::new(),
+        let mut attempt = 0usize;
+        let (stage, expected_sha) = loop {
+            attempt += 1;
+            report.copy_attempts = attempt as u32;
+            let mut stage = qml_core::publication::stage(output)?;
+            disk_preflight(
+                stage.path().parent().ok_or(QmfError::InvalidDimensions)?,
+                total,
+            )?;
+            // Both hashing and JSON serialization stream directly to the final sibling stage.
+            let mut writer = ChecksummedWriter {
+                file: stage.as_file_mut(),
+                crc: Crc32::new(),
+                sha: Sha256::new(),
+            };
+            writer.write_all(&header)?;
+            serde_json::to_writer(&mut writer, &self.manifest)
+                .map_err(|e| QmfError::InvalidManifest(e.to_string()))?;
+            let options = self.payload.options.clone();
+            let copied = copy_payload_verified(
+                &mut self.payload.file,
+                self.payload.bytes,
+                &blobs,
+                &mut writer,
+                scratch_path.as_deref(),
+                || cancelled(&options),
+            );
+            match copied {
+                Ok(()) => {}
+                Err(CopyFailure::Qmf(e)) => return Err(e),
+                Err(CopyFailure::Recovered(diag)) => {
+                    // The bad bytes were already streamed into this stage; discard it entirely and
+                    // repeat the copy rather than patching a partially corrupted file.
+                    report.recovered_scratch_reads += 1;
+                    if attempt >= MAX_COPY_ATTEMPTS {
+                        return Err(QmfError::IntegrityFailure(Box::new(IntegrityDiagnostic {
+                            class: IntegrityClass::UnstableReads,
+                            ..*diag
+                        })));
+                    }
+                    continue;
+                }
+            }
+            let checksum = writer.crc.finish();
+            writer.file.write_all(&checksum.to_le_bytes())?;
+            writer.sha.update(&checksum.to_le_bytes());
+            let expected_sha = writer.sha.finalize_hex();
+            stage.as_file().sync_all()?;
+            break (stage, (checksum, expected_sha));
         };
-        writer.write_all(&header)?;
-        serde_json::to_writer(&mut writer, &self.manifest)
-            .map_err(|e| QmfError::InvalidManifest(e.to_string()))?;
-        self.payload.file.seek(SeekFrom::Start(0))?;
-        let mut buffer = [0u8; COPY_BUFFER_BYTES];
-        let mut remaining = self.payload.bytes;
-        while remaining > 0 {
-            cancelled(&self.payload.options)?;
-            let count = usize::try_from(remaining.min(buffer.len() as u64))
-                .map_err(|_| QmfError::PayloadTooLarge)?;
-            self.payload.file.read_exact(&mut buffer[..count])?;
-            writer.write_all(&buffer[..count])?;
-            remaining -= count as u64;
-        }
-        let checksum = writer.crc.finish().to_le_bytes();
-        writer.file.write_all(&checksum)?;
-        writer.sha.update(&checksum);
-        let expected_sha = writer.sha.finalize_hex();
-        stage.as_file().sync_all()?;
+        let mut stage = stage;
+        let (expected_crc, expected_sha) = expected_sha;
+        let stage_path = Some(stage.path().display().to_string());
+        let options = self.payload.options.clone();
+        let whole = verify_whole_artifact(
+            stage.as_file_mut(),
+            total,
+            expected_crc,
+            &expected_sha,
+            stage_path.as_deref(),
+            || cancelled(&options),
+        )?;
+        report.recovered_stage_reads += whole.recovered_rereads;
         let mut reader = QmfFileReader::open(
             stage.as_file_mut(),
             &self.payload.options.limits.reader_budget(),
         )?;
-        let verified = reader.verify_integrity_with_cancel(|| cancelled(&self.payload.options))?;
-        if verified != expected_sha {
-            return Err(QmfError::ChecksumMismatch);
-        }
         // No operator decoding and no tensor-sized allocations during blob verification.
-        verify_manifest_blobs(&self.manifest, &mut reader, &self.payload.options)?;
+        let blob_report = verify_manifest_blobs(
+            &self.manifest,
+            &mut reader,
+            &blobs,
+            &self.payload.options,
+            stage_path.as_deref(),
+        );
+        let blob_report = match (whole.failure, blob_report) {
+            (None, Ok(n)) => n,
+            (_, Err(e)) => return Err(e),
+            // Whole-file mismatch outside every blob: header, manifest, or trailer bytes differ.
+            (Some(diag), Ok(_)) => return Err(QmfError::IntegrityFailure(diag)),
+        };
+        report.recovered_stage_reads += blob_report.recovered_rereads;
+        report.verified_blobs = blob_report.verified;
         cancelled(&self.payload.options)?;
         for source in sources {
             qml_core::publication::validate_destination(output, Some(source))?;
         }
         cancelled(&self.payload.options)?;
         qml_core::publication::publish(stage, output, None, overwrite)?;
-        Ok((total_usize, verified))
+        Ok((total_usize, expected_sha, report))
     }
 }
+
+/// Maximum number of re-reads of one byte range after a CRC-32 mismatch.
+pub const INTEGRITY_REREADS: usize = 2;
+/// Maximum complete scratch-to-stage copies when a scratch re-read recovers the correct bytes.
+pub const MAX_COPY_ATTEMPTS: usize = 2;
+
+/// Evidence of integrity re-reads performed during a successful publication.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PublicationIntegrityReport {
+    /// Complete scratch-to-stage copy attempts (1 when no retry was needed).
+    pub copy_attempts: u32,
+    /// Scratch blobs whose first read mismatched but a re-read matched the encoder CRC-32.
+    pub recovered_scratch_reads: u32,
+    /// Staged ranges whose first read mismatched but a complete re-read matched.
+    pub recovered_stage_reads: u32,
+    /// Distinct payload blobs verified inside the staged artifact.
+    pub verified_blobs: u64,
+}
+
+impl PublicationIntegrityReport {
+    /// True when any read had to be repeated; callers should surface this to the operator.
+    pub fn had_unstable_reads(&self) -> bool {
+        self.recovered_scratch_reads > 0 || self.recovered_stage_reads > 0
+    }
+}
+
+/// One payload blob range with the manifest entry that owns it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct OwnedBlob {
+    pub blob: BlobRef,
+    pub owner: String,
+}
+
+/// Collect every referenced blob, sorted by offset, rejecting out-of-bounds or partially
+/// overlapping ranges (identical references are deduplicated).
+pub(super) fn collect_blob_ranges(
+    manifest: &QmfManifest,
+    payload_bytes: u64,
+) -> Result<Vec<OwnedBlob>, QmfError> {
+    let mut out = Vec::new();
+    for latent in &manifest.shared_latents {
+        visit_factor(&latent.encoding, &mut |blob| {
+            out.push(OwnedBlob {
+                blob,
+                owner: format!("shared latent {}", latent.id),
+            });
+            Ok(())
+        })?;
+    }
+    for tensor in &manifest.tensors {
+        visit_rep(&tensor.representation, &mut |blob| {
+            out.push(OwnedBlob {
+                blob,
+                owner: format!("tensor {}", tensor.name),
+            });
+            Ok(())
+        })?;
+    }
+    out.sort_by_key(|b| (b.blob.offset, b.blob.len));
+    out.dedup_by(|a, b| a.blob == b.blob);
+    let mut end = 0u64;
+    for b in &out {
+        let blob_end = b
+            .blob
+            .offset
+            .checked_add(b.blob.len)
+            .ok_or(QmfError::PayloadTooLarge)?;
+        if blob_end > payload_bytes {
+            return Err(QmfError::InvalidManifest("blob exceeds payload".into()));
+        }
+        if b.blob.offset < end {
+            return Err(QmfError::InvalidManifest(format!(
+                "overlapping payload blobs at offset {} ({})",
+                b.blob.offset, b.owner
+            )));
+        }
+        end = blob_end;
+    }
+    Ok(out)
+}
+
+pub(super) enum CopyFailure {
+    Qmf(QmfError),
+    /// A blob's first read mismatched but a re-read matched: the stage holds bad bytes.
+    Recovered(Box<IntegrityDiagnostic>),
+}
+impl From<QmfError> for CopyFailure {
+    fn from(e: QmfError) -> Self {
+        Self::Qmf(e)
+    }
+}
+impl From<std::io::Error> for CopyFailure {
+    fn from(e: std::io::Error) -> Self {
+        Self::Qmf(e.into())
+    }
+}
+
+/// CRC-32 of `len` bytes at `offset` using a bounded copy buffer.
+fn range_crc<R: Read + Seek>(reader: &mut R, offset: u64, len: u64) -> Result<u32, QmfError> {
+    reader.seek(SeekFrom::Start(offset))?;
+    let mut buffer = [0u8; COPY_BUFFER_BYTES];
+    let mut remaining = len;
+    let mut crc = Crc32::new();
+    while remaining > 0 {
+        let n = usize::try_from(remaining.min(buffer.len() as u64))
+            .map_err(|_| QmfError::PayloadTooLarge)?;
+        reader.read_exact(&mut buffer[..n])?;
+        crc.update(&buffer[..n]);
+        remaining -= n as u64;
+    }
+    Ok(crc.finish())
+}
+
+/// Re-read a mismatching range and classify the outcome. Returns `Ok(attempts)` when a re-read
+/// matched (the stored bytes are correct) or a located diagnostic when none did.
+fn reread_and_classify<R: Read + Seek>(
+    reader: &mut R,
+    abs_offset: u64,
+    blob: &OwnedBlob,
+    first: u32,
+    stage: IntegrityStage,
+    path: Option<&str>,
+) -> Result<Result<Vec<u32>, Box<IntegrityDiagnostic>>, QmfError> {
+    let mut observed = vec![first];
+    for _ in 0..INTEGRITY_REREADS {
+        let crc = range_crc(reader, abs_offset, blob.blob.len)?;
+        observed.push(crc);
+        if crc == blob.blob.crc32 {
+            return Ok(Ok(observed));
+        }
+    }
+    let class = if observed.iter().all(|&c| c == first) {
+        IntegrityClass::Persistent
+    } else {
+        IntegrityClass::UnstableReads
+    };
+    Ok(Err(Box::new(IntegrityDiagnostic {
+        stage,
+        class,
+        owner: Some(blob.owner.clone()),
+        offset: blob.blob.offset,
+        len: blob.blob.len,
+        expected_crc32: blob.blob.crc32,
+        observed_crc32: observed,
+        path: path.map(str::to_owned),
+    })))
+}
+
+/// Stream the scratch payload into `out` while checking each blob against the CRC-32 computed
+/// from the encoder's in-memory bytes. Mismatching blobs are re-read from scratch to classify the
+/// failure as persistent corruption, unstable reads, or a recovered transient read.
+pub(super) fn copy_payload_verified<S: Read + Seek, W: Write>(
+    scratch: &mut S,
+    payload_bytes: u64,
+    blobs: &[OwnedBlob],
+    out: &mut W,
+    scratch_path: Option<&str>,
+    mut check: impl FnMut() -> Result<(), QmfError>,
+) -> Result<(), CopyFailure> {
+    for b in blobs.iter().filter(|b| b.blob.len == 0) {
+        if crc32(&[]) != b.blob.crc32 {
+            return Err(CopyFailure::Qmf(QmfError::InvalidManifest(format!(
+                "empty blob with non-empty checksum ({})",
+                b.owner
+            ))));
+        }
+    }
+    let tracked: Vec<&OwnedBlob> = blobs.iter().filter(|b| b.blob.len > 0).collect();
+    scratch.seek(SeekFrom::Start(0))?;
+    let mut buffer = [0u8; COPY_BUFFER_BYTES];
+    let mut position = 0u64;
+    let mut current = 0usize;
+    let mut crc = Crc32::new();
+    while position < payload_bytes {
+        check()?;
+        let n = usize::try_from((payload_bytes - position).min(buffer.len() as u64))
+            .map_err(|_| QmfError::PayloadTooLarge)?;
+        scratch.read_exact(&mut buffer[..n])?;
+        out.write_all(&buffer[..n])?;
+        let chunk_end = position + n as u64;
+        while let Some(b) = tracked.get(current) {
+            let start = b.blob.offset;
+            let end = start + b.blob.len;
+            if start >= chunk_end {
+                break;
+            }
+            let lo = usize::try_from(start.max(position) - position)
+                .map_err(|_| QmfError::PayloadTooLarge)?;
+            let hi = usize::try_from(end.min(chunk_end) - position)
+                .map_err(|_| QmfError::PayloadTooLarge)?;
+            crc.update(&buffer[lo..hi]);
+            if end > chunk_end {
+                break;
+            }
+            let first = std::mem::replace(&mut crc, Crc32::new()).finish();
+            if first != b.blob.crc32 {
+                let outcome = reread_and_classify(
+                    scratch,
+                    start,
+                    b,
+                    first,
+                    IntegrityStage::ScratchPayload,
+                    scratch_path,
+                )?;
+                return Err(match outcome {
+                    Ok(observed) => CopyFailure::Recovered(Box::new(IntegrityDiagnostic {
+                        stage: IntegrityStage::ScratchPayload,
+                        class: IntegrityClass::UnstableReads,
+                        owner: Some(b.owner.clone()),
+                        offset: start,
+                        len: b.blob.len,
+                        expected_crc32: b.blob.crc32,
+                        observed_crc32: observed,
+                        path: scratch_path.map(str::to_owned),
+                    })),
+                    Err(diag) => CopyFailure::Qmf(QmfError::IntegrityFailure(diag)),
+                });
+            }
+            current += 1;
+        }
+        position = chunk_end;
+    }
+    Ok(())
+}
+
+pub(super) struct WholeArtifactCheck {
+    pub recovered_rereads: u32,
+    /// Persistent or unstable whole-file mismatch, pending localisation by blob verification.
+    pub failure: Option<Box<IntegrityDiagnostic>>,
+}
+
+/// Re-read the complete staged artifact and compare it with the CRC-32 and SHA-256 computed
+/// while it was written (not merely with its own trailer).
+pub(super) fn verify_whole_artifact<R: Read + Seek>(
+    reader: &mut R,
+    total: u64,
+    expected_crc: u32,
+    expected_sha: &str,
+    path: Option<&str>,
+    mut check: impl FnMut() -> Result<(), QmfError>,
+) -> Result<WholeArtifactCheck, QmfError> {
+    let data_len = total
+        .checked_sub(QMF_CHECKSUM_BYTES as u64)
+        .ok_or(QmfError::PayloadTooLarge)?;
+    let mut observed = Vec::new();
+    for attempt in 0..=INTEGRITY_REREADS {
+        reader.seek(SeekFrom::Start(0))?;
+        let mut crc = Crc32::new();
+        let mut sha = Sha256::new();
+        let mut buffer = [0u8; COPY_BUFFER_BYTES];
+        let mut remaining = data_len;
+        while remaining > 0 {
+            check()?;
+            let n = usize::try_from(remaining.min(buffer.len() as u64))
+                .map_err(|_| QmfError::PayloadTooLarge)?;
+            reader.read_exact(&mut buffer[..n])?;
+            crc.update(&buffer[..n]);
+            sha.update(&buffer[..n]);
+            remaining -= n as u64;
+        }
+        let mut trailer = [0u8; QMF_CHECKSUM_BYTES];
+        reader.read_exact(&mut trailer)?;
+        sha.update(&trailer);
+        let crc = crc.finish();
+        let matches = crc == expected_crc
+            && u32::from_le_bytes(trailer) == expected_crc
+            && sha.finalize_hex() == expected_sha;
+        observed.push(crc);
+        if matches {
+            return Ok(WholeArtifactCheck {
+                recovered_rereads: attempt as u32,
+                failure: None,
+            });
+        }
+    }
+    let class = if observed.iter().all(|&c| c == observed[0]) {
+        IntegrityClass::Persistent
+    } else {
+        IntegrityClass::UnstableReads
+    };
+    Ok(WholeArtifactCheck {
+        recovered_rereads: 0,
+        failure: Some(Box::new(IntegrityDiagnostic {
+            stage: IntegrityStage::StagedArtifact,
+            class,
+            owner: None,
+            offset: 0,
+            len: total,
+            expected_crc32: expected_crc,
+            observed_crc32: observed,
+            path: path.map(str::to_owned),
+        })),
+    })
+}
+
 struct ChecksummedWriter<'a> {
     file: &'a mut File,
     crc: Crc32,
@@ -427,38 +801,52 @@ fn visit_rep(
     }
     Ok(())
 }
+#[derive(Debug)]
+pub(super) struct BlobVerification {
+    pub verified: u64,
+    pub recovered_rereads: u32,
+}
+
 fn verify_manifest_blobs<R: Read + Seek>(
     manifest: &QmfManifest,
     reader: &mut QmfFileReader<R>,
+    blobs: &[OwnedBlob],
     options: &DiskBuildOptions,
-) -> Result<(), QmfError> {
-    let mut buffer = [0u8; COPY_BUFFER_BYTES];
-    let mut verify = |blob: BlobRef| -> Result<(), QmfError> {
-        let end = blob
-            .offset
-            .checked_add(blob.len)
-            .ok_or(QmfError::PayloadTooLarge)?;
-        if end > reader.payload_bytes {
-            return Err(QmfError::InvalidManifest("blob exceeds payload".into()));
-        }
+    path: Option<&str>,
+) -> Result<BlobVerification, QmfError> {
+    let mut result = BlobVerification {
+        verified: 0,
+        recovered_rereads: 0,
+    };
+    for owned in blobs {
+        cancelled(options)?;
         let offset = reader
             .payload_base_offset
-            .checked_add(blob.offset)
+            .checked_add(owned.blob.offset)
             .ok_or(QmfError::PayloadTooLarge)?;
-        reader.reader.seek(SeekFrom::Start(offset))?;
-        let mut remaining = blob.len;
-        let mut crc = Crc32::new();
-        while remaining > 0 {
-            cancelled(options)?;
-            let n = remaining.min(buffer.len() as u64) as usize;
-            reader.reader.read_exact(&mut buffer[..n])?;
-            crc.update(&buffer[..n]);
-            remaining -= n as u64;
+        let first = range_crc(&mut reader.reader, offset, owned.blob.len)?;
+        if first != owned.blob.crc32 {
+            match reread_and_classify(
+                &mut reader.reader,
+                offset,
+                owned,
+                first,
+                IntegrityStage::StagedBlob,
+                path,
+            )? {
+                Ok(_) => result.recovered_rereads += 1,
+                Err(diag) => return Err(QmfError::IntegrityFailure(diag)),
+            }
         }
-        if crc.finish() != blob.crc32 {
-            return Err(QmfError::ChecksumMismatch);
-        }
-        Ok(())
+        result.verified += 1;
+    }
+    // Structural checks below; blob CRC-32 values were verified above.
+    let mut verify = |blob: BlobRef| -> Result<(), QmfError> {
+        blob.offset
+            .checked_add(blob.len)
+            .filter(|&end| end <= reader.payload_bytes)
+            .map(|_| ())
+            .ok_or_else(|| QmfError::InvalidManifest("blob exceeds payload".into()))
     };
     let ids: BTreeSet<_> = manifest
         .shared_latents
@@ -504,7 +892,7 @@ fn verify_manifest_blobs<R: Read + Seek>(
         }
         visit_rep(&tensor.representation, &mut verify)?;
     }
-    Ok(())
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -685,10 +1073,19 @@ mod tests {
         let mut artifact = b.finish_disk().unwrap();
         artifact.payload.file.seek(SeekFrom::Start(0)).unwrap();
         artifact.payload.file.write_all(&[0xff]).unwrap();
-        assert!(matches!(
-            artifact.publish(&out, &[], true),
-            Err(QmfError::ChecksumMismatch)
-        ));
+        match artifact.publish(&out, &[], true) {
+            Err(QmfError::IntegrityFailure(d)) => {
+                assert_eq!(d.stage, IntegrityStage::ScratchPayload);
+                assert_eq!(d.class, IntegrityClass::Persistent);
+                assert_eq!(d.owner.as_deref(), Some("tensor x"));
+                assert_eq!((d.offset, d.len), (0, 16));
+                assert_eq!(d.observed_crc32.len(), 1 + INTEGRITY_REREADS);
+                assert!(
+                    d.to_string().contains("QMF CRC-32") || d.to_string().contains("persistent")
+                );
+            }
+            other => panic!("expected located scratch integrity failure, got {other:?}"),
+        }
         assert_eq!(std::fs::read(&out).unwrap(), b"old valid artifact");
         for cancelled_before in [false, true] {
             let opts = options(&scratch);
@@ -739,5 +1136,302 @@ mod tests {
         b.insert_metadata("oversized", "x".repeat(8192));
         assert!(b.finish_disk().is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// Read+Seek wrapper that XORs one byte at `target` for the first `faulty_reads` reads that
+    /// cover it (models a transient read glitch) or for every read (`faulty_reads == usize::MAX`).
+    /// With `vary`, each faulty read flips a different bit (models unstable hardware).
+    struct FlakyReader<R> {
+        inner: R,
+        target: u64,
+        faulty_reads: usize,
+        vary: bool,
+        hits: usize,
+    }
+    impl<R: Read + Seek> Read for FlakyReader<R> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let pos = self.inner.stream_position()?;
+            let n = self.inner.read(buf)?;
+            if (pos..pos + n as u64).contains(&self.target) && self.hits < self.faulty_reads {
+                let bit = if self.vary { (self.hits % 8) as u32 } else { 0 };
+                buf[(self.target - pos) as usize] ^= 1 << bit;
+                self.hits += 1;
+            }
+            Ok(n)
+        }
+    }
+    impl<R: Seek> Seek for FlakyReader<R> {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+    fn flaky(
+        bytes: Vec<u8>,
+        target: u64,
+        faulty_reads: usize,
+        vary: bool,
+    ) -> FlakyReader<std::io::Cursor<Vec<u8>>> {
+        FlakyReader {
+            inner: std::io::Cursor::new(bytes),
+            target,
+            faulty_reads,
+            vary,
+            hits: 0,
+        }
+    }
+    /// Payload with blobs straddling 64 KiB copy-buffer boundaries plus an empty blob.
+    fn straddling_payload() -> (Vec<u8>, Vec<OwnedBlob>) {
+        let sizes = [1usize, 65_535, 65_537, 3, 131_072, 70_001, 0, 9];
+        let mut payload = Vec::new();
+        let mut blobs = Vec::new();
+        for (i, len) in sizes.into_iter().enumerate() {
+            let bytes: Vec<u8> = (0..len).map(|j| ((i * 31 + j * 7) % 251) as u8).collect();
+            blobs.push(OwnedBlob {
+                blob: BlobRef {
+                    offset: payload.len() as u64,
+                    len: len as u64,
+                    crc32: crc32(&bytes),
+                },
+                owner: format!("tensor t{i}"),
+            });
+            payload.extend_from_slice(&bytes);
+        }
+        (payload, blobs)
+    }
+    #[test]
+    fn verified_copy_is_exact_across_buffer_boundaries() {
+        let (payload, blobs) = straddling_payload();
+        let mut out = Vec::new();
+        let mut scratch = std::io::Cursor::new(payload.clone());
+        assert!(
+            copy_payload_verified(
+                &mut scratch,
+                payload.len() as u64,
+                &blobs,
+                &mut out,
+                None,
+                || Ok(())
+            )
+            .is_ok()
+        );
+        assert_eq!(out, payload);
+    }
+    #[test]
+    fn verified_copy_classifies_transient_persistent_and_unstable_scratch_reads() {
+        let (payload, blobs) = straddling_payload();
+        let len = payload.len() as u64;
+        // Byte inside the blob that straddles the first 64 KiB boundary.
+        let target = blobs[2].blob.offset + 10;
+        let run = |reader: &mut FlakyReader<std::io::Cursor<Vec<u8>>>| {
+            copy_payload_verified(
+                reader,
+                len,
+                &blobs,
+                &mut Vec::new(),
+                Some("scratch"),
+                || Ok(()),
+            )
+        };
+        match run(&mut flaky(payload.clone(), target, 1, false)) {
+            Err(CopyFailure::Recovered(d)) => {
+                assert_eq!(d.owner.as_deref(), Some("tensor t2"));
+                assert_eq!(d.observed_crc32.last(), Some(&blobs[2].blob.crc32));
+            }
+            _ => panic!("transient scratch read must request a fresh copy"),
+        }
+        match run(&mut flaky(payload.clone(), target, usize::MAX, false)) {
+            Err(CopyFailure::Qmf(QmfError::IntegrityFailure(d))) => {
+                assert_eq!(
+                    (d.stage, d.class),
+                    (IntegrityStage::ScratchPayload, IntegrityClass::Persistent)
+                );
+                assert_eq!(d.offset, blobs[2].blob.offset);
+                assert_eq!(d.path.as_deref(), Some("scratch"));
+            }
+            _ => panic!("persistent scratch corruption must fail"),
+        }
+        match run(&mut flaky(payload, target, usize::MAX, true)) {
+            Err(CopyFailure::Qmf(QmfError::IntegrityFailure(d))) => {
+                assert_eq!(d.class, IntegrityClass::UnstableReads);
+                assert_eq!(d.observed_crc32.len(), 1 + INTEGRITY_REREADS);
+            }
+            _ => panic!("unstable scratch reads must fail"),
+        }
+    }
+    #[test]
+    fn staged_verification_recovers_only_when_a_complete_reread_matches() {
+        let mut b = QmfV1Builder::new("synthetic", "safetensors", "MIT", "test", "all", 7);
+        populate(&mut b);
+        let archive = b.build().unwrap();
+        let mut bytes = Vec::new();
+        archive.write_to(&mut bytes).unwrap();
+        let total = bytes.len() as u64;
+        let expected_crc = u32::from_le_bytes(bytes[bytes.len() - 4..].try_into().unwrap());
+        let expected_sha = qml_core::sha256_hex(&bytes);
+        let target = total - 40; // inside the payload, before the trailer
+        let whole = |r: &mut FlakyReader<std::io::Cursor<Vec<u8>>>| {
+            verify_whole_artifact(r, total, expected_crc, &expected_sha, None, || Ok(())).unwrap()
+        };
+        let ok = whole(&mut flaky(bytes.clone(), target, 1, false));
+        assert!(ok.failure.is_none());
+        assert_eq!(ok.recovered_rereads, 1);
+        let bad = whole(&mut flaky(bytes.clone(), target, usize::MAX, false));
+        assert_eq!(bad.failure.unwrap().class, IntegrityClass::Persistent);
+        let unstable = whole(&mut flaky(bytes.clone(), target, usize::MAX, true));
+        assert_eq!(
+            unstable.failure.unwrap().class,
+            IntegrityClass::UnstableReads
+        );
+        // Blob-level localisation inside the staged artifact.
+        let manifest = archive.manifest().clone();
+        let payload = archive.payload_bytes() as u64;
+        let blobs = collect_blob_ranges(&manifest, payload).unwrap();
+        let options = DiskBuildOptions::default();
+        let mut reader = QmfFileReader::open(
+            flaky(bytes.clone(), target, usize::MAX, false),
+            &QmfBudget::default(),
+        )
+        .unwrap();
+        match verify_manifest_blobs(&manifest, &mut reader, &blobs, &options, Some("stage")) {
+            Err(QmfError::IntegrityFailure(d)) => {
+                assert_eq!(
+                    (d.stage, d.class),
+                    (IntegrityStage::StagedBlob, IntegrityClass::Persistent)
+                );
+                assert!(d.owner.is_some());
+            }
+            other => panic!("expected located staged blob failure, got {other:?}"),
+        }
+        let mut reader =
+            QmfFileReader::open(flaky(bytes, target, 1, false), &QmfBudget::default()).unwrap();
+        let v = verify_manifest_blobs(&manifest, &mut reader, &blobs, &options, None).unwrap();
+        assert_eq!(v.recovered_rereads, 1);
+        assert_eq!(v.verified, blobs.len() as u64);
+    }
+    #[test]
+    fn publication_report_records_clean_runs_and_scratch_defaults_to_output_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = builder(options(dir.path()));
+        populate(&mut b);
+        let (_, sha, report) = b
+            .finish_disk()
+            .unwrap()
+            .publish_with_report(&dir.path().join("a.qmf"), &[], false)
+            .unwrap();
+        assert_eq!(sha.len(), 64);
+        assert_eq!(report.copy_attempts, 1);
+        assert!(!report.had_unstable_reads());
+        assert!(report.verified_blobs > 10);
+        let out = dir.path().join("runs").join("int3.qmf");
+        assert_eq!(
+            DiskBuildOptions::for_output(&out).scratch_directory,
+            dir.path().join("runs")
+        );
+        assert_eq!(
+            DiskBuildOptions::for_output(Path::new("x.qmf")).scratch_directory,
+            PathBuf::from(".")
+        );
+    }
+    #[test]
+    fn overlapping_or_out_of_bounds_blobs_are_rejected() {
+        let mut b = QmfV1Builder::new("synthetic", "safetensors", "MIT", "test", "all", 7);
+        b.add_dense_f32("a", vec![4], &[1.0; 4]).unwrap();
+        b.add_dense_f32("b", vec![4], &[2.0; 4]).unwrap();
+        let archive = b.build().unwrap();
+        let mut manifest = archive.manifest().clone();
+        assert_eq!(collect_blob_ranges(&manifest, 32).unwrap().len(), 2);
+        assert!(collect_blob_ranges(&manifest, 31).is_err());
+        if let QmfRepresentation::DenseF32 { data } = &mut manifest.tensors[1].representation {
+            data.offset = 8;
+        }
+        assert!(collect_blob_ranges(&manifest, 32).is_err());
+    }
+    /// Sparse virtual file: real header+manifest prefix, zeros elsewhere, one real data window.
+    struct VirtualQmf {
+        prefix: Vec<u8>,
+        window_at: u64,
+        window: Vec<u8>,
+        len: u64,
+        pos: u64,
+    }
+    impl Read for VirtualQmf {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = (self.len.saturating_sub(self.pos)).min(buf.len() as u64) as usize;
+            for (i, out) in buf[..n].iter_mut().enumerate() {
+                let p = self.pos + i as u64;
+                *out = if p < self.prefix.len() as u64 {
+                    self.prefix[p as usize]
+                } else if p >= self.window_at && p < self.window_at + self.window.len() as u64 {
+                    self.window[(p - self.window_at) as usize]
+                } else {
+                    0
+                };
+            }
+            self.pos += n as u64;
+            Ok(n)
+        }
+    }
+    impl Seek for VirtualQmf {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.pos = match pos {
+                SeekFrom::Start(p) => p,
+                SeekFrom::End(d) => self.len.checked_add_signed(d).unwrap(),
+                SeekFrom::Current(d) => self.pos.checked_add_signed(d).unwrap(),
+            };
+            Ok(self.pos)
+        }
+    }
+    #[test]
+    fn blobs_straddling_2_4_and_8_gib_offsets_round_trip_without_truncation() {
+        let values = [1.5f32, -2.25, 3.0, 4.75];
+        let data: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        for boundary in [1u64 << 31, 1u64 << 32, 1u64 << 33] {
+            let offset = boundary - 7; // straddles the boundary
+            let payload_len = boundary + 4096;
+            let mut b = QmfV1Builder::new("synthetic", "safetensors", "MIT", "test", "all", 7);
+            b.add_dense_f32("big", vec![4], &values).unwrap();
+            let mut manifest = b.build().unwrap().manifest().clone();
+            if let QmfRepresentation::DenseF32 { data: blob } =
+                &mut manifest.tensors[0].representation
+            {
+                blob.offset = offset;
+            }
+            let blobs = collect_blob_ranges(&manifest, payload_len).unwrap();
+            assert_eq!(blobs[0].blob.offset, offset);
+            let json = serde_json::to_vec(&manifest).unwrap();
+            let mut prefix = vec![0u8; QMF_V1_HEADER_BYTES];
+            prefix[..4].copy_from_slice(&QMF_MAGIC);
+            prefix[4..6].copy_from_slice(&QMF_V1_VERSION.to_le_bytes());
+            prefix[6..8].copy_from_slice(&QMF_V1_FLAG_LITTLE_ENDIAN.to_le_bytes());
+            prefix[8..16].copy_from_slice(&(json.len() as u64).to_le_bytes());
+            prefix[16..24].copy_from_slice(&payload_len.to_le_bytes());
+            prefix.extend_from_slice(&json);
+            let base = prefix.len() as u64;
+            let file = VirtualQmf {
+                window_at: base + offset,
+                window: data.clone(),
+                len: base + payload_len + QMF_CHECKSUM_BYTES as u64,
+                prefix,
+                pos: 0,
+            };
+            let mut reader = QmfFileReader::open(file, &QmfBudget::default()).unwrap();
+            assert_eq!(reader.payload_base_offset, base);
+            let tensor = manifest.tensors[0].clone();
+            let QmfRepresentation::DenseF32 { data: blob } = tensor.representation else {
+                unreachable!()
+            };
+            assert_eq!(reader.read_blob(blob).unwrap(), data);
+            let crc = range_crc(&mut reader.reader, base + offset, 16).unwrap();
+            assert_eq!(crc, blob.crc32);
+            // A one-byte shift across the boundary must be detected, not silently accepted.
+            let shifted = BlobRef {
+                offset: offset + 1,
+                ..blob
+            };
+            assert!(matches!(
+                reader.read_blob(shifted),
+                Err(QmfError::ChecksumMismatch)
+            ));
+        }
     }
 }

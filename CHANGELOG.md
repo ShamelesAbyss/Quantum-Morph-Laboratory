@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.9.2 — CHIMERA: Integrity & Reliability (2026-12-08)
+
+- **Located, Classified Container Integrity Failures (`qml-format`):** Added `QmfError::IntegrityFailure` (`IntegrityDiagnostic`: stage, owner, offset, length, expected/observed CRC-32, `persistent` vs `unstable` class), per-blob verified scratch-to-stage copy with bounded re-reads (`INTEGRITY_REREADS=2`, `MAX_COPY_ATTEMPTS=2`), overlap/out-of-bounds blob rejection, `PublicationIntegrityReport`, and `DiskBuildOptions::for_output` (scratch on the output volume). Fault-injection and 2/4/8 GiB boundary tests.
+- **Forge Reporting (`qml-forge`):** `ForgeReport` records `integrity_copy_attempts`, `integrity_recovered_reads` and `integrity_verified_blobs`; `forge_path_to_file_atomic` places scratch beside the output.
+- **Resonance-Ladder Resource Controls (`qml-cli`):** `--scratch-dir`, `--checkpoint-dir`, `--max-threads`, `--min-free-ram-gib`, `--max-temp-gib`/`--max-temp-bytes`, `--max-builder-memory-bytes`, `--max-tensor-bytes`, `--max-artifact-bytes`, `--progress`; bounded global worker pool; strict `--backend`/`--kv-cache` parsing; integrity guidance and recovered-read warnings.
+- **Sharded Verified Calibration Cache (`qml-quant`):** `save_sharded_verified`, `load_sharded_verified`, `save_auto_verified`, `estimated_cache_bytes`; staged rename publication, never-overwrite, stale-identity/tamper/missing-shard/missing-manifest rejection.
+- **Archival Audit:** Corrected `LFM2.5-350M-QMF` `qmr-300.qmf` SHA-256 in `experiments/chimera-archival-manifest.json` and `docs/CHIMERA_LEDGER.md`; added `crates/qml-format/tests/archival_manifests.rs` and `docs/archival/HF_INVENTORY_AUDIT_2026-12.md`.
+- **Incident:** 24B `QMF CRC-32 checksum mismatch` documented in `docs/incidents/2026-12-24B-CRC32.md` as **awaiting local confirmation**; owner steps in `docs/LOCAL_VALIDATION_GUIDE.md`.
+
 ## v0.9.1 — CHIMERA Security Hotfix (2026-12-07)
 
 - **Dependency Security Patch (`Cargo.lock`):** Updated `serde_json` from `1.0.154` to `1.0.157` to resolve **`RUSTSEC-2026-0649`** and **`RUSTSEC-2026-0650`** cleanly under `cargo deny check`.

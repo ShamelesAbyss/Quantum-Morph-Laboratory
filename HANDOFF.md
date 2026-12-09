@@ -1,8 +1,31 @@
 # HANDOFF.md — Quantum Morph Laboratory
 
-**Current Workspace Version:** `0.8.0` (**PROJECT TITAN — Adaptive Evolution**)  
-**Latest Verified Local Milestone:** Ready for `v0.8.0` Tag & Public Release  
-**Policy Authority:** [`AGENTS.md`](AGENTS.md) · [`docs/GITHUB_DISTRIBUTION_POLICY.md`](docs/GITHUB_DISTRIBUTION_POLICY.md) · [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md)
+**Current Workspace Version:** `0.9.2` (**CHIMERA: Integrity & Reliability**, first milestone of PROJECT CONVERGENCE)  
+**Policy Authority:** [`AGENTS.md`](AGENTS.md) · [`docs/GITHUB_DISTRIBUTION_POLICY.md`](docs/GITHUB_DISTRIBUTION_POLICY.md) · [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md)  
+**Owner validation steps:** [`docs/LOCAL_VALIDATION_GUIDE.md`](docs/LOCAL_VALIDATION_GUIDE.md)
+
+---
+
+## 0. PROJECT CONVERGENCE — `v0.9.2` Integrity & Reliability
+
+Work was executed in a cloud sandbox (2 cores, 7 GB RAM, Linux). No local hardware, drive, or GPU measurement was performed; nothing below is a Legion 7 / RTX 4070 result.
+
+| Item | Status | Evidence |
+|---|---|---|
+| CRC-32 implementation audit | Completed | Slice-by-8 matches reference vectors; encoding sequential |
+| Located, classified integrity errors | Completed | `QmfError::IntegrityFailure`, `IntegrityDiagnostic` (`qml-format`) |
+| Verified scratch→stage copy, bounded re-reads | Completed | `copy_payload_verified`, fault-injection tests |
+| 2/4/8 GiB offset coverage | Completed (synthetic) | Sparse `VirtualQmf` test; no real >8 GiB file written in cloud |
+| Ladder resource controls & scratch on output volume | Completed | `LadderResources` (`qml-cli`) |
+| Sharded verified calibration cache | Completed | `save_sharded_verified` / `load_sharded_verified` + 4 tests |
+| Archival checksum correction | Completed | `qmr-300.qmf` SHA-256 fixed; `archival_manifests.rs` |
+| 24B CRC-32 incident root cause | **Blocked — awaiting local confirmation** | [`docs/incidents/2026-12-24B-CRC32.md`](docs/incidents/2026-12-24B-CRC32.md) |
+| HF card gaps (Mistral generation_config, `base_model_relation`, `library_name`, checksum naming, Qwen-Coder int2) | Deferred (reported only; needs operator-confirmed publication) | [`docs/archival/HF_INVENTORY_AUDIT_2026-12.md`](docs/archival/HF_INVENTORY_AUDIT_2026-12.md) |
+
+Release run, source commit and public-asset verification for `v0.9.2` are recorded in §0.1 once publication completes.
+
+### 0.1 Release record
+- Pending publication.
 
 ---
 

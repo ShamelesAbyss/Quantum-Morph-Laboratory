@@ -334,6 +334,12 @@ pub struct ForgeReport {
     pub mean_matvec_rel_error: f64,
     pub elapsed_millis: u64,
     pub tensors: Vec<TransformedTensorSummary>,
+    /// Complete scratch-to-stage copy attempts during publication (`0` for in-memory forges).
+    pub integrity_copy_attempts: u32,
+    /// Reads that mismatched once and matched on re-read; non-zero indicates unstable host I/O.
+    pub integrity_recovered_reads: u32,
+    /// Payload blobs re-verified inside the staged artifact before publication.
+    pub integrity_verified_blobs: u64,
 }
 
 /// Verification report produced by comparing a QMF v1 artifact directly against its source model.
@@ -808,7 +814,7 @@ pub fn forge_path_to_file_atomic(
         seed,
         calibration,
         control,
-        &DiskBuildOptions::default(),
+        &DiskBuildOptions::for_output(output_path),
         false,
     )
 }
@@ -877,7 +883,12 @@ pub fn forge_path_to_file_atomic_with_options(
         ConstructionResult::Disk(d) => d,
         _ => return Err(ForgeError::Message("expected disk artifact".into())),
     };
-    let (written, sha_hex) = disk.publish(output_path, &sources, overwrite)?;
+    let (written, sha_hex, integrity) =
+        disk.publish_with_report(output_path, &sources, overwrite)?;
+    report.integrity_copy_attempts = integrity.copy_attempts;
+    report.integrity_recovered_reads =
+        integrity.recovered_scratch_reads + integrity.recovered_stage_reads;
+    report.integrity_verified_blobs = integrity.verified_blobs;
     report.qmf_serialized_bytes = written;
     report.qmf_sha256 = sha_hex;
     report.effective_qmf_bpp = if report.total_parameters > 0 {
@@ -2207,6 +2218,9 @@ fn forge_source_internal<S: TensorStreamSource>(
         },
         elapsed_millis: start.elapsed().as_millis() as u64,
         tensors: tensor_summaries,
+        integrity_copy_attempts: 0,
+        integrity_recovered_reads: 0,
+        integrity_verified_blobs: 0,
     };
     Ok((verified, report))
 }

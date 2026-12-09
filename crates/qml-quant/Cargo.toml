@@ -10,6 +10,7 @@ qml-core = { path = "../qml-core" }
 qml-model = { path = "../qml-model" }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
+tempfile = "3"
 
 [lints]
 workspace = true

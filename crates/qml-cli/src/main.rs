@@ -2380,6 +2380,8 @@ struct LadderResources {
     checkpoint_dir: Option<PathBuf>,
     limits: qml_format::ArtifactLimits,
     progress: bool,
+    /// Emit machine-readable `QML-EVENT` lines on stderr (research-campaign protocol).
+    events: bool,
 }
 
 impl LadderResources {
@@ -2410,6 +2412,7 @@ impl LadderResources {
             "--scratch-dir" => self.scratch_dir = Some(PathBuf::from(value(i)?)),
             "--checkpoint-dir" => self.checkpoint_dir = Some(PathBuf::from(value(i)?)),
             "--progress" => self.progress = true,
+            "--events" => self.events = true,
             "--max-threads" => {
                 self.max_threads = Some(
                     value(i)?
@@ -2455,6 +2458,12 @@ impl LadderResources {
         options
     }
 
+    fn emit(&self, event: &qml_campaign::LadderEvent) {
+        if self.events {
+            eprintln!("{}", event.encode());
+        }
+    }
+
     fn control(&self, source_bytes: u64, label: &str, json: bool) -> ForgeControl {
         let adaptive = ForgeResourcePolicy::adaptive_for_source(source_bytes);
         let resources = ForgeResourcePolicy {
@@ -2469,10 +2478,32 @@ impl LadderResources {
         };
         let show = self.progress || !json;
         let last = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+        let events = self.events;
+        let last_event = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
         let label = label.to_owned();
         ForgeControl {
             resources,
             on_telemetry: Some(std::sync::Arc::new(move |t| {
+                if events {
+                    let fine = (t.percent * 2.0) as usize;
+                    if last_event.swap(fine, std::sync::atomic::Ordering::Relaxed) != fine
+                        || t.pressure_warning
+                    {
+                        let ev = qml_campaign::LadderEvent::ForgeProgress {
+                            label: label.clone(),
+                            percent: t.percent,
+                            completed_tensors: t.completed_tensors,
+                            total_tensors: t.total_tensors,
+                            tensor: t.tensor_name.clone(),
+                            operation: t.stage.to_string(),
+                            threads: t.max_threads,
+                            free_ram_bytes: t.host_free_ram_bytes,
+                            total_ram_bytes: t.host_total_ram_bytes,
+                            pressure_warning: t.pressure_warning,
+                        };
+                        eprintln!("{}", ev.encode());
+                    }
+                }
                 let bucket = (t.percent / 5.0) as usize;
                 let prev = last.swap(bucket, std::sync::atomic::Ordering::Relaxed);
                 if show && (prev != bucket || t.pressure_warning || t.paused) {
@@ -2860,7 +2891,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
 
     let (Some(model_p), Some(cfg_p), Some(tok_p)) = (model_path, cfg_path, tok_path) else {
         eprintln!(
-            "usage: qml resonance-ladder --model M.safetensors --config config.json --tokenizer tokenizer.json [--ref-qmf REF.qmf] [--out-dir DIR] [--profiles ...] [--backend cpu|gpu|gpu-hybrid] [--kv-cache fp64|int8] [--calibrate] [--streaming-ref] [--scratch-dir DIR] [--checkpoint-dir DIR] [--max-threads N] [--min-free-ram-gib G] [--max-temp-gib G] [--max-builder-memory-bytes N] [--max-tensor-bytes N] [--max-artifact-bytes N] [--progress] [--json]"
+            "usage: qml resonance-ladder --model M.safetensors --config config.json --tokenizer tokenizer.json [--ref-qmf REF.qmf] [--out-dir DIR] [--profiles ...] [--backend cpu|gpu|gpu-hybrid] [--kv-cache fp64|int8] [--calibrate] [--streaming-ref] [--scratch-dir DIR] [--checkpoint-dir DIR] [--max-threads N] [--min-free-ram-gib G] [--max-temp-gib G] [--max-builder-memory-bytes N] [--max-tensor-bytes N] [--max-artifact-bytes N] [--progress] [--events] [--json]"
         );
         return ExitCode::from(2);
     };
@@ -2963,6 +2994,21 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             resources.describe(&work_dir.join("profile.qmf"))
         );
     }
+    resources.emit(&qml_campaign::LadderEvent::Resources {
+        threads: resources.threads(),
+        scratch_dir: resources
+            .scratch_dir
+            .clone()
+            .unwrap_or_else(|| work_dir.clone())
+            .display()
+            .to_string(),
+        checkpoint_dir: resources
+            .checkpoint_dir
+            .as_ref()
+            .map(|d| d.display().to_string()),
+        min_free_ram_bytes: resources.min_free_ram_bytes,
+        max_temporary_bytes: resources.limits.max_temporary_bytes,
+    });
 
     // Bind every weight byte, configuration, tokenizer, datasets and execution mode.
     let cache_identity = (|| -> std::io::Result<String> {
@@ -3010,6 +3056,16 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     let cal_cache_dir = work_dir.join("_cal_profile.qcal.d");
     let cal_cached = cal_cache_file.exists() || cal_cache_dir.exists();
 
+    use qml_campaign::CampaignStage as CStage;
+    use qml_campaign::events::EventStatus as EvStatus;
+    let stage_ev = |stage: CStage, status: EvStatus, detail: &str| {
+        resources.emit(&qml_campaign::LadderEvent::Stage {
+            stage,
+            status,
+            detail: detail.to_owned(),
+        });
+    };
+    let cal_skip = "calibration not requested (--calibrate not set)";
     let (ref_cache, cal_profile) = if out_dir.is_some()
         && ref_cache_file.exists()
         && (!calibrate || cal_cached)
@@ -3055,8 +3111,30 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         } else {
             None
         };
+        stage_ev(
+            CStage::ReferenceEvaluation,
+            EvStatus::Reused,
+            "_ref_logits.qref",
+        );
+        if calibrate {
+            stage_ev(CStage::Calibration, EvStatus::Reused, "_cal_profile.qcal");
+        } else {
+            stage_ev(CStage::Calibration, EvStatus::Skipped, cal_skip);
+        }
         (rcache, cal)
     } else if use_streaming_ref {
+        stage_ev(
+            CStage::ReferenceEvaluation,
+            EvStatus::Started,
+            "streaming BF16 reference evaluation",
+        );
+        if calibrate {
+            stage_ev(
+                CStage::Calibration,
+                EvStatus::Started,
+                "streaming calibration",
+            );
+        }
         if !json {
             eprintln!(
                 "  [stream] Source is {:.2} GiB — running Layer-by-Layer Streaming BF16 Calibration & Reference Eval (<1 GiB VRAM)...",
@@ -3117,6 +3195,20 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 eprintln!("calibration cache not published: {e}");
             }
         }
+        stage_ev(
+            CStage::ReferenceEvaluation,
+            EvStatus::Completed,
+            "streaming BF16 reference logits (verified cache published)",
+        );
+        if calibrate {
+            stage_ev(
+                CStage::Calibration,
+                EvStatus::Completed,
+                "streaming GPTQ calibration",
+            );
+        } else {
+            stage_ev(CStage::Calibration, EvStatus::Skipped, cal_skip);
+        }
         (
             rcache,
             if calibrate {
@@ -3126,6 +3218,11 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             },
         )
     } else {
+        stage_ev(
+            CStage::ReferenceEvaluation,
+            EvStatus::Started,
+            "in-memory BF16 reference evaluation",
+        );
         let ref_model = if let Some(ref_p) = ref_qmf_path {
             let f = match File::open(&ref_p) {
                 Ok(f) => f,
@@ -3192,6 +3289,14 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             }
         };
 
+        stage_ev(
+            CStage::ReferenceEvaluation,
+            EvStatus::Completed,
+            "BF16 reference logits",
+        );
+        if calibrate {
+            stage_ev(CStage::Calibration, EvStatus::Started, "GPTQ calibration");
+        }
         let cal = if calibrate {
             let t_cal = std::time::Instant::now();
             match ref_model.collect_calibration_profile("calibration", &cal_seqs) {
@@ -3226,6 +3331,11 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         {
             eprintln!("reference cache not published: {e}");
         }
+        if calibrate {
+            stage_ev(CStage::Calibration, EvStatus::Completed, "GPTQ calibration");
+        } else {
+            stage_ev(CStage::Calibration, EvStatus::Skipped, cal_skip);
+        }
         // `ref_model` drops right here, freeing 100% of VRAM before candidate runs!
         (rcache, cal)
     };
@@ -3233,6 +3343,16 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     let mut rows = Vec::new();
     for (label, target_bpp, strat) in ladder_specs {
         let out_file = work_dir.join(format!("{}.qmf", label.to_lowercase()));
+        resources.emit(&qml_campaign::LadderEvent::ProfileStarted {
+            label: label.clone(),
+        });
+        let fail = |error: String, integrity_failure: bool| {
+            resources.emit(&qml_campaign::LadderEvent::ProfileFailed {
+                label: label.clone(),
+                error,
+                integrity_failure,
+            });
+        };
         let rep = match forge_path_to_file_atomic_with_options(
             &model_p,
             &out_file,
@@ -3250,6 +3370,13 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("forge {label} failed: {e}");
+                fail(
+                    e.to_string(),
+                    matches!(
+                        &e,
+                        qml_forge::ForgeError::Qmf(qml_format::QmfError::IntegrityFailure(_))
+                    ),
+                );
                 if matches!(
                     &e,
                     qml_forge::ForgeError::Qmf(qml_format::QmfError::IntegrityFailure(_))
@@ -3272,10 +3399,24 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 rep.integrity_recovered_reads
             );
         }
+        resources.emit(&qml_campaign::LadderEvent::ProfilePublished {
+            label: label.clone(),
+            path: out_file.display().to_string(),
+            bytes: rep.qmf_serialized_bytes as u64,
+            sha256: rep.qmf_sha256.clone(),
+            effective_bpp: rep.effective_qmf_bpp,
+            total_parameters: rep.total_parameters,
+            mean_rel_frobenius_error: rep.mean_rel_frobenius_error,
+            compression_millis: rep.elapsed_millis,
+            integrity_copy_attempts: rep.integrity_copy_attempts,
+            integrity_recovered_reads: rep.integrity_recovered_reads,
+            integrity_verified_blobs: rep.integrity_verified_blobs,
+        });
         let cf = match File::open(&out_file) {
             Ok(f) => f,
             Err(e) => {
                 eprintln!("open {label} QMF failed: {e}");
+                fail(format!("open failed: {e}"), false);
                 return ExitCode::FAILURE;
             }
         };
@@ -3283,6 +3424,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("read {label} QMF failed: {e}");
+                fail(format!("read failed: {e}"), false);
                 return ExitCode::FAILURE;
             }
         };
@@ -3291,6 +3433,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 Ok(m) => m,
                 Err(e) => {
                     eprintln!("load {label} failed: {e}");
+                    fail(format!("load failed: {e}"), false);
                     return ExitCode::FAILURE;
                 }
             };
@@ -3300,6 +3443,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("eval {label} failed: {e}");
+                    fail(format!("evaluation failed: {e}"), false);
                     return ExitCode::FAILURE;
                 }
             };
@@ -3357,6 +3501,14 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 row.eval_tok_per_sec,
                 row.sample_output
             );
+        }
+        if resources.events
+            && let Ok(value) = serde_json::to_value(&row)
+        {
+            resources.emit(&qml_campaign::LadderEvent::ProfileResult {
+                label: row.label.clone(),
+                row: value,
+            });
         }
         rows.push(row);
     }

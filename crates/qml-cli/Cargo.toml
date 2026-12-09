@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 qml-behavior = { path = "../qml-behavior" }
 qml-core = { path = "../qml-core" }
+qml-campaign = { path = "../qml-campaign" }
 qml-forge = { path = "../qml-forge" }
 qml-format = { path = "../qml-format" }
 qml-genesis = { path = "../qml-genesis" }

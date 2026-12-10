@@ -30,7 +30,7 @@
     "vram_weight_mib": 598.0283966064453
   },
   "int3_artifact_sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c",
-  "note": "Numerical fixture evidence; original BF16 task control and full profile task evaluation are pending. Held-out native suite scores are recorded separately.",
+  "note": "Native numerical fixtures are distinct from task scores; both corpus identities and token budgets are retained. BF16 task control complete; LaTeX task evaluation pending.",
   "qmr275_numerical_evidence": {
     "cand_perplexity": 12.142116173493648,
     "catastrophic_failure": false,
@@ -51,5 +51,26 @@
     "top1_agreement": 0.7142857142857143,
     "vram_weight_mib": 505.4283599853515
   },
-  "qmr275_artifact_sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb"
+  "qmr275_artifact_sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb",
+  "latex_qmr275_numerical_evidence": {
+    "cand_perplexity": 14.098892274089655,
+    "catastrophic_failure": false,
+    "complete_qmf_bpp": 2.7499894799186886,
+    "complete_qmf_bytes": 530649762,
+    "composite_numerical_fidelity_pct": 70.9549317794062,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 8.402154379600164,
+    "final_layer_cosine": 0.9511852380009252,
+    "generation_tok_per_sec": 4.213622219272687,
+    "gpu_resident_ops": 197,
+    "label": "QMR-275_GPTQ",
+    "mean_logit_kl": 0.5139126258064279,
+    "perplexity_ratio": 1.4304133195149775,
+    "ref_perplexity": 9.85651635212002,
+    "sample_output": "Binary search is a search algorithm that works by dividing the search space into two parts and then searching for",
+    "target_bpp": 2.75,
+    "top1_agreement": 0.72,
+    "vram_weight_mib": 505.4275970458984
+  },
+  "latex_qmr275_artifact_sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59"
 }

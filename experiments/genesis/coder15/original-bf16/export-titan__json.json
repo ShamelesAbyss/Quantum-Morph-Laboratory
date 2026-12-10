@@ -1,0 +1,8 @@
+{
+  "file": "titan-suite-v1.json",
+  "original_sha256": "4b1fdc4287e22f026086041d677a400ef0f0925e15a53515d89fdb88e9d548c5",
+  "publication_sha256": "9d45ec0e3471fe21d1ed6d8da4a613a9047a0126ab2724e66f9277f2cd78426f",
+  "raw_response_strings_unchanged": true,
+  "summary_unchanged": true,
+  "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+}

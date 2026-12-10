@@ -87,3 +87,32 @@ fn raw_references_cannot_escape_or_depend_on_windows_paths() {
         assert!(!portable_raw_path(path), "accepted {path:?}");
     }
 }
+
+#[test]
+fn exported_calibration_fixtures_match_native_corpus_provenance() {
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../experiments/genesis/coder15/calibration");
+    let mut checked = 0;
+    for entry in fs::read_dir(&root).unwrap() {
+        let entry = entry.unwrap();
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .ends_with("-provenance.json")
+        {
+            continue;
+        }
+        assert!(entry.metadata().unwrap().len() <= 32768);
+        let record: Value = serde_json::from_slice(&fs::read(entry.path()).unwrap()).unwrap();
+        let corpus = record["corpus"].as_str().unwrap();
+        assert!(matches!(corpus, "general" | "latex"));
+        let path = root.join(format!("{corpus}.json"));
+        assert!(fs::metadata(&path).unwrap().len() <= 32768);
+        let bytes = fs::read(path).unwrap();
+        assert_eq!(record["normalized_text_sha256"], sha256_hex(&bytes));
+        let documents: Vec<String> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(record["documents"].as_u64(), Some(documents.len() as u64));
+        checked += 1;
+    }
+    assert!(checked > 0, "no native calibration provenance checked");
+}

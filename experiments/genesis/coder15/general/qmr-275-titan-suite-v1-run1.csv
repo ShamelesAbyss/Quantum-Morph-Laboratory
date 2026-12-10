@@ -1,0 +1,13 @@
+suite,model_id,effective_bpp,backend,id,category,passed,failure_reason,repeated_3gram_loop,prompt_tokens,completion_tokens,prefill_ms,ttft_ms,decode_ms,decode_tok_s,e2e_ms,e2e_tok_s,finish_reason
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),sarah_reasoning_json,Reasoning,false,"invalid JSON: expected `,` or `}` at line 2 column 25",false,57,73,5247.34,5247.65,10366.46,7.04,15613.80,4.68,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),arithmetic_17x24,Arithmetic,false,"expected exact integer 408, got ""336""",false,24,4,3787.93,3788.25,537.34,7.44,4325.28,0.92,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),factual_recall_au,Knowledge,true,,false,29,17,3623.89,3624.19,1876.75,9.06,5500.64,3.09,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),logic_syllogism,Logic,false,answer did not start with YES,false,49,48,7041.59,7041.90,6055.15,7.93,13096.74,3.67,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),strict_json_records,Formatting,true,,false,50,43,4490.68,4491.15,3870.90,11.11,8361.58,5.14,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),instruction_constraint_no_x,Formatting,true,,false,37,17,3423.98,3424.47,1661.69,10.23,5085.67,3.34,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),python_is_prime,Coding,true,,false,51,62,4537.97,4538.28,6128.90,10.12,10666.87,5.81,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),python_sum_range_debug,Coding,false,did not fix upper bound to n + 1 inclusive,false,82,68,7526.09,7526.41,8393.65,8.10,15919.74,4.27,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),reading_comprehension_crates,Comprehension,false,missing 'Maya',false,55,10,5494.68,5494.99,813.44,12.29,6308.12,1.59,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),rust_loop_trace,Coding,false,"expected exact integer 12, got ""1""",false,70,2,7104.05,7104.36,112.91,17.71,7216.96,0.28,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),planets_repetition_stability,Stability,true,,false,25,18,2538.67,2539.03,1572.44,11.45,4111.11,4.38,EosToken
+titan-suite-v1,qmr-275,2.7500,WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan),multi_step_throughput,Reasoning,false,missing exact result 900,false,47,203,4250.96,4251.27,26624.90,7.62,30875.85,6.57,EosToken

@@ -1,0 +1,23 @@
+{
+  "profile": "int3-general",
+  "method": "Reviewed unchanged generated Rust function; six bounded u64 inputs, separate from native heuristic scoring",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "harness_sha256": "38701dd523296663e64f956c333bcf35a178af4ad8ddf6e1990fc54d8dd6c769",
+  "compiler_exit_code": 0,
+  "reused_identical_compiled_harness": true,
+  "inputs": [
+    0,
+    1,
+    2,
+    5,
+    10,
+    20
+  ],
+  "timeout_seconds": 30,
+  "native_checker_score_unchanged": true,
+  "status": "completed",
+  "test_exit_code": 0,
+  "passed": 6,
+  "failed": 0,
+  "binary_sha256": "3a3b6fe2b2812b2dd63c570fece01cfb641e90d60f3fcdd4235f327cde1ae854"
+}

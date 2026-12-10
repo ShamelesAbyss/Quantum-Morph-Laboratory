@@ -1,0 +1,27 @@
+{
+  "method": "Exact untrimmed character comparison against the frozen document with only Results changed to Findings; separate from unchanged native checker scoring",
+  "spec_sha256": "3bb9f39bceec23e0b6476f533286b8b1f21b2589ae21aaf2859c300150bef6e0",
+  "results": [
+    {
+      "profile": "BF16 reference",
+      "task": "SCRIBE-10",
+      "native_literal_pass": true,
+      "exact_requested_edit_match": true,
+      "raw_response_sha256": "7d9c4fefad4f1c0476236d530077f46ae3b7126217650768373a2a8d51d110f9"
+    },
+    {
+      "profile": "INT3 general",
+      "task": "SCRIBE-10",
+      "native_literal_pass": true,
+      "exact_requested_edit_match": false,
+      "raw_response_sha256": "42f67f772b8d3630284d15a9c9ef22eb68e64f5f68a9d5fc225328625fcaa240"
+    },
+    {
+      "profile": "QMR-275 general",
+      "task": "SCRIBE-10",
+      "native_literal_pass": true,
+      "exact_requested_edit_match": false,
+      "raw_response_sha256": "42f67f772b8d3630284d15a9c9ef22eb68e64f5f68a9d5fc225328625fcaa240"
+    }
+  ]
+}

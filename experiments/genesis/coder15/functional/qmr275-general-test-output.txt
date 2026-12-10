@@ -1,0 +1,19 @@
+
+running 6 tests
+test tests::factorial_0 ... ok
+test tests::factorial_1 ... ok
+test tests::factorial_10 ... FAILED
+test tests::factorial_2 ... FAILED
+test tests::factorial_20 ... FAILED
+test tests::factorial_5 ... FAILED
+
+failures:
+
+failures:
+    tests::factorial_10
+    tests::factorial_2
+    tests::factorial_20
+    tests::factorial_5
+
+test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

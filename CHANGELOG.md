@@ -10,7 +10,15 @@ digests and measurements retained. Added original pinned Mistral generation and
 template sidecars. Fifteen historical benchmark JSONs received portable machine
 path labels only; original/private and Git-history evidence remains. Native
 compression/evaluation is active; no new-model quality or publication is claimed
-at this checkpoint. Policy tests: 6 passed; release-contract tests: 11 passed.
+at the initial checkpoint. Subsequent matched results: BF16 TITAN 8/12,
+CHIMERA 7/12, SCRIBE 2/16 tasks / 44/63 checks; INT3 7/12, 7/12, 1/16 / 38/63;
+general QMR-275 5/12, 4/12, 1/16 / 30/63. Separate compiled Rust factorial probes
+pass 6/6, 6/6 and 2/6 bounded inputs; frozen native scores were not changed.
+Added raw-byte and corpus-provenance integrity guards without application or
+dependency changes. Policy tests: 6 passed; release-contract tests: 11 passed;
+complete Windows/Linux CI passed the initial three new integrity tests. The
+fourth corpus-provenance guard awaits its next CI run. LaTeX calibration uses
+53 tokens versus 196 general tokens, so comparisons are descriptive, not causal.
 See the [GENESIS handoff](docs/handoffs/PROJECT-GENESIS.md).
 
 ## v0.11.0 | PROJECT ASCENSION

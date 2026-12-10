@@ -1,0 +1,17 @@
+{
+  "profile": "bf16-reference",
+  "native_case": "chimera_rust_factorial",
+  "native_passed": true,
+  "method": "Unchanged function extracted from the single fenced Rust block, manually reviewed as pure bounded factorial code. Execution is a separate later probe, not a rescoring of the frozen suite.",
+  "extracted_function_sha256": "8df605246ec69ec83a7e6f0c957b09024184ff92fda27a969f1ef54cdfc4ba8b",
+  "harness_sha256": "38701dd523296663e64f956c333bcf35a178af4ad8ddf6e1990fc54d8dd6c769",
+  "inputs": [
+    0,
+    1,
+    2,
+    5,
+    10,
+    20
+  ],
+  "execution": "completed; see corresponding functional-result.json and retained test output"
+}

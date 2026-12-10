@@ -61,9 +61,37 @@ The [non-executing review](../../experiments/genesis/semantic-review.json) recor
 literal-check false negatives and false positives separately. In particular,
 SCRIBE-10 passes the native checks despite an unrequested leading backslash;
 SCRIBE-14 has a correct derivative despite failing a literal notation check.
-No uncompressed task baseline, calibrated comparison or new-model publication
-has completed yet. No inference about quantization-induced capability loss can
-be made before the original-precision task baseline is measured.
+The original-precision native BF16 control has now completed. Its converted QMF
+is 3,087,774,447 bytes and passes whole-file CRC/SHA verification; the original
+Safetensors checkpoint remains unchanged. Matched results so far:
+
+| Representation | TITAN /12 | CHIMERA /12 | SCRIBE all-check tasks /16 | Literal checks /63 | SCRIBE token-cap cases |
+|---|---:|---:|---:|---:|---:|
+| Original-precision BF16 | 8 | 7 | 2 | 44 | 0 |
+| General INT3 | 7 | 7 | 1 | 38 | 1 |
+| General QMR-275 | 5 | 4 | 1 | 30 | 4 |
+
+These are native heuristic/structural outcomes on small fixed suites, not
+independently established retained intelligence. The native BF16 reference is
+not an independent Transformers parity check. One greedy run per representation
+does not establish statistical performance differences. Raw reports retain
+timing definitions, exact prompts, output text, input hashes and generation IDs.
+
+Separate bounded functional checks compiled the unchanged generated Rust
+factorial functions: BF16 and INT3 pass 6/6 inputs; QMR-275 passes 2/6 despite a
+native heuristic pass. This is one function with six inputs, not a general coding
+benchmark. Identical BF16/INT3 code shared its compiled binary. Exact untrimmed
+SCRIBE-10 editing passes BF16 but fails INT3/QMR because of an extra backslash.
+No generated TeX or Python was executed; these measures do not replace or alter
+native checker scores. See `coder15/functional` and `coder15/exact-edit-review.json`.
+
+LaTeX calibration completed with four documents and 53 tokens (general: six and
+196). Both exported compact JSON arrays match native corpus SHA-256 provenance.
+LaTeX QMR-275 compression/evaluation is active. One less aggressive existing
+QMR-300 rung is planned after this sequence because QMR-275 underperformed INT3.
+This is an exploratory profile choice informed by current results, not a new
+independent final test set. No additional conventional baseline, algorithm or
+model acquisition is involved. No new-model publication has completed yet.
 
 SCRIBE has sixteen tasks and 63 deterministic structural checks. These are not
 mathematical correctness scores. Windows isolated TeX compilation is unavailable;

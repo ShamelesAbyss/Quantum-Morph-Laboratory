@@ -1,22 +1,22 @@
 {
   "campaign": "OPERATION CLEANSLATE",
-  "verified_at_utc": "2026-12-06T23:40:41.074960+00:00",
   "huggingface_user": "ShamelesAbyss",
   "collection": {
     "title": "Quantum Morph Laboratory",
     "slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
     "url": "https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
     "items": [
-      "ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
       "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+      "ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
       "ShamelesAbyss/Qwen2.5-7B-Instruct-QMF"
-    ]
+    ],
+    "item_scope": "Repositories owned by this manifest; full collection inventory is recorded separately in GENESIS evidence."
   },
   "repositories": [
     {
       "repo_id": "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
       "url": "https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
-      "pinned_commit": "97d1452b06a9c17602e221a21359f2d56d3db9e5",
+      "pinned_commit": "c0fc01a11baf484875ee80027344a3401598f4f4",
       "private": false,
       "base_model": "Qwen/Qwen2.5-Coder-14B-Instruct",
       "base_revision": "aedcc2d42b622764e023cf882b6652e646b95671",
@@ -59,49 +59,74 @@
           "verified": true
         }
       ],
+      "previous_pinned_commit": "97d1452b06a9c17602e221a21359f2d56d3db9e5",
       "sidecars": [
         {
           "filename": "ATTRIBUTION.md",
-          "size_bytes": 1723
+          "size_bytes": 1723,
+          "sha256": "bb778bfdf296ac8bd1768140aabe11036aa64c26cc986d6a40299f7eaf6abc65"
         },
         {
           "filename": "LICENSE",
-          "size_bytes": 11343
+          "size_bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
         },
         {
           "filename": "README.md",
-          "size_bytes": 7340
+          "size_bytes": 8088,
+          "sha256": "452a0aeffb70924b9631951fabc96d88b7181b3a7fc24c1981d2a82ef93a2102"
+        },
+        {
+          "filename": "RECOVERY_GENESIS.md",
+          "size_bytes": 1603,
+          "sha256": "62658ce7813a63507d49cd1863ae7edea5e54898ae8577105f355f79639cbebc"
         },
         {
           "filename": "SHA256SUMS",
-          "size_bytes": 1169
+          "size_bytes": 1241,
+          "sha256": "7ccf9463777f3402036ff98a591b37298f1094bc6b8e37640f447e2b677bcf5e"
+        },
+        {
+          "filename": "SHA256SUMS.txt",
+          "size_bytes": 1241,
+          "sha256": "7ccf9463777f3402036ff98a591b37298f1094bc6b8e37640f447e2b677bcf5e"
         },
         {
           "filename": "config.json",
-          "size_bytes": 663
+          "size_bytes": 663,
+          "sha256": "9051fe83840dcd3a0f7e9f5b3372fc3927419eb56983273eac2dc635a5da7eae"
         },
         {
           "filename": "generation_config.json",
-          "size_bytes": 243
+          "size_bytes": 243,
+          "sha256": "fdaccbcb02f3e1e7914ccb0f69ebe899071ffd27cf825166d823163e156870f2"
         },
         {
           "filename": "runtime-config-1024.json",
-          "size_bytes": 661
+          "size_bytes": 661,
+          "sha256": "a588753edb612d7eb4a9c4b9bffd34483d4714f01de389ac77ea5b746af9ba90"
         },
         {
           "filename": "tokenizer.json",
-          "size_bytes": 7031645
+          "size_bytes": 7031645,
+          "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
         },
         {
           "filename": "tokenizer_config.json",
-          "size_bytes": 7305
+          "size_bytes": 7305,
+          "sha256": "959e7f1d9a1b7641a6d6ce05ca97b75c7894fcb66cbe5a040406458fb1128ee4"
         }
-      ]
+      ],
+      "totals": {
+        "qmf_count": 6,
+        "qmf_bytes": 24284411711
+      },
+      "metadata_refinement": "GENESIS metadata-only; historical QMF bytes and scientific measurements unchanged"
     },
     {
       "repo_id": "ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
       "url": "https://huggingface.co/ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
-      "pinned_commit": "dbd6acf209adff2909c5ceda7c08796234f0cf2e",
+      "pinned_commit": "db49ee97beb3dac82c0502efb511a8beb8c57be5",
       "private": false,
       "base_model": "mistralai/Mistral-Small-24B-Instruct-2501",
       "base_revision": "8f4e4ef338fcc155464a42e15580e27a3bc91dd9",
@@ -126,41 +151,74 @@
           "verified": true
         }
       ],
+      "previous_pinned_commit": "dbd6acf209adff2909c5ceda7c08796234f0cf2e",
       "sidecars": [
         {
           "filename": "ATTRIBUTION.md",
-          "size_bytes": 1415
+          "size_bytes": 1415,
+          "sha256": "1207d5d3925822d320111c17850b44209aad8f3711c75841c90236226b413e82"
         },
         {
           "filename": "LICENSE",
-          "size_bytes": 11343
+          "size_bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
         },
         {
           "filename": "README.md",
-          "size_bytes": 7152
+          "size_bytes": 7900,
+          "sha256": "288d1e05539e240a6a0aa94f78b7ba5eca69f7148d96e73abcea6e9f45a683ac"
+        },
+        {
+          "filename": "RECOVERY_GENESIS.md",
+          "size_bytes": 1649,
+          "sha256": "d0179585b5623e5b0aad4c97d281b8bc2da9555374ac2b7128465a2aa5951a9a"
         },
         {
           "filename": "SHA256SUMS",
-          "size_bytes": 770
+          "size_bytes": 1022,
+          "sha256": "ca01c715446f032558cff8189fbced5198ef722ccd3e72598db6ba7d28204682"
+        },
+        {
+          "filename": "SHA256SUMS.txt",
+          "size_bytes": 1022,
+          "sha256": "ca01c715446f032558cff8189fbced5198ef722ccd3e72598db6ba7d28204682"
+        },
+        {
+          "filename": "chat_template.jinja",
+          "size_bytes": 13269,
+          "sha256": "9d80bd7c509e91dc10b115eb11318e85ae2776f02130d4e1387df5581a2db8ce"
         },
         {
           "filename": "config.json",
-          "size_bytes": 623
+          "size_bytes": 623,
+          "sha256": "ff5f8d1747db4e16def20db719d867e74d0b764330249357351b2b44520b8001"
+        },
+        {
+          "filename": "generation_config.json",
+          "size_bytes": 160,
+          "sha256": "ba3438ca12420844b39264cc665c93f8ce16232dff902837791eaf80799ca457"
         },
         {
           "filename": "tokenizer.json",
-          "size_bytes": 17078037
+          "size_bytes": 17078037,
+          "sha256": "b76085f9923309d873994d444989f7eb6ec074b06f25b58f1e8d7b7741070949"
         },
         {
           "filename": "tokenizer_config.json",
-          "size_bytes": 198734
+          "size_bytes": 198734,
+          "sha256": "90c3a1340c797e99c3d1656588019fca12c865740b44b29bea2ed6938478ddaa"
         }
-      ]
+      ],
+      "totals": {
+        "qmf_count": 3,
+        "qmf_bytes": 24310634135
+      },
+      "metadata_refinement": "GENESIS metadata-only; historical QMF bytes and scientific measurements unchanged"
     },
     {
       "repo_id": "ShamelesAbyss/Qwen2.5-7B-Instruct-QMF",
       "url": "https://huggingface.co/ShamelesAbyss/Qwen2.5-7B-Instruct-QMF",
-      "pinned_commit": "e5280e9e3aa8fe75b9a30977b591ff25bcbe3fd0",
+      "pinned_commit": "401c4cb6ae284fc908482ca2b906fe2a71451798",
       "private": false,
       "base_model": "Qwen/Qwen2.5-7B-Instruct",
       "base_revision": "a09a35458c702b33eeacc393d103063234e8bc28",
@@ -185,40 +243,70 @@
           "verified": true
         }
       ],
+      "previous_pinned_commit": "e5280e9e3aa8fe75b9a30977b591ff25bcbe3fd0",
       "sidecars": [
         {
           "filename": "ATTRIBUTION.md",
-          "size_bytes": 1235
+          "size_bytes": 1235,
+          "sha256": "fbecd638622b644bc8b404753e893502655b1eae6c6f66d52a13bca90e57539d"
         },
         {
           "filename": "LICENSE",
-          "size_bytes": 11343
+          "size_bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
         },
         {
           "filename": "README.md",
-          "size_bytes": 4822
+          "size_bytes": 5570,
+          "sha256": "799d1ed08a4e17c7e8eaa6a9508bf92436774cc39d7aaa9c533d50236b722510"
+        },
+        {
+          "filename": "RECOVERY_GENESIS.md",
+          "size_bytes": 1598,
+          "sha256": "1772614b3e54ea49a43104576c709963def4e51c0ec55f5200ba91d4882a4940"
         },
         {
           "filename": "SHA256SUMS",
-          "size_bytes": 817
+          "size_bytes": 893,
+          "sha256": "4cf877a727bd7066faf63f69a4e2b080fe789769fa3d60ff7d99a8602f2b81c4"
+        },
+        {
+          "filename": "SHA256SUMS.txt",
+          "size_bytes": 893,
+          "sha256": "4cf877a727bd7066faf63f69a4e2b080fe789769fa3d60ff7d99a8602f2b81c4"
         },
         {
           "filename": "config.json",
-          "size_bytes": 663
+          "size_bytes": 663,
+          "sha256": "7463bb0ea78315365e6c6b74de4e73bbcc8359dfb0c5a737584e077d42c0b03c"
         },
         {
           "filename": "generation_config.json",
-          "size_bytes": 243
+          "size_bytes": 243,
+          "sha256": "3a8f9087e486054c8a4a08dae2e5a3ba62e23da212b5b8c08bc42cb983c3459f"
         },
         {
           "filename": "tokenizer.json",
-          "size_bytes": 7031645
+          "size_bytes": 7031645,
+          "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
         },
         {
           "filename": "tokenizer_config.json",
-          "size_bytes": 7305
+          "size_bytes": 7305,
+          "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583"
         }
-      ]
+      ],
+      "totals": {
+        "qmf_count": 3,
+        "qmf_bytes": 6664912570
+      },
+      "metadata_refinement": "GENESIS metadata-only; historical QMF bytes and scientific measurements unchanged"
     }
-  ]
+  ],
+  "schema_version": 1,
+  "verified_at_utc": "2026-12-10T21:02:21.3716088+00:00",
+  "totals": {
+    "qmf_count": 12,
+    "qmf_bytes": 55259958416
+  }
 }

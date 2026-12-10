@@ -6,9 +6,23 @@
     {
       "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
       "revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
-      "status": "streaming_reference_and_calibration",
+      "status": "general_and_BF16_control_complete; latex_QMR275_compression_active",
       "purpose": "INT3 baseline, QMR-275, general versus LaTeX calibration; TITAN, CHIMERA, SCRIBE",
-      "overlapping_local_compression_observed": false
+      "overlapping_local_compression_observed": false,
+      "native_campaign_id": "genesis-coder15-general-1796933645",
+      "output_namespace": "GENESIS/compressed-artifacts/genesis-coder15-general-1796933645",
+      "completed_compression_profiles": [
+        "INT3_HADAMARD",
+        "QMR-275"
+      ],
+      "completed_int3_suites": [
+        "titan-suite-v1",
+        "chimera-suite-v1",
+        "scribe-suite-v1"
+      ],
+      "benchmark_scheduling": "ten logical CPUs; INT8 KV; context 2048; greedy; max 1024 generated tokens",
+      "latex_campaign_id": "genesis-coder15-latex-1796937911",
+      "next_profile": "qmr-300 general; exploratory less-aggressive rung justified by measured quality loss; no next-model acquisition"
     }
   ],
   "subsequent_weights_acquired": false,

@@ -1,5 +1,16 @@
 # PROJECT SCRIBE — LaTeX specialization status
 
+**Current GENESIS study (2026-12-10):** The owner selected the pinned 1.5B Coder
+checkpoint for a native compression/calibration study. Original BF16, general
+INT3 and general QMR-275 have completed actual SCRIBE execution: 2/16, 1/16 and
+1/16 all-check tasks; 44/63, 38/63 and 30/63 literal checks. A LaTeX-calibrated
+QMR comparison is running. The [GENESIS ledger](research/PROJECT_GENESIS_LEDGER.md)
+links raw output, exact-edit checks and qualified semantic/functional evidence.
+These scores do not establish mathematical correctness or a specialist model.
+No training corpus was downloaded and no model was fine-tuned. The earlier
+14B feasibility record below remains historical; it does not describe the
+current admitted 1.5B experiment or override the current owner authorization.
+
 **Implementation update (v0.11.0):** The benchmark runner, replay, campaign integration and Q-Synapse workspace now exist. See the [operator instructions](releases/v0.11.0.md). The following research record describes the earlier specification freeze, not a model-quality result. No specialist model or curated training dataset has been produced.
 
 **Status at the research freeze:** research preparation only; no model was trained or evaluated. The safe stopping point was a frozen 16-task benchmark specification and metadata-level feasibility review.

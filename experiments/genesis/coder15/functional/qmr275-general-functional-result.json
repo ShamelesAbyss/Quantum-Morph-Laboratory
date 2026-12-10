@@ -1,0 +1,23 @@
+{
+  "profile": "qmr275-general",
+  "method": "Reviewed unchanged generated Rust function; six bounded u64 inputs, separate from native heuristic scoring",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "harness_sha256": "b244406f91a26dc527dcaea9a11a218bd925106150e8e1124ef181bb1802ca5a",
+  "compiler_exit_code": 0,
+  "reused_identical_compiled_harness": false,
+  "inputs": [
+    0,
+    1,
+    2,
+    5,
+    10,
+    20
+  ],
+  "timeout_seconds": 30,
+  "native_checker_score_unchanged": true,
+  "status": "completed",
+  "test_exit_code": 101,
+  "passed": 2,
+  "failed": 4,
+  "binary_sha256": "b4c578a4b8ec161f6d9345bdf2fb868f673ad04110528d304e9e0d87c0254310"
+}

@@ -1,0 +1,33 @@
+```latex
+\documentclass{article}
+\usepackage{natbib}
+
+\begin{document}
+
+\title{Minimal LaTeX Document with Fictional Source}
+\author{Your Name}
+\date{\today}
+\maketitle
+
+\section{Introduction}
+This document is a minimal example of how to cite a fictional source using the \texttt{natbib} package in LaTeX.
+
+\section{Citation}
+The fictional source is \textit{Demo 2024} by \textbf{Author Name}. The citation is \cite{demo2024}.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
+```
+
+In the bibliography file `references.bib`, add the following entry:
+
+```bib
+@misc{demo2024,
+  author = {Author Name},
+  title = {Demo 2024},
+  year = {2024},
+  note = {This is a fictional source.}
+}
+```

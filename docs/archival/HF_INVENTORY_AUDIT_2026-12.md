@@ -121,9 +121,13 @@ Historical documentation, immutable release notes and older operational records
 outside these fifteen benchmark files have not been broadly rewritten; any
 remaining machine paths there are a disclosed limitation.
 
-The original manifest snapshots remain pinned to their original publication
-commits. Current Hub heads are in the new verification record, avoiding duplicate
-artifact entries in archival manifests. No historical INT2 artifact was deleted.
+Current archival manifests now pin the verified metadata-refined commits and
+retain each previous pinned commit. They include schema version, complete root
+sidecar inventories with sizes/SHA-256, and per-repository/manifest QMF totals.
+Original snapshots and all scientific measurements remain in Git history; every
+QMF artifact record is unchanged. Each manifest's collection list covers its own
+repositories, with the full six-repository inventory recorded separately, avoiding
+duplicate entries across manifests. No historical INT2 artifact was deleted.
 
 ### Existing offline manifest validation
 

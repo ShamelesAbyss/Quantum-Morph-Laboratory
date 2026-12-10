@@ -5,13 +5,19 @@
   "collection": {
     "title": "Quantum Morph Laboratory",
     "slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
-    "url": "https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c"
+    "url": "https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+    "items": [
+      "ShamelesAbyss/LFM2.5-350M-QMF",
+      "ShamelesAbyss/LFM3-1.7B-QMF",
+      "ShamelesAbyss/LFM2.5-8B-A1B-QMF"
+    ],
+    "item_scope": "Repositories owned by this manifest; full collection inventory is recorded separately in GENESIS evidence."
   },
   "repositories": [
     {
       "repo_id": "ShamelesAbyss/LFM2.5-350M-QMF",
       "url": "https://huggingface.co/ShamelesAbyss/LFM2.5-350M-QMF",
-      "pinned_commit": "8c484e2181fdf6672d35e6fb9eac29034db03e6d",
+      "pinned_commit": "bdb562b58c2a05f2b5d8df6ecda300d42abb7769",
       "private": false,
       "base_model": "LiquidAI/LFM2.5-350M",
       "base_revision": "9921cd4d82c0e3986887aa4b376f9446729ef8a3",
@@ -45,12 +51,70 @@
           "perplexity_ratio": 1.2256
         }
       ],
-      "local_reclaimed": true
+      "local_reclaimed": true,
+      "previous_pinned_commit": "8c484e2181fdf6672d35e6fb9eac29034db03e6d",
+      "sidecars": [
+        {
+          "filename": "ATTRIBUTION.md",
+          "size_bytes": 1117,
+          "sha256": "98c43e9ab086784ee07dec4650da901bcddf6cd0df662d5e3f4638425178c774"
+        },
+        {
+          "filename": "LICENSE",
+          "size_bytes": 10574,
+          "sha256": "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c"
+        },
+        {
+          "filename": "README.md",
+          "size_bytes": 3769,
+          "sha256": "8142eea56f24d88c3fbbde7ff7f2dcf44b33b54ce127a6d511a2b62cb2d6b342"
+        },
+        {
+          "filename": "RECOVERY_GENESIS.md",
+          "size_bytes": 1594,
+          "sha256": "f931a63f44f7ddb0906415f23c8de95a293dcb1700943810bc1595069237da7a"
+        },
+        {
+          "filename": "SHA256SUMS.txt",
+          "size_bytes": 979,
+          "sha256": "1e492e01591a59b59946938b0c4d60bdddeb9193948c0bf8159bca77c49f92ef"
+        },
+        {
+          "filename": "chat_template.jinja",
+          "size_bytes": 5487,
+          "sha256": "ba551d58630afa3190b1be3602e28301f3d2e9bbac978dfc49d6d825171648b6"
+        },
+        {
+          "filename": "config.json",
+          "size_bytes": 1281,
+          "sha256": "720b43d6ddc2ed25be23eed355aefcf342434a176dedad23dbe0a5e3ac24bbb8"
+        },
+        {
+          "filename": "generation_config.json",
+          "size_bytes": 134,
+          "sha256": "0ec7d228c4de7e3453e98bf6910c7eb7841e87fede63ea11c0f75a5c64e1c3c3"
+        },
+        {
+          "filename": "tokenizer.json",
+          "size_bytes": 4733389,
+          "sha256": "df1d8d5ec5d091b460562ffd545e4a5e91d17d4a0db7ebe733be34ed374377bd"
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "size_bytes": 595,
+          "sha256": "3701f370c70034d06e28947ff51c1063983393319f429e3ce58f06a45fae67cc"
+        }
+      ],
+      "totals": {
+        "qmf_count": 3,
+        "qmf_bytes": 399048252
+      },
+      "metadata_refinement": "GENESIS metadata-only; historical QMF bytes and scientific measurements unchanged"
     },
     {
       "repo_id": "ShamelesAbyss/LFM3-1.7B-QMF",
       "url": "https://huggingface.co/ShamelesAbyss/LFM3-1.7B-QMF",
-      "pinned_commit": "d75438090a85b82d4901d78edaf735e4240b1440",
+      "pinned_commit": "0ff5632d1f8ed36f1c499de6f75dc123ab51ceed",
       "private": false,
       "base_model": "LiquidAI/LFM3-1.7B",
       "base_revision": "f382538cba9c99c6706a608e91c567c7b530b751",
@@ -70,7 +134,7 @@
           "size_bytes": 594266330,
           "sha256": "76087ff4eddb28a4e8b095f26d44a85fa262c5981062cc3220b29fa1ac89bdd3",
           "verified": true,
-          "complete_effective_bpp": 2.7500,
+          "complete_effective_bpp": 2.75,
           "titan_suite_v1": "3/12",
           "perplexity_ratio": 1.9776
         },
@@ -79,21 +143,79 @@
           "size_bytes": 540240386,
           "sha256": "22caa5962b0ba72915c25669cbbcb52d01f521d275e5cfb3f94ca0f9b762d335",
           "verified": true,
-          "complete_effective_bpp": 2.5000,
+          "complete_effective_bpp": 2.5,
           "titan_suite_v1": "2/12",
-          "perplexity_ratio": 3.2310
+          "perplexity_ratio": 3.231
         }
       ],
       "withheld_below_quality_gate": [
         "qmr-225.qmf",
         "qmr-200-v2.qmf"
       ],
-      "local_reclaimed": true
+      "local_reclaimed": true,
+      "previous_pinned_commit": "d75438090a85b82d4901d78edaf735e4240b1440",
+      "sidecars": [
+        {
+          "filename": "ATTRIBUTION.md",
+          "size_bytes": 1203,
+          "sha256": "fd802771d3679cb57cb5339632416a6b2628f5472d59b9562015a56a016ccdcc"
+        },
+        {
+          "filename": "LICENSE",
+          "size_bytes": 10574,
+          "sha256": "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c"
+        },
+        {
+          "filename": "README.md",
+          "size_bytes": 3695,
+          "sha256": "32c1ade9fa44b9393fd6e8f49d4aa2c8655c181231e2a0d889839e7cc3a5d3e2"
+        },
+        {
+          "filename": "RECOVERY_GENESIS.md",
+          "size_bytes": 1592,
+          "sha256": "2d084bb35d3615802445afdef0d2283d6ed89c8dd0faf855068effacfd987168"
+        },
+        {
+          "filename": "SHA256SUMS.txt",
+          "size_bytes": 979,
+          "sha256": "493a34bfcb7c13d16855150e68dc2ae5adbd13266a62922feb5b284d16676cf6"
+        },
+        {
+          "filename": "chat_template.jinja",
+          "size_bytes": 12129,
+          "sha256": "f45005c50cd2a97329722bf3a2dee9f16c04cdf825a589b280fb7e99e6827818"
+        },
+        {
+          "filename": "config.json",
+          "size_bytes": 1454,
+          "sha256": "8c6ae8b8f6d88c87cfb98cf4b5e34e943d0ee07e24215c4121b3159a46e1399d"
+        },
+        {
+          "filename": "generation_config.json",
+          "size_bytes": 328,
+          "sha256": "0095ba7158e938b1e2d3082d412f00d8be85e42cbbd7608b63866f7a081cf270"
+        },
+        {
+          "filename": "tokenizer.json",
+          "size_bytes": 17908635,
+          "sha256": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701"
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "size_bytes": 1545,
+          "sha256": "bf028f813efc6137bc07ed045cafe71820df9a5e26a38e39954706ed1e30a457"
+        }
+      ],
+      "totals": {
+        "qmf_count": 3,
+        "qmf_bytes": 1838875284
+      },
+      "metadata_refinement": "GENESIS metadata-only; historical QMF bytes and scientific measurements unchanged"
     },
     {
       "repo_id": "ShamelesAbyss/LFM2.5-8B-A1B-QMF",
       "url": "https://huggingface.co/ShamelesAbyss/LFM2.5-8B-A1B-QMF",
-      "pinned_commit": "6bfa3583dabd864df17c8feb2c72a6f474312707",
+      "pinned_commit": "9f108e4c9e7e158b7609cc266e7bba00c66f5d2c",
       "private": false,
       "base_model": "LiquidAI/LFM2.5-8B-A1B",
       "base_revision": "dd83f5cb02aa2938b66bba9a9998d38d0517c1f3",
@@ -114,7 +236,7 @@
           "size_bytes": 2381578294,
           "sha256": "34dd4d284fa8e94777020f831365b3dd5a4a0538dda6c40db57c346b0fa7a0dd",
           "verified": true,
-          "complete_effective_bpp": 2.2500,
+          "complete_effective_bpp": 2.25,
           "titan_suite_v1": "7/12",
           "chimera_suite_v1": "5/12",
           "mean_decode_tok_s": 5.21,
@@ -124,7 +246,71 @@
       "withheld_below_quality_gate": [
         "qmr-175-v2.qmf"
       ],
-      "local_reclaimed": true
+      "local_reclaimed": true,
+      "previous_pinned_commit": "6bfa3583dabd864df17c8feb2c72a6f474312707",
+      "sidecars": [
+        {
+          "filename": "ATTRIBUTION.md",
+          "size_bytes": 726,
+          "sha256": "87575de42f6e0259eecfffc5945e65622ca905474a740923619baa063c26e54f"
+        },
+        {
+          "filename": "LICENSE",
+          "size_bytes": 10574,
+          "sha256": "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c"
+        },
+        {
+          "filename": "README.md",
+          "size_bytes": 5152,
+          "sha256": "a6527d36d1fd11fab0e8ad3cc0be65f458eb3fa43da51c5ebaa0b23ce7352ccd"
+        },
+        {
+          "filename": "RECOVERY_GENESIS.md",
+          "size_bytes": 1596,
+          "sha256": "ca41beeed871579ce18dbaafba2f438753eea2d6ca2d0f964cb3384c8a716863"
+        },
+        {
+          "filename": "SHA256SUMS.txt",
+          "size_bytes": 901,
+          "sha256": "1b1cb3f7ce18a6a3e2121ef103232e9192047e3eb6fdb0048af0f5bcc6aa482f"
+        },
+        {
+          "filename": "chat_template.jinja",
+          "size_bytes": 4762,
+          "sha256": "c5b67247c9f736f6c40eaa91ae1ef27dc67f5b041eedaadb97a1bea5030fb0ff"
+        },
+        {
+          "filename": "config.json",
+          "size_bytes": 1205,
+          "sha256": "9c0255c2d5c744c99b760a12edca2572935348dae340e79e2e6625af975d2d68"
+        },
+        {
+          "filename": "generation_config.json",
+          "size_bytes": 318,
+          "sha256": "11ddb22e01d6d45f5bc88baf7e9c897a0497f9f468b32f862cff709db4c931d9"
+        },
+        {
+          "filename": "tokenizer.json",
+          "size_bytes": 17905598,
+          "sha256": "695be7802a0e4b8a81048f0ff5ebb7fc811a0ba5a6be63dbb24deb5a81096f41"
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "size_bytes": 315,
+          "sha256": "b53c3caceb7fa0de424e1aa67b3cc5008cd2f8b8d2426a8fa221ef3cf1a949d5"
+        }
+      ],
+      "totals": {
+        "qmf_count": 2,
+        "qmf_bytes": 5825543844
+      },
+      "metadata_refinement": "GENESIS metadata-only; historical QMF bytes and scientific measurements unchanged"
     }
-  ]
+  ],
+  "schema_version": 1,
+  "verified_at_utc": "2026-12-10T21:02:24.7434337+00:00",
+  "totals": {
+    "qmf_count": 8,
+    "qmf_bytes": 8063467380
+  }
 }

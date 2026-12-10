@@ -1,0 +1,16 @@
+{
+  "status": "planned after the active general, BF16-control and LaTeX sequence; not yet executed",
+  "profile": "qmr-300",
+  "calibration": "Reuse the verified general-corpus calibration/reference caches with identical source, runtime configuration, tokenizer and native execution identity.",
+  "trigger_observed": {
+    "int3_titan": "7/12",
+    "int3_chimera": "7/12",
+    "qmr275_general_titan": "5/12",
+    "qmr275_general_chimera": "4/12",
+    "qmr275_general_observed_failures": "Incorrect arithmetic, failed debugging and LaTeX generation loops; original BF16 task control is still pending."
+  },
+  "rationale": "One less aggressive existing QMR rung tests whether a modestly larger sub-GiB representation improves the observed task tradeoff. This is not a new algorithm, additional conventional baseline, automatic full ladder or more aggressive compression.",
+  "evaluation": "Same three frozen suites, greedy settings, 2048 context, 1024 maximum generated tokens, INT8 KV, GPU-hybrid and ten-logical-CPU scheduling as the other representations.",
+  "publication": "Choose a recommended QMR only after actual task evidence. Preserve failed or inferior results and disclose any withheld artifact; do not upload merely because compression or numerical fidelity passed.",
+  "additional_models": "No additional model weights may be acquired before first-model publication and verification."
+}

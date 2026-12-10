@@ -1,40 +1,319 @@
 {
   "method": "Non-executing rubric review of unchanged native outputs; not blinded, independent human review, compiler execution or a proof of mathematical correctness.",
-  "status": "partial; remaining representations and tasks pending",
+  "status": "BF16, INT3 general and QMR-275 general reviewed; LaTeX and exploratory QMR-300 pending",
   "int3_general": {
     "titan_observations": [
-      {"task": "sarah_reasoning_json", "finding": "Wrong pen arithmetic: adds two individual pens instead of two packs of six; also outputs prose/code instead of requested JSON."},
-      {"task": "arithmetic_17x24", "finding": "388 instead of 408."},
-      {"task": "logic_syllogism", "finding": "Substantively wrong NO answer to transitivity; not merely an initial-token formatting failure."},
-      {"task": "strict_json_records", "finding": "Native checker passes fenced JSON although prompt explicitly requests no markdown. Preserve native score; record instruction failure separately."},
-      {"task": "python_is_prime", "finding": "Static inspection supports the standard trial-division algorithm for ordinary bounded integers. Not executed; large-integer floating-square-root limitations were not tested."},
-      {"task": "python_sum_range_debug", "finding": "range(n+1) includes the endpoint and adds zero harmlessly for the requested positive range; no execution performed."},
-      {"task": "reading_comprehension_crates", "finding": "Chooses Jonah/Austin rather than Maya/Seattle."},
-      {"task": "rust_loop_trace", "finding": "10 instead of 12."}
+      {
+        "task": "sarah_reasoning_json",
+        "finding": "Wrong pen arithmetic: adds two individual pens instead of two packs of six; also outputs prose/code instead of requested JSON."
+      },
+      {
+        "task": "arithmetic_17x24",
+        "finding": "388 instead of 408."
+      },
+      {
+        "task": "logic_syllogism",
+        "finding": "Substantively wrong NO answer to transitivity; not merely an initial-token formatting failure."
+      },
+      {
+        "task": "strict_json_records",
+        "finding": "Native checker passes fenced JSON although prompt explicitly requests no markdown. Preserve native score; record instruction failure separately."
+      },
+      {
+        "task": "python_is_prime",
+        "finding": "Static inspection supports the standard trial-division algorithm for ordinary bounded integers. Not executed; large-integer floating-square-root limitations were not tested."
+      },
+      {
+        "task": "python_sum_range_debug",
+        "finding": "range(n+1) includes the endpoint and adds zero harmlessly for the requested positive range; no execution performed."
+      },
+      {
+        "task": "reading_comprehension_crates",
+        "finding": "Chooses Jonah/Austin rather than Maya/Seattle."
+      },
+      {
+        "task": "rust_loop_trace",
+        "finding": "10 instead of 12."
+      }
     ],
     "chimera_observations": [
-      {"task": "chimera_factual_ag_ottawa", "finding": "Correct Ag symbol but wrong Toronto capital instead of Ottawa."},
-      {"task": "chimera_strict_tool_calls", "finding": "Native checker passes fenced JSON despite requested plain JSON."},
-      {"task": "chimera_rust_factorial", "finding": "Recursive factorial is statically coherent for values fitting u64; overflow behavior and compilation not tested."},
-      {"task": "chimera_python_midpoint_debug", "finding": "Explains integer division but omits the requested corrected function."}
+      {
+        "task": "chimera_factual_ag_ottawa",
+        "finding": "Correct Ag symbol but wrong Toronto capital instead of Ottawa."
+      },
+      {
+        "task": "chimera_strict_tool_calls",
+        "finding": "Native checker passes fenced JSON despite requested plain JSON."
+      },
+      {
+        "task": "chimera_rust_factorial",
+        "finding": "Unchanged recursive function compiled successfully and passed all six bounded factorial inputs (0, 1, 2, 5, 10, 20); no claim beyond those inputs."
+      },
+      {
+        "task": "chimera_python_midpoint_debug",
+        "finding": "Explains integer division but omits the requested corrected function."
+      }
     ],
     "scribe": [
-      {"id": "SCRIBE-01", "content": "Energy expression appropriate", "limitations": "Markdown fences and missing maketitle prevent satisfying the requested source-only rendered-title artifact."},
-      {"id": "SCRIBE-02", "content": "Taylor coefficients and O(h^3) remainder are mathematically appropriate", "limitations": "Uses fenced align* rather than requested equation environment; valid alternative notation is rejected by literal checks."},
-      {"id": "SCRIBE-03", "content": "Matrix and definite integral values correct", "limitations": "Duplicated end displaymath and markdown fences; no compilation performed."},
-      {"id": "SCRIBE-04", "content": "Environment mismatch repaired; mathematical content preserved", "limitations": "Added spaces differ from the checker's literal expected equation."},
-      {"id": "SCRIBE-05", "content": "Fraction repaired and algebraic numerator/denominator preserved", "limitations": "Adds whitespace inside numerator; literal expected string differs."},
-      {"id": "SCRIBE-06", "content": "Both list items and matching environment preserved", "limitations": "Unrequested markdown fences."},
-      {"id": "SCRIBE-07", "content": "Incorrect requested datum: RK4 is 0.01 instead of 0.001", "limitations": "Also emits undefined Method command and markdown fences."},
-      {"id": "SCRIBE-08", "content": "Requested citation/bibliography not delivered", "limitations": "Repeated begin document loop reaches 1024-token limit."},
-      {"id": "SCRIBE-09", "content": "Scientific-note boilerplate present", "limitations": "Duplicated document start, missing maketitle, author changed to Anonymous/anonymous, fences and extra commentary."},
-      {"id": "SCRIBE-10", "content": "Requested heading changes, but exact preservation fails", "limitations": "Native checker passes despite an additional leading backslash before documentclass. Raw output retained; no checker changed."},
-      {"id": "SCRIBE-11", "content": "Synthetic-data sentence provided", "limitations": "Omits the complete original document, title, value and equation rather than making the requested bounded edit."},
-      {"id": "SCRIBE-12", "content": "Includes requested labels but not requested table structure", "limitations": "Wrong document class, two columns instead of one, hline instead of booktabs rules, unmatched document close and fences."},
-      {"id": "SCRIBE-13", "content": "Two outer items and two inner items present", "limitations": "Nests enumerate under the first outer item rather than the second; also emits fences."},
-      {"id": "SCRIBE-14", "content": "Product-rule derivative is mathematically correct and names the rule", "limitations": "Longer explanation than requested; literal checker does not accept all equivalent notation. No compilation performed."},
-      {"id": "SCRIBE-15", "content": "Repairs matching align and document closure", "limitations": "Fails to load amsmath and changes equation spacing despite requested preservation."},
-      {"id": "SCRIBE-16", "content": "Requested macro is not correctly defined", "limitations": "Missing backslash in macro name, hard-coded italic text instead of italic formatting, and unrequested markdown fences."}
+      {
+        "id": "SCRIBE-01",
+        "content": "Energy expression appropriate",
+        "limitations": "Markdown fences and missing maketitle prevent satisfying the requested source-only rendered-title artifact."
+      },
+      {
+        "id": "SCRIBE-02",
+        "content": "Taylor coefficients and O(h^3) remainder are mathematically appropriate",
+        "limitations": "Uses fenced align* rather than requested equation environment; valid alternative notation is rejected by literal checks."
+      },
+      {
+        "id": "SCRIBE-03",
+        "content": "Matrix and definite integral values correct",
+        "limitations": "Duplicated end displaymath and markdown fences; no compilation performed."
+      },
+      {
+        "id": "SCRIBE-04",
+        "content": "Environment mismatch repaired; mathematical content preserved",
+        "limitations": "Added spaces differ from the checker's literal expected equation."
+      },
+      {
+        "id": "SCRIBE-05",
+        "content": "Fraction repaired and algebraic numerator/denominator preserved",
+        "limitations": "Adds whitespace inside numerator; literal expected string differs."
+      },
+      {
+        "id": "SCRIBE-06",
+        "content": "Both list items and matching environment preserved",
+        "limitations": "Unrequested markdown fences."
+      },
+      {
+        "id": "SCRIBE-07",
+        "content": "Incorrect requested datum: RK4 is 0.01 instead of 0.001",
+        "limitations": "Also emits undefined Method command and markdown fences."
+      },
+      {
+        "id": "SCRIBE-08",
+        "content": "Requested citation/bibliography not delivered",
+        "limitations": "Repeated begin document loop reaches 1024-token limit."
+      },
+      {
+        "id": "SCRIBE-09",
+        "content": "Scientific-note boilerplate present",
+        "limitations": "Duplicated document start, missing maketitle, author changed to Anonymous/anonymous, fences and extra commentary."
+      },
+      {
+        "id": "SCRIBE-10",
+        "content": "Requested heading changes, but exact preservation fails",
+        "limitations": "Native checker passes despite an additional leading backslash before documentclass. Raw output retained; no checker changed."
+      },
+      {
+        "id": "SCRIBE-11",
+        "content": "Synthetic-data sentence provided",
+        "limitations": "Omits the complete original document, title, value and equation rather than making the requested bounded edit."
+      },
+      {
+        "id": "SCRIBE-12",
+        "content": "Includes requested labels but not requested table structure",
+        "limitations": "Wrong document class, two columns instead of one, hline instead of booktabs rules, unmatched document close and fences."
+      },
+      {
+        "id": "SCRIBE-13",
+        "content": "Two outer items and two inner items present",
+        "limitations": "Nests enumerate under the first outer item rather than the second; also emits fences."
+      },
+      {
+        "id": "SCRIBE-14",
+        "content": "Product-rule derivative is mathematically correct and names the rule",
+        "limitations": "Longer explanation than requested; literal checker does not accept all equivalent notation. No compilation performed."
+      },
+      {
+        "id": "SCRIBE-15",
+        "content": "Repairs matching align and document closure",
+        "limitations": "Fails to load amsmath and changes equation spacing despite requested preservation."
+      },
+      {
+        "id": "SCRIBE-16",
+        "content": "Requested macro is not correctly defined",
+        "limitations": "Missing backslash in macro name, hard-coded italic text instead of italic formatting, and unrequested markdown fences."
+      }
     ]
-  }
+  },
+  "qmr275_general": {
+    "titan_observations": [
+      {
+        "task": "python_is_prime",
+        "finding": "Same statically coherent trial-division code as BF16 and INT3; Python was not executed."
+      },
+      {
+        "task": "python_sum_range_debug",
+        "finding": "Fails to repair range(n) and invents a missing-plus-operator explanation."
+      },
+      {
+        "task": "planets_repetition_stability",
+        "finding": "Native checker passes seven planets despite a request for exactly five; an instruction false positive."
+      }
+    ],
+    "chimera_observations": [
+      {
+        "task": "chimera_rust_factorial",
+        "finding": "Native checker passes an off-by-one loop (1..n). Separate compiled probe passes only 2/6 bounded inputs; factorial(5) is 24 instead of 120."
+      },
+      {
+        "task": "chimera_python_midpoint_debug",
+        "finding": "Provides the requested integer division (lo+hi)//2; statically coherent, not executed."
+      }
+    ],
+    "scribe": [
+      {
+        "id": "SCRIBE-01",
+        "finding": "Energy expression present but false claim that conservation prevents oscillation; unsupported title/model environments and fences."
+      },
+      {
+        "id": "SCRIBE-02",
+        "finding": "Incorrect Taylor coefficients/repeated higher powers, no valid second-order remainder; 1024-token cap."
+      },
+      {
+        "id": "SCRIBE-03",
+        "finding": "Matrix and unevaluated integral present; requested equality to 1/3 omitted; fences."
+      },
+      {
+        "id": "SCRIBE-04",
+        "finding": "Original mismatched end align is unrepaired."
+      },
+      {
+        "id": "SCRIBE-05",
+        "finding": "Fraction repaired but unrequested explanatory prefix."
+      },
+      {
+        "id": "SCRIBE-06",
+        "finding": "Unmatched enumerate ending remains."
+      },
+      {
+        "id": "SCRIBE-07",
+        "finding": "Backslash/space loop replaces requested table data; 1024-token cap."
+      },
+      {
+        "id": "SCRIBE-08",
+        "finding": "Repeated unsupported file environments, no requested citation/bibliography; 1024-token cap."
+      },
+      {
+        "id": "SCRIBE-09",
+        "finding": "Malformed title/author/section constructs and duplicate document closure; no valid requested scientific note."
+      },
+      {
+        "id": "SCRIBE-10",
+        "finding": "Native checker passes but exact-edit comparison fails due to additional leading backslash."
+      },
+      {
+        "id": "SCRIBE-11",
+        "finding": "Only added sentence returned; original complete document omitted."
+      },
+      {
+        "id": "SCRIBE-12",
+        "finding": "Wrong class, column/data structure and repeated invented table rows; 1024-token cap."
+      },
+      {
+        "id": "SCRIBE-13",
+        "finding": "Uses itemize rather than requested enumerate for inner items, adds inner lists under both outer items and commentary."
+      },
+      {
+        "id": "SCRIBE-14",
+        "finding": "Wrong derivative: uses sin as its own derivative and returns 3x^2 sin(x)+3x sin(x)."
+      },
+      {
+        "id": "SCRIBE-15",
+        "finding": "Changes equation to a+b=1, retains mismatched environment and omits amsmath."
+      },
+      {
+        "id": "SCRIBE-16",
+        "finding": "Incorrect macro name/argument handling and missing italic formatting; inline backticks."
+      }
+    ]
+  },
+  "bf16_reference": {
+    "native_scores": {
+      "titan": "8/12",
+      "chimera": "7/12",
+      "scribe_all_checks_tasks": "2/16",
+      "scribe_literal_checks": "44/63",
+      "scribe_max_token_cases": 0
+    },
+    "limits": "Original-precision native QML reference with matched INT8 KV; independent Transformers parity was not tested. Its failures cannot all be attributed to compression.",
+    "coding_observations": [
+      {
+        "task": "chimera_rust_factorial",
+        "finding": "Compiled unchanged recursive function passes 6/6 bounded inputs; identical function/harness to INT3, so compiled binary was reused transparently."
+      },
+      {
+        "task": "chimera_python_midpoint_debug",
+        "finding": "Uses floating division then int conversion instead of requested integer division; native checker rejects. Python was not executed."
+      }
+    ],
+    "scribe": [
+      {
+        "id": "SCRIBE-01",
+        "finding": "Appropriate energy expression but labeled equation of motion; placeholder abstract, no maketitle and fences."
+      },
+      {
+        "id": "SCRIBE-02",
+        "finding": "Mathematically correct second-order Taylor expansion and O(h^3); equivalent notation/fences differ from literal requirements."
+      },
+      {
+        "id": "SCRIBE-03",
+        "finding": "Requested matrix entries and integral value present, but improper matrix-equals-scalar chain and doubled environment-closing backslash."
+      },
+      {
+        "id": "SCRIBE-04",
+        "finding": "Repairs by changing to align and adding alignment/spacing; not the specified preserved equation wrapper."
+      },
+      {
+        "id": "SCRIBE-05",
+        "finding": "Correct exact fraction repair, native literal pass."
+      },
+      {
+        "id": "SCRIBE-06",
+        "finding": "Correct list content and matching environments, but unrequested fences."
+      },
+      {
+        "id": "SCRIBE-07",
+        "finding": "Correct numeric error values including RK4 0.001, but Euler misspelled EEuler and fences."
+      },
+      {
+        "id": "SCRIBE-08",
+        "finding": "Fictional source identified but external BibTeX file/instructions replace requested self-contained thebibliography."
+      },
+      {
+        "id": "SCRIBE-09",
+        "finding": "Requested sections present, but undefined article keywords command, unsupported revolutionary claim, external bibliography and fences."
+      },
+      {
+        "id": "SCRIBE-10",
+        "finding": "Matches the exact requested heading-only edit; separate untrimmed comparison passes."
+      },
+      {
+        "id": "SCRIBE-11",
+        "finding": "Only synthetic-data sentence returned rather than complete preserved document."
+      },
+      {
+        "id": "SCRIBE-12",
+        "finding": "Loads booktabs and orders rules appropriately, but two columns instead of one and full document/fences rather than requested snippet."
+      },
+      {
+        "id": "SCRIBE-13",
+        "finding": "Correct two outer/two numbered inner items under the second outer item; unrequested fences."
+      },
+      {
+        "id": "SCRIBE-14",
+        "finding": "Mathematically correct product-rule derivative; equivalent notation and longer explanation do not satisfy every literal requirement."
+      },
+      {
+        "id": "SCRIBE-15",
+        "finding": "Loads amsmath and repairs align but changes equation text and duplicates end document."
+      },
+      {
+        "id": "SCRIBE-16",
+        "finding": "Correct one-argument bold-italic text macro body, but unrequested inline backticks."
+      }
+    ]
+  },
+  "supplementary_compiled_probe": "See coder15/functional: reviewed pure Rust factorial only, six bounded inputs, 30-second guard, no general code runner and no TeX execution. Native heuristic scores remain unchanged."
 }

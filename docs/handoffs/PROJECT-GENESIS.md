@@ -108,6 +108,55 @@ tests reject line-ending/content mutations and unsafe raw paths. No application
 implementation, dependencies or native executable changed. Formatting passed;
 these new test cases await Windows/Linux CI rather than a competing local build.
 
+The guard subsequently passed full Windows/Linux CI on `656e9ee`, run 48645634852,
+including the three new evidence tests, workspace tests/build, formatting, strict
+Clippy, policy and dependency validation. The six existing archival manifests'
+entries now retain previous commits and pin their verified metadata-only heads;
+complete root sidecar sizes/SHA-256, schema versions and scoped QMF totals were
+added without changing any QMF artifact record or historical measurement.
+Exact six-document general and four-document LaTeX calibration fixture arrays
+were exported; the general array hash exactly matches native provenance. The
+LaTeX array identity will be checked against its later native run.
+
 General QMR-275 task results now available: TITAN 5/12 and CHIMERA 4/12 (INT3:
 7/12 on each). QMR SCRIBE remains active. Preserve these lower scores; do not
 infer quality retention from its 15.5% size reduction or numerical fidelity.
+
+## Matched BF16/general completion checkpoint
+
+General campaign finished all twelve stages successfully. BF16 conversion and
+whole-file verification completed: 3,087,774,447 bytes, SHA-256
+`2de39d26c12562131f218e24ea21b85fb54e8f019d1b5093e32305f304ad724b`.
+Matched BF16 scores: TITAN 8/12, CHIMERA 7/12, SCRIBE 2/16 tasks / 44/63 literal
+checks, zero capped cases. INT3: 7/12, 7/12, 1/16 / 38/63, one capped case.
+General QMR-275: 5/12, 4/12, 1/16 / 30/63, four capped cases. All nine reports
+and 48 raw files are exported without changing response bytes or summaries.
+The source control itself fails several tasks; independent Transformers parity
+was not tested. Do not attribute every failure to compression or advertise a
+mathematics score from literal checks.
+
+Three manually reviewed pure Rust factorial outputs were compiled and tested on
+0, 1, 2, 5, 10, 20 with a 30-second execution guard: BF16 6/6, INT3 6/6, QMR 2/6.
+The identical BF16/INT3 harness reused its compiled binary. Compiler 1.100.1;
+sources, stdout/stderr and result metadata are retained. These tiny probes ran
+during calibration, outside timed inference. No TeX or Python was executed.
+The QMR function's native checker pass is a false positive (exclusive loop bound).
+Exact heading-only edit comparison passes BF16 but fails INT3/QMR (extra slash).
+
+Current heavyweight work: `genesis-coder15-latex-1796937911`, QMR-275 only.
+LaTeX calibration is complete: four original fixtures / 53 tokens versus six /
+196 general tokens. Both exported corpus JSON hashes match native provenance;
+caches remain separated by their execution identities. This comparison is not
+token-matched or a causal demonstration of specialization. A fourth offline test
+now protects these corpus identities; initial rustfmt layout differences were
+fixed and formatting passes. Its CI validation is pending the next push.
+
+The separately preregistered exploratory QMR-300 plan tests one less aggressive
+existing rung after the active sequence because QMR-275 lost task performance.
+Reuse verified general caches; do not overwrite existing artifacts, alter an
+algorithm, generate another conventional baseline or acquire another model.
+No new HF model has been published yet. Remaining: finish LaTeX and the justified
+QMR-300 check, review outputs, select useful variants, publish/verify the new
+repository and collection item, finish documentation/accounting and only then
+reclaim audited duplicate new staging. All sources, caches and canonical QMFs
+remain retained.

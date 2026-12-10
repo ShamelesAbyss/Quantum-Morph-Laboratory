@@ -1,0 +1,26 @@
+[
+  {
+    "file": "qmr-275-chimera-suite-v1-run1.json",
+    "original_sha256": "cb9b1a8295988bf501afcb5992934f25c71ef98dc8aa50159933cf8a23881a32",
+    "publication_sha256": "a4c36f724759b245b43327a45fbfd26a466f337847cfdcc625b4bda5cca4d586",
+    "raw_response_strings_unchanged": true,
+    "summary_unchanged": true,
+    "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+  },
+  {
+    "file": "qmr-275-scribe-suite-v1-run1.json",
+    "original_sha256": "b5759d4c17cb0204bf2cb7aa576d87b185c9870653b2ccfbc6db3e2568bc2c7d",
+    "publication_sha256": "937e601cc6a45c964e3cc4d4419aff7b8823cdecf38222c949e1e31acb4e6634",
+    "raw_response_strings_unchanged": true,
+    "summary_unchanged": true,
+    "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+  },
+  {
+    "file": "qmr-275-titan-suite-v1-run1.json",
+    "original_sha256": "8b7c84ceb1c1f6f4cb86d8f39df5f42cf5f29ebb28db62c5751fa05809c0531b",
+    "publication_sha256": "98468046a115ece4eb45c9a6ca8c4559f26d45de0e1363396e7b89d45bb91a4e",
+    "raw_response_strings_unchanged": true,
+    "summary_unchanged": true,
+    "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+  }
+]

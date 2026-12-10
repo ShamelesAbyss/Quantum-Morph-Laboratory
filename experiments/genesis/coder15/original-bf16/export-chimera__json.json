@@ -1,0 +1,8 @@
+{
+  "file": "chimera-suite-v1.json",
+  "original_sha256": "e550e265b51b96b9be7879b1cbb9a077d5d5e6e5b6d7b264ada05501172b0a47",
+  "publication_sha256": "408594fdee9d18a2f4f7f797dd87c883e8f04db0bc80ffe3502da8ee3bc18b25",
+  "raw_response_strings_unchanged": true,
+  "summary_unchanged": true,
+  "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+}

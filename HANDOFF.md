@@ -16,14 +16,21 @@ historical scope and stop language only for this assignment. The previous checko
 is strictly off-limits; the fresh clone and all new campaign storage are dedicated.
 First-model source identity and bounded GPU smoke passed; the general campaign
 has produced verified INT3 (627,748,445 bytes) and QMR-275 (530,650,960 bytes).
-INT3 completed TITAN 7/12, CHIMERA 7/12 and SCRIBE 1/16 tasks / 38/63 literal checks;
-raw outputs, replay verification and qualified semantic review are preserved.
-QMR task evaluation, original BF16 task control and LaTeX comparison are ongoing
-or pending. No new-model publication or specialist capability is claimed yet.
-QMR-275 has since completed TITAN 5/12 and CHIMERA 4/12; its SCRIBE run remains
-active. Scoped raw-byte Git attributes and offline evidence-integrity regression
-tests were added; formatting passed and those new cases await CI. No application
-implementation or dependency was changed, and no local native rebuild occurred.
+Matched BF16/INT3/general QMR results are respectively TITAN 8/12, 7/12, 5/12;
+CHIMERA 7/12, 7/12, 4/12; SCRIBE 2/16, 1/16, 1/16 all-check tasks and 44/63,
+38/63, 30/63 literal checks. All nine reports and 48 raw outputs are preserved.
+Separate reviewed Rust factorial probes pass 6/6, 6/6 and 2/6 bounded inputs;
+native scores remain unchanged. Exact source-edit checking exposes false
+positives in the compressed outputs. The LaTeX QMR-275 campaign is active;
+calibration used 53 tokens versus 196 general tokens. A justified, less aggressive
+QMR-300 rung is planned next; no further model weights were acquired. No new HF
+model publication or specialist capability is claimed yet. Scoped raw-byte Git
+attributes and three offline integrity tests passed complete Windows/Linux CI
+(`656e9ee`, run 48645634852); a fourth corpus-identity test awaits the next CI run.
+Existing archival manifests now pin the verified metadata heads with complete
+sidecar hashes/totals and retain previous commits; QMF entries are unchanged.
+No application implementation or dependency was changed, and no local native
+rebuild occurred. Only small standalone verification/code probes were compiled.
 Six existing HF archives received verified metadata-only corrections; anonymous
 readback confirms all 20 published weights unchanged. Fifteen CHIMERA JSONs have
 portable path labels with all other bytes preserved. Standalone repository-policy

@@ -6,6 +6,18 @@
 
 ---
 
+## Current owner-authorized work — PROJECT CHIMERA and PROJECT SCRIBE (2026-12-10)
+
+The active scope is limited to the owner-authorized LFM2.5-24B-A2B compression campaign and Qwen LaTeX-specialist investigation. Do not begin the older proposed follow-on campaigns below.
+
+**CHIMERA:** All 18 preserved Liquid checkpoint files, including all 10 weight shards, were matched against upstream revision `3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2`. Two monitored INT3-Hadamard attempts ended before producing a QMF, completed calibration/reference cache, checkpoint, or final run result. The first left an untrusted 26,690,924-byte staging file; both attempt directories and all partial evidence remain preserved. Neither log records a CRC/SHA failure, QML error, or resource guard trigger. Available RAM stayed above 15 GiB in both runs, so there is no measured basis to change the 10-thread and 6-GiB safeguards. Windows did not reboot. The simultaneous creation of local Manus processes just before the second device-process restart supports a Manus Desktop/runtime relaunch, but does not identify whether it was user-initiated or application-triggered. NVIDIA NVML still fails initialization; GPU-specific temperature telemetry remains unavailable. No QML process was present at the 06:07 UTC status check. No CHIMERA compression or GPU-intensive work is running.
+
+**SCRIBE:** Metadata confirms the existing Qwen2.5-Coder-14B QMF repository and its public compression variants, but no 14B source weights or QMF artifact are present in the bounded local inventory. Two exact CC BY 4.0 dataset filters returned HTTP 503 (`dataset index is loading`); no row bodies were saved. The pinned 14B base is Apache-2.0. The pinned Qwen2.5-Coder-1.5B-Instruct is only a compact fallback candidate; its weights are not present. No dataset subset, training run, specialization, model-quality evaluation, or model publication exists. [`docs/PROJECT_SCRIBE.md`](docs/PROJECT_SCRIBE.md) records verified metadata and blockers; [`experiments/scribe-suite-v1.json`](experiments/scribe-suite-v1.json) freezes 16 synthetic LaTeX prompts with deterministic structural checks. The suite is a specification only; it is not integrated into QML or executed.
+
+No cleanup, public model publication, GitHub software release, or Hugging Face collection change was performed. Continue only short metadata/documentation steps until the execution chain is stable and GPU-specific telemetry is resolved. Preserve the Liquid source, both interrupted runs, the untrusted stage, the rejected-provenance cache, and the original dirty local checkout.
+
+---
+
 ## 000. PROJECT VELOCITY — Status (`v0.10.1 | CONVERGENCE: Refinement`)
 
 This work ran in a cloud sandbox (Linux, 2 cores), with GitHub Actions on Windows and Linux. No GPU, RTX 4070, local-drive or rendered-GUI measurement was performed. The desktop cannot render in the sandbox (no Vulkan/EGL surface), so no screenshots exist and none are claimed.

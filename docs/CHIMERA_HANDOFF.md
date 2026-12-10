@@ -8,6 +8,18 @@
 
 ---
 
+## Current owner-authorized continuation — 2026-12-10
+
+The owner has authorized only the preserved `LiquidAI/LFM2.5-24B-A2B` compression campaign and PROJECT SCRIBE. This status supersedes the historical “Recommended Next Development Assignment” at the end of this file.
+
+All 18 preserved Liquid checkpoint files, including the 10 weight shards, were verified against pinned upstream revision `3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2`. Two monitored INT3-Hadamard attempts ended during reference/calibration before a QMF, completed cache, checkpoint, or final result was written. The partial stage from the first attempt is untrusted and preserved. Telemetry showed free RAM of 12.818–20.186 GiB in the first attempt and 15.142–20.447 GiB in the second, with no guard trigger. No QML integrity error or CRC/SHA mismatch was recorded. The second interruption coincided with a local Manus Desktop/runtime process relaunch; evidence does not establish whether it was user-initiated or application-triggered. Windows did not reboot, and no matching hardware, driver, or application fault event was found. Do not restart CHIMERA while this execution-process restart remains unexplained. Leave the existing 10-thread and 6-GiB RAM settings unchanged because measured resource pressure was absent.
+
+GPU-specific NVML telemetry is still unresolved, so GPU-intensive training remains paused. The exact-license arXiv LaTeX filter returned HTTP 503 twice while the dataset index was loading. No row or paper body was saved. The 14B Qwen source checkpoint and existing QMF variants were not found locally; the 1.5B Qwen coder is a metadata-only fallback candidate with no local weights. PROJECT SCRIBE currently has a frozen 16-task prompt specification, but no integrated evaluator, curated training data, fine-tuning, model scores, or publication. See [`PROJECT_SCRIBE.md`](PROJECT_SCRIBE.md) and [`scribe-suite-v1.json`](../experiments/scribe-suite-v1.json).
+
+No experiment artifacts were deleted, and no Hugging Face publication or collection change has occurred. Preserve the interrupted attempts and all existing source/cache data. The next safe actions are limited to metadata and documentation until host execution stability and GPU telemetry are demonstrably restored.
+
+---
+
 ## 1. Release `v0.9.0` Verification Status (All 6 Assets Published)
 
 GitHub Actions workflow run **`47768751231`** (`release(v0.9.0): PROJECT CHIMERA — Hybrid Intelligence`) succeeded across `build (ubuntu-latest)`, `build (windows-latest)`, `dependency-policy`, `assemble`, `publish`, and independent unauthenticated **`verify-public`**.

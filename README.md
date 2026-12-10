@@ -76,6 +76,8 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 
 All measurements below were recorded natively on **Intel Core i9-14900HX · 32 GB RAM · NVIDIA RTX 4070 Laptop GPU (`7.76 GiB` VRAM, Vulkan)** under deterministic greedy evaluation (`titan-suite-v1`, `n = 12`, `temperature = 0.0`, `kv = int8`, `context = 2048` unless noted). Complete BPP includes all payload codes, scales, mins, manifests, and per-blob/whole-file CRC-32 overhead.
 
+**PROJECT SCRIBE is in research preparation, not model evaluation.** The pinned 14B source checkpoint is not local. Exact CC BY 4.0 dataset filters returned HTTP 503 twice while the dataset index was loading, so no row bodies were saved. The 16-prompt suite is specified but not integrated or executed; no fine-tuning, specialist model, or SCRIBE result is claimed. See [the SCRIBE status](docs/PROJECT_SCRIBE.md) and [suite specification](experiments/scribe-suite-v1.json).
+
 <p align="center">
   <img src="assets/charts/chart-14b-frontier.svg" alt="14B Sub-2-Bit Compression Frontier: Complete BPP vs Pass Rate and Artifact Size vs Decode Throughput" width="100%"/>
 </p>
@@ -158,6 +160,7 @@ qml serve ./out/qmr-225.qmf --backend gpu --context-limit 2048
 | Category | Key Documents |
 |---|---|
 | **Research & Benchmarks** | [PROJECT_CHIMERA_RESEARCH.md](docs/PROJECT_CHIMERA_RESEARCH.md) · [CHIMERA_LEDGER.md](docs/CHIMERA_LEDGER.md) · [PROJECT_TITAN_RESEARCH.md](docs/PROJECT_TITAN_RESEARCH.md) · [TITAN_LEDGER.md](docs/TITAN_LEDGER.md) |
+| **LaTeX Specialization** | [PROJECT_SCRIBE status and feasibility](docs/PROJECT_SCRIBE.md) · [SCRIBE Suite v1 specification](experiments/scribe-suite-v1.json) |
 | **Architecture & Runtime** | [CHIMERA_ARCHITECTURE.md](docs/CHIMERA_ARCHITECTURE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [CAPABILITIES.md](docs/CAPABILITIES.md) · [RUNTIME_ADMISSION.md](docs/RUNTIME_ADMISSION.md) · [VALIDATION_BASELINE.md](docs/VALIDATION_BASELINE.md) |
 | **Hub & Releases** | [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) · [chimera-archival-manifest.json](experiments/chimera-archival-manifest.json) · [v0.10.1 Notes](docs/releases/v0.10.1.md) · [v0.10.0 Notes](docs/releases/v0.10.0.md) · [RELEASE_NOTES.md](RELEASE_NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
 | **Governance & Continuity** | [AGENTS.md](AGENTS.md) · [CHIMERA_HANDOFF.md](docs/CHIMERA_HANDOFF.md) · [RELEASE_PROTOCOL.md](docs/RELEASE_PROTOCOL.md) · [GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md) · [ROADMAP.md](ROADMAP.md) |

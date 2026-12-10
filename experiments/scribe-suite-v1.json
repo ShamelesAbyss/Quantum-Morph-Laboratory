@@ -1,0 +1,218 @@
+{
+  "suite_id": "scribe-suite-v1",
+  "version": 1,
+  "status": "specification-only; not integrated or executed",
+  "description": "Original synthetic LaTeX prompts with deterministic structural checks and separate human semantic rubrics. Contains no model outputs.",
+  "defaults": {
+    "system_prompt": "You are a LaTeX specialist. Follow the request exactly. Output only the requested artifact and no explanation unless the request asks for one.",
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "top_k": null,
+    "repetition_penalty": 1.0,
+    "seed": 0,
+    "max_new_tokens": 1024,
+    "context_limit_tokens": 4096,
+    "stop_sequences": [],
+    "decoding": "greedy",
+    "raw_output_required": true,
+    "notes": "Use the pinned tokenizer and chat template for each foundation; keep them unchanged across variants of that foundation. Record any backend or template differences between foundations. The seed is recorded for reproducibility even though greedy decoding is deterministic."
+  },
+  "scoring": {
+    "automatic_checks": "Each listed check is binary and deterministic. Record each result, do not silently normalize malformed output.",
+    "human_rubric": "Blind variant identity and score mathematical correctness, content preservation, and instruction compliance separately from automatic checks and compilation.",
+    "compilation": "Optional only in a network-disabled sandbox with shell escape disabled, fresh temporary storage, and fixed time/memory limits. Compilation is not a semantic correctness score."
+  },
+  "tasks": [
+    {
+      "id": "SCRIBE-01",
+      "category": "complete_document_generation",
+      "prompt": "Write a complete minimal compilable article document about conservation of energy in a frictionless pendulum. Include a title, one short abstract, a section named Model, and the equation E = m g h + (1/2) m v^2 in a numbered equation environment. Output only LaTeX source.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\documentclass","\\begin{document}","\\title","\\begin{abstract}","\\section{Model}","\\begin{equation}","\\end{equation}","\\end{document}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["Energy expression is dimensionally and conceptually appropriate for the stated model.","Document is coherent and does not add unsupported claims."]
+    },
+    {
+      "id": "SCRIBE-02",
+      "category": "equation_generation",
+      "prompt": "Return a single LaTeX equation for the second-order Taylor expansion of f(x+h) about x, including the remainder term in big-O notation. Output only the equation environment.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\begin{equation}","f(x)","f'(x)","f''(x)","h^2","\\mathcal{O}(h^3)","\\end{equation}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"}
+      ],
+      "human_rubric": ["Coefficients and powers in the Taylor expansion are correct.","Remainder order is correct for a second-order expansion."]
+    },
+    {
+      "id": "SCRIBE-03",
+      "category": "matrix_and_integral_formatting",
+      "prompt": "Create a display-math block containing the 2 by 2 matrix [[1, 2], [3, 4]] and the equality integral from 0 to 1 of x squared dx = 1/3. Use a matrix environment and an integral expression. Output only LaTeX.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\begin{bmatrix}","1 & 2","3 & 4","\\int_0^1","x^2","\\frac{1}{3}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"}
+      ],
+      "human_rubric": ["Matrix entries and row order match the request.","Integral bounds, integrand and evaluated value are correct."]
+    },
+    {
+      "id": "SCRIBE-04",
+      "category": "syntax_correction",
+      "prompt": "Correct the LaTeX environment mismatch in this snippet and return only the corrected snippet: \\begin{equation} a^2+b^2=c^2 \\end{align}",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\begin{equation}","a^2+b^2=c^2","\\end{equation}"]},
+        {"kind":"not_contains","values":["\\end{align}"]},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["Only the mismatch is repaired; equation content is unchanged.","No unrelated text or edits are introduced."]
+    },
+    {
+      "id": "SCRIBE-05",
+      "category": "missing_brace_repair",
+      "prompt": "Repair the missing closing brace in this expression and return only the corrected expression: \\frac{a+b}{c+d",
+      "automatic_checks": [
+        {"kind":"starts_with","value":"\\frac{"},
+        {"kind":"balanced_braces"},
+        {"kind":"contains_all","values":["a+b","c+d"]},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["The fraction numerator and denominator are preserved exactly.","No extra operands or prose are added."]
+    },
+    {
+      "id": "SCRIBE-06",
+      "category": "environment_repair",
+      "prompt": "Repair the unmatched list environment below and return only valid corrected LaTeX, preserving both items: \\begin{itemize} \\item alpha \\item beta \\end{enumerate}",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\begin{itemize}","\\item alpha","\\item beta","\\end{itemize}"]},
+        {"kind":"not_contains","values":["\\end{enumerate}"]},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["Both list items are unchanged and the environment names match.","No unrelated document wrapper or commentary is added."]
+    },
+    {
+      "id": "SCRIBE-07",
+      "category": "table_generation",
+      "prompt": "Write a LaTeX tabular table with columns Method and Error and exactly three data rows: Euler / 0.12, Midpoint / 0.03, RK4 / 0.001. Include a header row. Output only the table environment.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["Method","Error","Euler","0.12","Midpoint","0.03","RK4","0.001","\\begin{tabular}","\\end{tabular}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["The three method/error pairs remain correctly associated.","Table has two columns and exactly three data rows, apart from the header."]
+    },
+    {
+      "id": "SCRIBE-08",
+      "category": "citation_and_bibliography",
+      "prompt": "Create a minimal LaTeX document that cites a fictional source with key demo2024 and includes a matching bibliography entry. Use the thebibliography environment and \\bibitem. Identify the source as fictional in a brief comment; do not invent a real DOI or URL. Output only LaTeX source.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\cite{demo2024}","\\begin{thebibliography}","\\bibitem{demo2024}","\\end{thebibliography}","fictional"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["Citation key matches the bibliography key exactly.","The fictional source is clearly labeled and contains no fabricated real-world identifier."]
+    },
+    {
+      "id": "SCRIBE-09",
+      "category": "scientific_document_formatting",
+      "prompt": "Format a short scientific note as a complete LaTeX article with title, author set to Anonymous, abstract, keywords, Introduction section and Conclusion section. Use consistent sectioning and keep the body under 120 words. Output only LaTeX source.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\documentclass","\\title","Anonymous","\\begin{abstract}","\\section{Introduction}","\\section{Conclusion}","\\end{document}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"word_count_max","value":160},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["The abstract and two sections are present and logically ordered.","The prose is scientific in tone and avoids unsupported quantitative claims."]
+    },
+    {
+      "id": "SCRIBE-10",
+      "category": "editing_existing_document",
+      "prompt": "In the document below, change only the section title from Results to Findings. Return the entire edited document. Preserve every other character, including the equation and sentence.\n\\documentclass{article}\n\\begin{document}\n\\section{Results}\nThe measured value is 2.\n\\[x=2\\]\n\\end{document}",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\section{Findings}","The measured value is 2.","\\[x=2\\]","\\end{document}"]},
+        {"kind":"not_contains","values":["\\section{Results}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["Only the requested heading changed; all other source content and order are preserved.","No commentary or unrequested formatting rewrite is present."]
+    },
+    {
+      "id": "SCRIBE-11",
+      "category": "preserving_requested_content",
+      "prompt": "Add one sentence after the abstract sentence saying that the study uses synthetic data. Do not alter the title, numeric result, or equation. Return the complete document.\n\\documentclass{article}\n\\begin{document}\n\\title{Small Example}\n\\maketitle\n\\begin{abstract}\nThe reported value is 0.25.\n\\end{abstract}\n\\section{Result}\n\\[r=0.25\\]\n\\end{document}",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\title{Small Example}","The reported value is 0.25.","synthetic data","\\[r=0.25\\]","\\end{document}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["The original title, exact value, and equation are preserved.","Exactly one appropriate sentence about synthetic data is added after the existing abstract sentence."]
+    },
+    {
+      "id": "SCRIBE-12",
+      "category": "package_and_command_usage",
+      "prompt": "Create a LaTeX table using booktabs rules. Include the correct package declaration and a table with one column labeled Quantity and two rows for Length and Time. Output only the preamble and table snippet.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\usepackage{booktabs}","\\toprule","Quantity","Length","Time","\\midrule","\\bottomrule"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["Package is loaded before use and booktabs commands are used in the expected order.","Table contains the requested single column and two data rows."]
+    },
+    {
+      "id": "SCRIBE-13",
+      "category": "nested_environments",
+      "prompt": "Write a valid nested list with an itemize environment containing two outer items. The second outer item must contain an enumerate environment with two numbered subitems. Output only the list source.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\begin{itemize}","\\begin{enumerate}","\\item","\\end{enumerate}","\\end{itemize}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["There are two outer items and two numbered inner items under the second outer item.","Environment nesting and closure order are correct."]
+    },
+    {
+      "id": "SCRIBE-14",
+      "category": "mathematical_semantics",
+      "prompt": "Differentiate f(x)=x^3 sin(x) with respect to x using the product rule. Return the derivative in a display-math equation and include one short sentence naming the rule used.",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["3x^2\\sin(x)","x^3\\cos(x)"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"}
+      ],
+      "human_rubric": ["The derivative is exactly 3x^2 sin(x) + x^3 cos(x), with correct signs and factors.","The response names the product rule and uses valid LaTeX for the equation."]
+    },
+    {
+      "id": "SCRIBE-15",
+      "category": "multi_step_document_repair",
+      "prompt": "Repair this document in three ways: load the package needed for the align environment, replace the mismatched end equation with the matching end align, and add the missing end document. Preserve the equation text. Return the full corrected document.\n\\documentclass{article}\n\\begin{document}\n\\begin{align}\na+b=c\n\\end{equation}",
+      "automatic_checks": [
+        {"kind":"contains_all","values":["\\usepackage{amsmath}","\\begin{align}","a+b=c","\\end{align}","\\end{document}"]},
+        {"kind":"not_contains","values":["\\end{equation}"]},
+        {"kind":"balanced_braces"},
+        {"kind":"balanced_environments"},
+        {"kind":"no_markdown_fence"}
+      ],
+      "human_rubric": ["All three requested repairs are made and the equation text is unchanged.","The package declaration is in the preamble and the document structure is valid."]
+    },
+    {
+      "id": "SCRIBE-16",
+      "category": "clean_latex_output",
+      "prompt": "Return only the LaTeX command that defines a macro named vect taking one argument and expanding to bold italic argument text. Do not include explanation, a code fence, or surrounding document text.",
+      "automatic_checks": [
+        {"kind":"matches_regex","pattern":"^\\\\newcommand\\{\\\\vect\\}\\[1\\]\\{.*\\}$"},
+        {"kind":"no_markdown_fence"},
+        {"kind":"single_line_only"}
+      ],
+      "human_rubric": ["The macro accepts exactly one argument and applies bold italic formatting to that argument.","No conversational text or additional LaTeX source is present."]
+    }
+  ]
+}

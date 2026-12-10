@@ -4,6 +4,9 @@ Before changing project direction, read this file, [`MASTER_DEVELOPMENT_DIRECTIV
 
 ## Project philosophy
 
+Permanent operational coordination: follow [docs/AGENT_OPERATIONS.md](docs/AGENT_OPERATIONS.md)
+and the current campaign ledger before acquiring models or starting heavy jobs.
+
 QML is a local-first computational research laboratory, not a chatbot or a thin wrapper around an inference engine. “Quantum-inspired” refers to classical mathematics only and must never imply physical quantum computation or quantum advantage. Treat RMQ, MAP, QMF, and other QML methods as proposals until mathematical definitions, comparison baselines, and reproducible evidence exist. Report failed experiments and limitations as carefully as successes.
 
 ## Technical constraints

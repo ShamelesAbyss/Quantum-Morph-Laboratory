@@ -1,0 +1,16 @@
+{
+  "campaign": "PROJECT GENESIS",
+  "baseline": "v0.11.0",
+  "owner": "ShamelesAbyss",
+  "claims": [
+    {
+      "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+      "revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+      "status": "streaming_reference_and_calibration",
+      "purpose": "INT3 baseline, QMR-275, general versus LaTeX calibration; TITAN, CHIMERA, SCRIBE",
+      "overlapping_local_compression_observed": false
+    }
+  ],
+  "subsequent_weights_acquired": false,
+  "historical_24b_incident_resolved": false
+}

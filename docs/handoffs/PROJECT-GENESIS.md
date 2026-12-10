@@ -1,0 +1,48 @@
+# PROJECT GENESIS durable handoff
+
+## 2026-12-10 — independent execution checkpoint
+
+Owner-authorized scope is the supplied GENESIS directive, superseding obsolete
+milestone assignments. Software remains v0.11.0 ASCENSION. No application source,
+algorithm, renderer, frozen suite, published release or original model was changed.
+
+Independent main clone established in the dedicated GENESIS repository directory.
+The previous checkout is strictly off-limits. The existing audit directory and
+historical Liquid 24B attempts are preserved. Operations roles and campaign claims
+are recorded in AGENTS, the always-applied rule, operations guide and research ledger.
+
+Completed: verified stable native executable/checksums; bounded synthetic GPU and
+storage smoke; anonymous six-repository, 20-QMF, 63,323,425,796-byte inventory;
+Apache-2.0/pinned-revision/configuration/tokenizer/tensor-layout admission; original
+1.5B checkpoint size and official SHA-256 verification; read-only source protection.
+Only the first model's weights were acquired. No later-model weights were acquired.
+
+Active native campaign: `genesis-coder15-general-1796933645`, under the dedicated
+compressed-artifacts directory. Native campaign records, logs, cache, checkpoints,
+benchmark outputs and recovery bundle are canonical; caches remain adjacent to
+profiles as required by the existing controller. Controller input is preserved in
+the GENESIS checkpoints directory as `coder15-general-config.json`; the LaTeX
+QMR-only input is `coder15-latex-config.json`. Heavy jobs must remain sequential.
+Do not start a duplicate job while this campaign is active. Resume through
+`qml campaign resume CAMPAIGN_DIRECTORY` only after checking processes and state.
+
+Limits: ten workers, six GiB available RAM floor, 32 GiB temporary limit, INT8 KV,
+2048 context and 1024 generated tokens per suite task. Original configuration
+unchanged; a derived runtime copy limits maximum context to 2048. General/LaTeX
+corpora are not token-matched, so do not claim causal specialization. SCRIBE's
+63 literal checks across 16 tasks measure structure, not mathematical correctness.
+Windows isolated TeX is unavailable. No unsandboxed compilation is permitted.
+
+Validation so far: repository policy passed (82 documents, artwork and memorial).
+Native synthetic GPU routing measured physical RTX 4070 Laptop Vulkan, 15 GPU
+operators, zero CPU fallback. Three repeated smoke runs and storage rereads passed.
+Source SHA matched official digest. Full workspace rebuild/tests are unnecessary
+for these documentation-only changes and have not been claimed as local results.
+
+Remaining: complete actual compression and multi-suite/reference evaluation;
+review raw semantic evidence; publish only validated licensed artifacts and
+sidecars; anonymously verify hashes, sizes, recovery and collection membership;
+refine existing archive metadata; update results and storage accounting; consider
+only audited redundant new staging cleanup after public verification. No public
+model publication, collection expansion or foundation-model quality is claimed yet.
+The unresolved historical Liquid 24B incident is not closed by the smoke test.

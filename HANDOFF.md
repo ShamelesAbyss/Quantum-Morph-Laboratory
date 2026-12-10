@@ -6,6 +6,20 @@
 
 ---
 
+## PROJECT GENESIS — active owner-authorized model campaigns
+
+The latest owner directive authorizes independent GENESIS model compression,
+multi-suite scientific evaluation and verified Hugging Face publication on the
+stable v0.11.0 distribution. See the [durable GENESIS handoff](docs/handoffs/PROJECT-GENESIS.md)
+and [research ledger](docs/research/PROJECT_GENESIS_LEDGER.md). This supersedes
+historical scope and stop language only for this assignment. The previous checkout
+is strictly off-limits; the fresh clone and all new campaign storage are dedicated.
+First-model source identity and bounded GPU smoke passed; the general INT3/QMR-275
+campaign is active. No actual quality or publication success is claimed yet.
+Operations roles, sequential acquisition, RAM/thread safeguards, immutable sources,
+distribution policy and memorial protections remain mandatory. The 24B incident
+remains unresolved. No application rebuild or new software release is planned.
+
 ## PROJECT ASCENSION: current implementation handoff
 
 **Final release evidence:** [v0.11.0 | PROJECT ASCENSION](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases/tag/v0.11.0) was published as the latest stable release at 2026-12-10 07:12:02 UTC. Source `787a3c85b8f33b99f8bfc3c8741bc19d0a2a90c9`; [Windows/Linux source CI](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48490558593), [packaging and anonymous public verification](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48491645708) and [preservation handoff CI](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48492361730) all succeeded. Six public assets, complete SHA-256 coverage, unsigned (signing not configured). No model released.

@@ -8,6 +8,8 @@
 
 ## PROJECT ASCENSION: current implementation handoff
 
+**Final release evidence:** [v0.11.0 | PROJECT ASCENSION](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases/tag/v0.11.0) was published as the latest stable release at 2026-12-10 07:12:02 UTC. Source `787a3c85b8f33b99f8bfc3c8741bc19d0a2a90c9`; [Windows/Linux source CI](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48490558593), [packaging and anonymous public verification](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48491645708) and [preservation handoff CI](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48492361730) all succeeded. Six public assets, complete SHA-256 coverage, unsigned (signing not configured). No model released.
+
 **NEXT AGENT: START HERE:** [Versioned ASCENSION stabilization handoff](docs/handoffs/v0.11.0-ASCENSION.md). It records every workstream, the tagged source, CI, compatibility gates, raw specialist snapshots, exact continuation commands and owner-side checks. Unfinished experiments are not authorized to restart automatically.
 
 **Candidate validation:** Linux workspace tests: 295 passed, zero failed, 10 ignored by default. The opt-in TeX isolation test and paired CPU timing test were also run separately. Formatting, strict all-target Clippy, workspace build, cargo-deny, repository policy and release-contract unit tests passed locally. Compare both memorial tails with `ce8339f`. Cross-platform publication evidence belongs in a post-release entry only after independent verification.

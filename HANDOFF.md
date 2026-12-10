@@ -8,6 +8,8 @@
 
 ## PROJECT ASCENSION: current implementation handoff
 
+**NEXT AGENT: START HERE:** [Versioned ASCENSION stabilization handoff](docs/handoffs/v0.11.0-ASCENSION.md). It records every workstream, the tagged source, CI, compatibility gates, raw specialist snapshots, exact continuation commands and owner-side checks. Unfinished experiments are not authorized to restart automatically.
+
 **Candidate validation:** Linux workspace tests: 295 passed, zero failed, 10 ignored by default. The opt-in TeX isolation test and paired CPU timing test were also run separately. Formatting, strict all-target Clippy, workspace build, cargo-deny, repository policy and release-contract unit tests passed locally. Compare both memorial tails with `ce8339f`. Cross-platform publication evidence belongs in a post-release entry only after independent verification.
 
 Start with [v0.11.0 operator and release notes](docs/releases/v0.11.0.md). Based directly on both research commits through `ce8339f`; the frozen JSON and historical data were not replaced. Four obsolete remote branch tips were already reachable from main before deletion. Historical tags and published releases were retained.

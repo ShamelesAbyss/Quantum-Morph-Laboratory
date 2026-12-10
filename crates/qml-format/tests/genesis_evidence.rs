@@ -1,0 +1,89 @@
+//! Offline byte-integrity checks for published GENESIS SCRIBE evidence.
+use qml_core::sha256_hex;
+use serde_json::{Value, json};
+use std::{fs, path::Component, path::Path};
+
+fn portable_raw_path(value: &str) -> bool {
+    !value.is_empty()
+        && !value.contains(['\\', ':'])
+        && Path::new(value)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+}
+
+fn validate_response(bytes: &[u8], case: &Value) -> bool {
+    case["response"].as_str().map(str::as_bytes) == Some(bytes)
+        && case["scribe_checks"]["response_bytes"].as_u64() == Some(bytes.len() as u64)
+        && case["scribe_checks"]["response_sha256"].as_str() == Some(sha256_hex(bytes).as_str())
+}
+
+fn check_directory(dir: &Path, depth: usize, checked: &mut usize) {
+    assert!(depth <= 8, "evidence directory nesting exceeds audit limit");
+    for entry in fs::read_dir(dir).expect("read evidence directory") {
+        let entry = entry.expect("evidence entry");
+        let kind = entry.file_type().expect("evidence file type");
+        assert!(!kind.is_symlink(), "evidence must not contain symlinks");
+        if kind.is_dir() {
+            check_directory(&entry.path(), depth + 1, checked);
+        } else if entry.path().extension().is_some_and(|ext| ext == "json") {
+            let path = entry.path();
+            assert!(entry.metadata().unwrap().len() <= 4 * 1024 * 1024);
+            let report: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            if report["suite"] != "scribe-suite-v1" || !report["scribe_protocol"].is_object() {
+                continue;
+            }
+            assert_eq!(
+                report["scribe_protocol"]["spec_sha256"],
+                sha256_hex(include_bytes!("../../../experiments/scribe-suite-v1.json"))
+            );
+            let cases = report["cases"].as_array().expect("native cases");
+            assert_eq!(cases.len(), 16);
+            let mut checks = 0;
+            for case in cases {
+                let raw = case["scribe_checks"]["raw_file"]
+                    .as_str()
+                    .expect("portable raw reference");
+                assert!(portable_raw_path(raw), "unsafe raw reference in {path:?}");
+                let raw = path.parent().unwrap().join(raw);
+                let metadata = fs::symlink_metadata(&raw).expect("raw file exists");
+                assert!(metadata.is_file() && !metadata.file_type().is_symlink());
+                assert!(metadata.len() <= 4 * 1024 * 1024);
+                assert!(
+                    validate_response(&fs::read(&raw).unwrap(), case),
+                    "raw response bytes, length or SHA-256 differ: {raw:?}"
+                );
+                checks += case["scribe_checks"]["checks"].as_array().unwrap().len();
+            }
+            assert_eq!(checks, 63);
+            *checked += 1;
+        }
+    }
+}
+
+#[test]
+fn published_scribe_outputs_match_native_response_bytes_and_hashes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../experiments/genesis/coder15");
+    let mut checked = 0;
+    check_directory(&root, 0, &mut checked);
+    assert!(checked > 0, "no complete native SCRIBE evidence checked");
+}
+
+#[test]
+fn line_ending_conversion_or_changed_response_is_detected() {
+    let bytes = b"\\[x=2\\]\n";
+    let case = json!({
+        "response": std::str::from_utf8(bytes).unwrap(),
+        "scribe_checks": {"response_bytes":bytes.len(), "response_sha256":sha256_hex(bytes)}
+    });
+    assert!(validate_response(bytes, &case));
+    assert!(!validate_response(b"\\[x=2\\]\r\n", &case));
+    assert!(!validate_response(b"\\[x=3\\]\n", &case));
+}
+
+#[test]
+fn raw_references_cannot_escape_or_depend_on_windows_paths() {
+    assert!(portable_raw_path("scribe-raw-run1/SCRIBE-01.tex"));
+    for path in ["", "../raw.tex", "/raw.tex", "C:/raw.tex", "dir\\raw.tex"] {
+        assert!(!portable_raw_path(path), "accepted {path:?}");
+    }
+}

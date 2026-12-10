@@ -81,7 +81,10 @@ All measurements below were recorded natively on **Intel Core i9-14900HX · 32 G
 **PROJECT GENESIS is running on the stable v0.11.0 engine.** The first campaign
 uses pinned Qwen2.5-Coder-1.5B-Instruct with INT3 and QMR-275, followed by a
 general-versus-LaTeX calibration comparison. Original BF16 source identity and
-bounded physical-GPU smoke checks passed; model-quality results are pending.
+bounded physical-GPU smoke checks passed. Initial native heuristic scores are
+INT3 7/12 on TITAN and CHIMERA, versus QMR-275 5/12 and 4/12; the original BF16
+task control and LaTeX comparison are pending. These small fixtures do not
+establish general coding reliability or quantify retained intelligence.
 The native SCRIBE runner is implemented: its frozen 16 tasks and 63 literal
 checks measure structure, not mathematical correctness. Calibration is not
 training, and no LaTeX-specialist claim is made. See the

@@ -96,3 +96,18 @@ finish archival accounting; update results and storage accounting; consider
 only audited redundant new staging cleanup after public verification. No public
 model publication, collection expansion or foundation-model quality is claimed yet.
 The unresolved historical Liquid 24B incident is not closed by the smoke test.
+
+## Evidence integrity guard
+
+Added scoped Git attributes to retain native GENESIS report/raw bytes on every
+platform. Verified all sixteen current raw outputs against both local files and
+committed Git blob bytes using the native response SHA-256 values. Added an
+offline integration test that validates each published SCRIBE raw response,
+length, SHA-256, frozen specification identity and 63-check coverage; synthetic
+tests reject line-ending/content mutations and unsafe raw paths. No application
+implementation, dependencies or native executable changed. Formatting passed;
+these new test cases await Windows/Linux CI rather than a competing local build.
+
+General QMR-275 task results now available: TITAN 5/12 and CHIMERA 4/12 (INT3:
+7/12 on each). QMR SCRIBE remains active. Preserve these lower scores; do not
+infer quality retention from its 15.5% size reduction or numerical fidelity.

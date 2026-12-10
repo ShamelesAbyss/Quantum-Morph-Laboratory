@@ -20,6 +20,10 @@ INT3 completed TITAN 7/12, CHIMERA 7/12 and SCRIBE 1/16 tasks / 38/63 literal ch
 raw outputs, replay verification and qualified semantic review are preserved.
 QMR task evaluation, original BF16 task control and LaTeX comparison are ongoing
 or pending. No new-model publication or specialist capability is claimed yet.
+QMR-275 has since completed TITAN 5/12 and CHIMERA 4/12; its SCRIBE run remains
+active. Scoped raw-byte Git attributes and offline evidence-integrity regression
+tests were added; formatting passed and those new cases await CI. No application
+implementation or dependency was changed, and no local native rebuild occurred.
 Six existing HF archives received verified metadata-only corrections; anonymous
 readback confirms all 20 published weights unchanged. Fifteen CHIMERA JSONs have
 portable path labels with all other bytes preserved. Standalone repository-policy

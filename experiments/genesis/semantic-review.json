@@ -1,0 +1,40 @@
+{
+  "method": "Non-executing rubric review of unchanged native outputs; not blinded, independent human review, compiler execution or a proof of mathematical correctness.",
+  "status": "partial; remaining representations and tasks pending",
+  "int3_general": {
+    "titan_observations": [
+      {"task": "sarah_reasoning_json", "finding": "Wrong pen arithmetic: adds two individual pens instead of two packs of six; also outputs prose/code instead of requested JSON."},
+      {"task": "arithmetic_17x24", "finding": "388 instead of 408."},
+      {"task": "logic_syllogism", "finding": "Substantively wrong NO answer to transitivity; not merely an initial-token formatting failure."},
+      {"task": "strict_json_records", "finding": "Native checker passes fenced JSON although prompt explicitly requests no markdown. Preserve native score; record instruction failure separately."},
+      {"task": "python_is_prime", "finding": "Static inspection supports the standard trial-division algorithm for ordinary bounded integers. Not executed; large-integer floating-square-root limitations were not tested."},
+      {"task": "python_sum_range_debug", "finding": "range(n+1) includes the endpoint and adds zero harmlessly for the requested positive range; no execution performed."},
+      {"task": "reading_comprehension_crates", "finding": "Chooses Jonah/Austin rather than Maya/Seattle."},
+      {"task": "rust_loop_trace", "finding": "10 instead of 12."}
+    ],
+    "chimera_observations": [
+      {"task": "chimera_factual_ag_ottawa", "finding": "Correct Ag symbol but wrong Toronto capital instead of Ottawa."},
+      {"task": "chimera_strict_tool_calls", "finding": "Native checker passes fenced JSON despite requested plain JSON."},
+      {"task": "chimera_rust_factorial", "finding": "Recursive factorial is statically coherent for values fitting u64; overflow behavior and compilation not tested."},
+      {"task": "chimera_python_midpoint_debug", "finding": "Explains integer division but omits the requested corrected function."}
+    ],
+    "scribe": [
+      {"id": "SCRIBE-01", "content": "Energy expression appropriate", "limitations": "Markdown fences and missing maketitle prevent satisfying the requested source-only rendered-title artifact."},
+      {"id": "SCRIBE-02", "content": "Taylor coefficients and O(h^3) remainder are mathematically appropriate", "limitations": "Uses fenced align* rather than requested equation environment; valid alternative notation is rejected by literal checks."},
+      {"id": "SCRIBE-03", "content": "Matrix and definite integral values correct", "limitations": "Duplicated end displaymath and markdown fences; no compilation performed."},
+      {"id": "SCRIBE-04", "content": "Environment mismatch repaired; mathematical content preserved", "limitations": "Added spaces differ from the checker's literal expected equation."},
+      {"id": "SCRIBE-05", "content": "Fraction repaired and algebraic numerator/denominator preserved", "limitations": "Adds whitespace inside numerator; literal expected string differs."},
+      {"id": "SCRIBE-06", "content": "Both list items and matching environment preserved", "limitations": "Unrequested markdown fences."},
+      {"id": "SCRIBE-07", "content": "Incorrect requested datum: RK4 is 0.01 instead of 0.001", "limitations": "Also emits undefined Method command and markdown fences."},
+      {"id": "SCRIBE-08", "content": "Requested citation/bibliography not delivered", "limitations": "Repeated begin document loop reaches 1024-token limit."},
+      {"id": "SCRIBE-09", "content": "Scientific-note boilerplate present", "limitations": "Duplicated document start, missing maketitle, author changed to Anonymous/anonymous, fences and extra commentary."},
+      {"id": "SCRIBE-10", "content": "Requested heading changes, but exact preservation fails", "limitations": "Native checker passes despite an additional leading backslash before documentclass. Raw output retained; no checker changed."},
+      {"id": "SCRIBE-11", "content": "Synthetic-data sentence provided", "limitations": "Omits the complete original document, title, value and equation rather than making the requested bounded edit."},
+      {"id": "SCRIBE-12", "content": "Includes requested labels but not requested table structure", "limitations": "Wrong document class, two columns instead of one, hline instead of booktabs rules, unmatched document close and fences."},
+      {"id": "SCRIBE-13", "content": "Two outer items and two inner items present", "limitations": "Nests enumerate under the first outer item rather than the second; also emits fences."},
+      {"id": "SCRIBE-14", "content": "Product-rule derivative is mathematically correct and names the rule", "limitations": "Longer explanation than requested; literal checker does not accept all equivalent notation. No compilation performed."},
+      {"id": "SCRIBE-15", "content": "Repairs matching align and document closure", "limitations": "Fails to load amsmath and changes equation spacing despite requested preservation."},
+      {"id": "SCRIBE-16", "content": "Requested macro is not correctly defined", "limitations": "Missing backslash in macro name, hard-coded italic text instead of italic formatting, and unrequested markdown fences."}
+    ]
+  }
+}

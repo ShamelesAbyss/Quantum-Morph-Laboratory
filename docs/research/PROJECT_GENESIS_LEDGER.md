@@ -39,14 +39,31 @@ The original checkpoint is 3,087,467,144 bytes; SHA-256
 `c1b9b30e907950516ba3c646bdf570d8084c25a6410a0cdca80cf04b11bc13a8`
 matches the pinned upstream LFS digest and the source is read-only.
 Native admission accepted Qwen2, 28 layers, hidden size 1536, vocabulary 151936.
-The general INT3/QMR-275 campaign is running streaming reference evaluation.
+The general INT3/QMR-275 campaign has produced both verified artifacts and is
+running matched task evaluation. General calibration used six documents and
+196 tokens, corpus SHA-256
+`0aed21d641953c10a7f84dfcf05bf72967a1a668763d3728b7e97c40f406751b`.
 A derived runtime configuration changes only maximum context to 2048; the
 upstream configuration is preserved. All three suites use 1024 maximum generated
 tokens, deterministic native suite decoding, INT8 KV and GPU-hybrid execution.
 The planned LaTeX-calibrated QMR-275 comparison uses the same evaluation settings.
 Built-in general and LaTeX corpora are not token-budget matched: any comparison
 is descriptive and cannot isolate a causal domain-calibration benefit.
-No foundation-model compression or benchmark result is claimed yet.
+Initial completed results: INT3 is 627,748,445 bytes (3.2531846 complete bpp),
+TITAN 7/12, CHIMERA 7/12, SCRIBE 1/16 all-check-passing tasks and 38/63 literal
+checks, one repetition loop. QMR-275 is 530,650,960 bytes (2.7499957 complete bpp);
+its task evaluation is pending. Native reference-fixture perplexity ratios are
+1.11838 (INT3) and 1.23189 (QMR); these are not task capability scores.
+The source and two QMF digests are recorded in the GENESIS evidence directory.
+Raw INT3 outputs and portable benchmark reports are preserved under
+`experiments/genesis/coder15/general`; local originals remain unchanged.
+The [non-executing review](../../experiments/genesis/semantic-review.json) records
+literal-check false negatives and false positives separately. In particular,
+SCRIBE-10 passes the native checks despite an unrequested leading backslash;
+SCRIBE-14 has a correct derivative despite failing a literal notation check.
+No uncompressed task baseline, calibrated comparison or new-model publication
+has completed yet. No inference about quantization-induced capability loss can
+be made before the original-precision task baseline is measured.
 
 SCRIBE has sixteen tasks and 63 deterministic structural checks. These are not
 mathematical correctness scores. Windows isolated TeX compilation is unavailable;

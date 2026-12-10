@@ -1,0 +1,26 @@
+[
+  {
+    "file": "int3_hadamard-chimera-suite-v1-run1.json",
+    "original_sha256": "d97fa2c6ce2b987b509b0d357ffc09be983a62bac189b611b9c7286af63ae77b",
+    "publication_sha256": "3ffaa53459c4f14de5e9f6c0fde3ba6bacb2d18493ab68e8c0b334fcfacfba01",
+    "raw_response_strings_unchanged": true,
+    "summary_unchanged": true,
+    "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+  },
+  {
+    "file": "int3_hadamard-scribe-suite-v1-run1.json",
+    "original_sha256": "a3e4f4e1980325f7712fae7f2fe64347bca2bd8119dc68f815de0eab7ef7c2f1",
+    "publication_sha256": "769733ad6f3a474bc6a11a84191f4219d080473926a7412bf14e9df6daf0d461",
+    "raw_response_strings_unchanged": true,
+    "summary_unchanged": true,
+    "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+  },
+  {
+    "file": "int3_hadamard-titan-suite-v1-run1.json",
+    "original_sha256": "6ac46a4c4378eb8bcb6acb1ec8f94f26b1f0386ed88345b9c592c02da8fae73d",
+    "publication_sha256": "3d764a8585cf7209f35d0262b774d886808e2335716367fc735ba666feda7528",
+    "raw_response_strings_unchanged": true,
+    "summary_unchanged": true,
+    "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+  }
+]

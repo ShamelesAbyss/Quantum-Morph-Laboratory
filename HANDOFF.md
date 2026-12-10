@@ -14,12 +14,17 @@ stable v0.11.0 distribution. See the [durable GENESIS handoff](docs/handoffs/PRO
 and [research ledger](docs/research/PROJECT_GENESIS_LEDGER.md). This supersedes
 historical scope and stop language only for this assignment. The previous checkout
 is strictly off-limits; the fresh clone and all new campaign storage are dedicated.
-First-model source identity and bounded GPU smoke passed; the general INT3/QMR-275
-campaign is active. No new-model quality or publication success is claimed yet.
+First-model source identity and bounded GPU smoke passed; the general campaign
+has produced verified INT3 (627,748,445 bytes) and QMR-275 (530,650,960 bytes).
+INT3 completed TITAN 7/12, CHIMERA 7/12 and SCRIBE 1/16 tasks / 38/63 literal checks;
+raw outputs, replay verification and qualified semantic review are preserved.
+QMR task evaluation, original BF16 task control and LaTeX comparison are ongoing
+or pending. No new-model publication or specialist capability is claimed yet.
 Six existing HF archives received verified metadata-only corrections; anonymous
 readback confirms all 20 published weights unchanged. Fifteen CHIMERA JSONs have
 portable path labels with all other bytes preserved. Standalone repository-policy
-tests passed 6/6 and release-contract tests 11/11. See the versioned handoff for
+tests passed 6/6 and release-contract tests 11/11. Complete Windows/Linux CI passed
+on `7790a5f` (run 48639468938). See the versioned handoff for
 exact evidence, current native sequence and remaining work.
 Operations roles, sequential acquisition, RAM/thread safeguards, immutable sources,
 distribution policy and memorial protections remain mandatory. The 24B incident

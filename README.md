@@ -78,7 +78,20 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 
 All measurements below were recorded natively on **Intel Core i9-14900HX · 32 GB RAM · NVIDIA RTX 4070 Laptop GPU (`7.76 GiB` VRAM, Vulkan)** under deterministic greedy evaluation (`titan-suite-v1`, `n = 12`, `temperature = 0.0`, `kv = int8`, `context = 2048` unless noted). Complete BPP includes all payload codes, scales, mins, manifests, and per-blob/whole-file CRC-32 overhead.
 
-**PROJECT SCRIBE is in research preparation, not model evaluation.** The pinned 14B source checkpoint is not local. Exact CC BY 4.0 dataset filters returned HTTP 503 twice while the dataset index was loading, so no row bodies were saved. The 16-prompt suite is specified but not integrated or executed; no fine-tuning, specialist model, or SCRIBE result is claimed. See [the SCRIBE status](docs/PROJECT_SCRIBE.md) and [suite specification](experiments/scribe-suite-v1.json).
+**PROJECT GENESIS is running on the stable v0.11.0 engine.** The first campaign
+uses pinned Qwen2.5-Coder-1.5B-Instruct with INT3 and QMR-275, followed by a
+general-versus-LaTeX calibration comparison. Original BF16 source identity and
+bounded physical-GPU smoke checks passed; model-quality results are pending.
+The native SCRIBE runner is implemented: its frozen 16 tasks and 63 literal
+checks measure structure, not mathematical correctness. Calibration is not
+training, and no LaTeX-specialist claim is made. See the
+[GENESIS evidence ledger](docs/research/PROJECT_GENESIS_LEDGER.md).
+
+**Archive verification, 2026-12-10:** six public HF repositories retain all 20
+QMF files (63,323,425,796 bytes) with unchanged SHA-256 digests. Verified metadata
+updates add quantized provenance, native recovery and canonical checksums,
+including Mistral's pinned original generation/template sidecars. See the
+[archive remediation evidence](docs/archival/HF_INVENTORY_AUDIT_2026-12.md#genesis-remediation--2026-12-10).
 
 <p align="center">
   <img src="assets/charts/chart-14b-frontier.svg" alt="14B Sub-2-Bit Compression Frontier: Complete BPP vs Pass Rate and Artifact Size vs Decode Throughput" width="100%"/>

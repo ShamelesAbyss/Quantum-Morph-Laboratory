@@ -1,5 +1,18 @@
 # Changelog
 
+## PROJECT GENESIS — model research in progress (2026-12-10)
+
+Software remains v0.11.0. Established independent campaign storage, permanent
+operations coordination and pinned first-model admission after bounded GPU smoke.
+Reconciled the six-repository, 20-QMF archive. Published and anonymously verified
+metadata-only provenance/recovery/checksum corrections, with all published QMF
+digests and measurements retained. Added original pinned Mistral generation and
+template sidecars. Fifteen historical benchmark JSONs received portable machine
+path labels only; original/private and Git-history evidence remains. Native
+compression/evaluation is active; no new-model quality or publication is claimed
+at this checkpoint. Policy tests: 6 passed; release-contract tests: 11 passed.
+See the [GENESIS handoff](docs/handoffs/PROJECT-GENESIS.md).
+
 ## v0.11.0 | PROJECT ASCENSION
 
 Implemented the frozen SCRIBE runner, raw-output replay, local scientific editor, isolated Linux compilation and bounded proposed corrections. Campaigns support multiple suites, engine compatibility checks, calibration corpora and resume identity verification. Added offline publication review, CPU Hadamard parity tests and MoE routing checks. See [release notes](docs/releases/v0.11.0.md) for commands, evidence limits and known gaps.

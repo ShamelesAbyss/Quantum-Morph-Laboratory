@@ -5,9 +5,9 @@
   "max_tokens": 256,
   "artifact": {
     "model_id": "int3_hadamard",
-    "qmf_path": "D:\\QML-CHIMERA\\compressed-qmf\\LFM3-1.7B\\int3_hadamard.qmf",
-    "config_path": "D:\\QML-CHIMERA\\original-models\\LFM3-1.7B\\config.json",
-    "tokenizer_path": "D:\\QML-CHIMERA\\original-models\\LFM3-1.7B\\tokenizer.json",
+    "qmf_path": "<archive-root>/QML-CHIMERA/compressed-qmf/LFM3-1.7B/int3_hadamard.qmf",
+    "config_path": "<archive-root>/QML-CHIMERA/original-models/LFM3-1.7B/config.json",
+    "tokenizer_path": "<archive-root>/QML-CHIMERA/original-models/LFM3-1.7B/tokenizer.json",
     "architecture": "transformer",
     "transformation": "int3_hadamard",
     "qmf_bytes": 704368568,

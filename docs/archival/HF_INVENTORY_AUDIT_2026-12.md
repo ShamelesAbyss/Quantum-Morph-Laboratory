@@ -88,4 +88,43 @@ Hugging Face was not modified; these are recommendations for the repository owne
 
 ## Automated validation
 
+### GENESIS remediation — 2026-12-10
+
+The original audit above is a historical snapshot. Owner-authorized GENESIS
+remediation has now published metadata-only revisions to all six repositories.
+Anonymous pinned readback verified every changed file against its local SHA-256;
+all 20 prior QMF sizes and authoritative LFS SHA-256 digests remain unchanged.
+Exact before/after commits and per-file evidence are recorded in
+[`archive-refinement-verification.json`](../../experiments/genesis/archive-refinement-verification.json).
+
+All six cards now declare quantized relation, pinned base revision and text
+generation pipeline. Mistral now includes the original `generation_config.json`
+and `chat_template.jinja` from upstream revision
+`8f4e4ef338fcc155464a42e15580e27a3bc91dd9`, verified against upstream Git objects.
+Every archive has `RECOVERY_GENESIS.md` and canonical LF `SHA256SUMS.txt`;
+historical checksum filenames remain as matching aliases. Existing licenses,
+attribution and all weights are retained. Original cards/sidecars are preserved
+privately and through immutable Hub history. Missing memorials were added;
+existing memorial wording was retained with the required final section heading.
+Obsolete `qml pull`/`qml run` examples were removed in favor of current native
+recovery commands. No generic Transformers/GGUF library compatibility is implied;
+an unsupported Hub `library_name` was not invented.
+
+Fifteen CHIMERA benchmark JSON files now replace only their three local artifact,
+configuration and tokenizer paths with portable archive-root labels. A reversible
+byte comparison verified that every other byte, including all raw outputs and
+numeric measurements, is unchanged. Original files are preserved privately and
+in Git history; per-file old/new SHA-256 evidence is in
+[`historical-path-redactions.json`](../../experiments/genesis/historical-path-redactions.json).
+This is a focused privacy correction, not a rewrite of scientific results.
+Historical documentation, immutable release notes and older operational records
+outside these fifteen benchmark files have not been broadly rewritten; any
+remaining machine paths there are a disclosed limitation.
+
+The original manifest snapshots remain pinned to their original publication
+commits. Current Hub heads are in the new verification record, avoiding duplicate
+artifact entries in archival manifests. No historical INT2 artifact was deleted.
+
+### Existing offline manifest validation
+
 `crates/qml-format/tests/archival_manifests.rs` (`cargo test -p qml-format --test archival_manifests`) parses every `experiments/*archival-manifest*.json` offline and fails on: non-64-lowercase-hex `sha256`; duplicate `(repo, file)` entries (within or across manifests) and duplicate repositories/sidecars; missing or zero `size_bytes`; missing `repo_id`, `pinned_commit` or `license`; `pinned_commit`/`base_revision` not 40 lowercase hex; `url` not matching `repo_id`; path-like artifact names; files listed as both published and withheld; collection items not in the manifest; and recorded `totals` (`qmf_count`/`qmf_bytes`, manifest- or repository-level) that disagree with the computed sums. A synthetic regression test pins the exact former 56-character value. The test is structural; it cannot prove digests match remote objects, which requires a live audit like this one.

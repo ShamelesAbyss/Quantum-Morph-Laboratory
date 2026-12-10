@@ -39,10 +39,31 @@ operators, zero CPU fallback. Three repeated smoke runs and storage rereads pass
 Source SHA matched official digest. Full workspace rebuild/tests are unnecessary
 for these documentation-only changes and have not been claimed as local results.
 
+## Archive refinement checkpoint
+
+Published metadata-only updates to all six existing Hugging Face repositories.
+Anonymous pinned readback matched each changed file's local SHA-256 and confirmed
+every prior QMF size/digest unchanged. Correct quantized relation/base revision/
+pipeline, original pinned Mistral generation config/template, native recovery,
+canonical LF checksums and memorial completeness are now published. Per-file
+evidence and exact Hub commits are committed in the GENESIS evidence directory.
+Fifteen historical CHIMERA JSON files have only three machine path fields replaced
+by portable labels; reverse substitution proved all other bytes unchanged.
+Private originals and public Git history remain. Other historical docs/records
+may still contain paths; immutable release notes were not rewritten.
+
+Local standalone policy tests: 6 passed, zero failed. Release-contract tests:
+11 passed, zero failed. No Cargo workspace rebuild performed. First durable
+main checkpoint: `cc161c0`. General campaign remains active. A dedicated local
+continuation script waits for that exact controller, validates its completed
+state, then sequentially creates the original-precision BF16 reference, runs all
+three suites, and runs the LaTeX QMR-275 campaign. It stops on failures and does
+not upload or acquire any further models. Never start a duplicate sequence.
+
 Remaining: complete actual compression and multi-suite/reference evaluation;
 review raw semantic evidence; publish only validated licensed artifacts and
 sidecars; anonymously verify hashes, sizes, recovery and collection membership;
-refine existing archive metadata; update results and storage accounting; consider
+finish archival accounting; update results and storage accounting; consider
 only audited redundant new staging cleanup after public verification. No public
 model publication, collection expansion or foundation-model quality is claimed yet.
 The unresolved historical Liquid 24B incident is not closed by the smoke test.

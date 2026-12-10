@@ -6,7 +6,20 @@ The current distribution authority is [docs/GITHUB_DISTRIBUTION_POLICY.md](docs/
 
 All future releases and documentation updates must maintain permanent separation between `README.md` (front-door landing page + brand visual identity in `assets/brand/`, `assets/diagrams/`, `assets/charts/`, `assets/badges/` + exact protected memorial), `CHANGELOG.md` (cumulative chronological history), `RELEASE_NOTES.md` (concise current release index + exact memorial), and `docs/releases/vX.Y.Z.md` (concise immutable release notes used exclusively as the GitHub Release body, without copying `README.md`, cumulative history, or duplicating the memorial). All benchmark visuals must state exact hardware, sample scope, units, and honest limitations.
 
-## Current engineering authorization — PROJECT COLOSSUS v0.6.5
+## Current engineering authorization — PROJECT GENESIS
+
+The owner's latest GENESIS directive supersedes obsolete milestone assignments.
+Use the independent fresh main clone, the verified stable v0.11.0 distribution,
+and dedicated GENESIS storage. The previous checkout is strictly off-limits.
+Complete one admitted, licensed model campaign and verified Hugging Face
+publication before acquiring another. Preserve originals, historical findings,
+frozen suites, the unresolved Liquid 24B incident and all permanent policies.
+See [GENESIS handoff](docs/handoffs/PROJECT-GENESIS.md),
+[research ledger](docs/research/PROJECT_GENESIS_LEDGER.md) and
+[operations rules](docs/AGENT_OPERATIONS.md). No application rebuild or software
+release solely for model publication is authorized or necessary.
+
+## Historical engineering authorization — PROJECT COLOSSUS v0.6.5
 
 After independently verified SENTINEL, the owner authorized one real-model
 experiment using exclusively Qwen/Qwen2.5-Coder-14B-Instruct, superseding the

@@ -1,0 +1,171 @@
+[
+  {
+    "repo": "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+    "before": "97d1452b06a9c17602e221a21359f2d56d3db9e5",
+    "after": "c0fc01a11baf484875ee80027344a3401598f4f4",
+    "anonymous_metadata_readback_verified": true,
+    "all_prior_qmf_digests_unchanged": true,
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 8088,
+        "sha256": "452a0aeffb70924b9631951fabc96d88b7181b3a7fc24c1981d2a82ef93a2102"
+      },
+      {
+        "path": "RECOVERY_GENESIS.md",
+        "bytes": 1603,
+        "sha256": "62658ce7813a63507d49cd1863ae7edea5e54898ae8577105f355f79639cbebc"
+      },
+      {
+        "path": "SHA256SUMS",
+        "bytes": 1241,
+        "sha256": "7ccf9463777f3402036ff98a591b37298f1094bc6b8e37640f447e2b677bcf5e"
+      },
+      {
+        "path": "SHA256SUMS.txt",
+        "bytes": 1241,
+        "sha256": "7ccf9463777f3402036ff98a591b37298f1094bc6b8e37640f447e2b677bcf5e"
+      }
+    ]
+  },
+  {
+    "repo": "ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
+    "before": "dbd6acf209adff2909c5ceda7c08796234f0cf2e",
+    "after": "db49ee97beb3dac82c0502efb511a8beb8c57be5",
+    "anonymous_metadata_readback_verified": true,
+    "all_prior_qmf_digests_unchanged": true,
+    "files": [
+      {
+        "path": "chat_template.jinja",
+        "bytes": 13269,
+        "sha256": "9d80bd7c509e91dc10b115eb11318e85ae2776f02130d4e1387df5581a2db8ce"
+      },
+      {
+        "path": "generation_config.json",
+        "bytes": 160,
+        "sha256": "ba3438ca12420844b39264cc665c93f8ce16232dff902837791eaf80799ca457"
+      },
+      {
+        "path": "README.md",
+        "bytes": 7900,
+        "sha256": "288d1e05539e240a6a0aa94f78b7ba5eca69f7148d96e73abcea6e9f45a683ac"
+      },
+      {
+        "path": "RECOVERY_GENESIS.md",
+        "bytes": 1649,
+        "sha256": "d0179585b5623e5b0aad4c97d281b8bc2da9555374ac2b7128465a2aa5951a9a"
+      },
+      {
+        "path": "SHA256SUMS",
+        "bytes": 1022,
+        "sha256": "ca01c715446f032558cff8189fbced5198ef722ccd3e72598db6ba7d28204682"
+      },
+      {
+        "path": "SHA256SUMS.txt",
+        "bytes": 1022,
+        "sha256": "ca01c715446f032558cff8189fbced5198ef722ccd3e72598db6ba7d28204682"
+      }
+    ]
+  },
+  {
+    "repo": "ShamelesAbyss/Qwen2.5-7B-Instruct-QMF",
+    "before": "e5280e9e3aa8fe75b9a30977b591ff25bcbe3fd0",
+    "after": "401c4cb6ae284fc908482ca2b906fe2a71451798",
+    "anonymous_metadata_readback_verified": true,
+    "all_prior_qmf_digests_unchanged": true,
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 5570,
+        "sha256": "799d1ed08a4e17c7e8eaa6a9508bf92436774cc39d7aaa9c533d50236b722510"
+      },
+      {
+        "path": "RECOVERY_GENESIS.md",
+        "bytes": 1598,
+        "sha256": "1772614b3e54ea49a43104576c709963def4e51c0ec55f5200ba91d4882a4940"
+      },
+      {
+        "path": "SHA256SUMS",
+        "bytes": 893,
+        "sha256": "4cf877a727bd7066faf63f69a4e2b080fe789769fa3d60ff7d99a8602f2b81c4"
+      },
+      {
+        "path": "SHA256SUMS.txt",
+        "bytes": 893,
+        "sha256": "4cf877a727bd7066faf63f69a4e2b080fe789769fa3d60ff7d99a8602f2b81c4"
+      }
+    ]
+  },
+  {
+    "repo": "ShamelesAbyss/LFM2.5-350M-QMF",
+    "before": "8c484e2181fdf6672d35e6fb9eac29034db03e6d",
+    "after": "bdb562b58c2a05f2b5d8df6ecda300d42abb7769",
+    "anonymous_metadata_readback_verified": true,
+    "all_prior_qmf_digests_unchanged": true,
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 3769,
+        "sha256": "8142eea56f24d88c3fbbde7ff7f2dcf44b33b54ce127a6d511a2b62cb2d6b342"
+      },
+      {
+        "path": "RECOVERY_GENESIS.md",
+        "bytes": 1594,
+        "sha256": "f931a63f44f7ddb0906415f23c8de95a293dcb1700943810bc1595069237da7a"
+      },
+      {
+        "path": "SHA256SUMS.txt",
+        "bytes": 979,
+        "sha256": "1e492e01591a59b59946938b0c4d60bdddeb9193948c0bf8159bca77c49f92ef"
+      }
+    ]
+  },
+  {
+    "repo": "ShamelesAbyss/LFM3-1.7B-QMF",
+    "before": "d75438090a85b82d4901d78edaf735e4240b1440",
+    "after": "0ff5632d1f8ed36f1c499de6f75dc123ab51ceed",
+    "anonymous_metadata_readback_verified": true,
+    "all_prior_qmf_digests_unchanged": true,
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 3695,
+        "sha256": "32c1ade9fa44b9393fd6e8f49d4aa2c8655c181231e2a0d889839e7cc3a5d3e2"
+      },
+      {
+        "path": "RECOVERY_GENESIS.md",
+        "bytes": 1592,
+        "sha256": "2d084bb35d3615802445afdef0d2283d6ed89c8dd0faf855068effacfd987168"
+      },
+      {
+        "path": "SHA256SUMS.txt",
+        "bytes": 979,
+        "sha256": "493a34bfcb7c13d16855150e68dc2ae5adbd13266a62922feb5b284d16676cf6"
+      }
+    ]
+  },
+  {
+    "repo": "ShamelesAbyss/LFM2.5-8B-A1B-QMF",
+    "before": "6bfa3583dabd864df17c8feb2c72a6f474312707",
+    "after": "9f108e4c9e7e158b7609cc266e7bba00c66f5d2c",
+    "anonymous_metadata_readback_verified": true,
+    "all_prior_qmf_digests_unchanged": true,
+    "files": [
+      {
+        "path": "README.md",
+        "bytes": 5152,
+        "sha256": "a6527d36d1fd11fab0e8ad3cc0be65f458eb3fa43da51c5ebaa0b23ce7352ccd"
+      },
+      {
+        "path": "RECOVERY_GENESIS.md",
+        "bytes": 1596,
+        "sha256": "ca41beeed871579ce18dbaafba2f438753eea2d6ca2d0f964cb3384c8a716863"
+      },
+      {
+        "path": "SHA256SUMS.txt",
+        "bytes": 901,
+        "sha256": "1b1cb3f7ce18a6a3e2121ef103232e9192047e3eb6fdb0048af0f5bcc6aa482f"
+      }
+    ]
+  }
+]

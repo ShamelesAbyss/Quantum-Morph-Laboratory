@@ -2,7 +2,15 @@
 
 Status key: **Done** means implemented, tested, and verified on `main`; **Experimental** means working research implementation with reproducible benchmarks; **Next** is planned future work. The complete master directive is preserved in [`MASTER_DEVELOPMENT_DIRECTIVE.md`](MASTER_DEVELOPMENT_DIRECTIVE.md).
 
-## Active owner-authorized milestone — PROJECT NEXUS / Q-Synapse v0.7.0 (unreleased)
+## Active owner-authorized assignment — PROJECT GENESIS
+
+Stable application baseline: v0.11.0 ASCENSION. Execute sequential supplemental
+model compression, TITAN/CHIMERA/SCRIBE evaluation, verified licensed Hugging Face
+publication and archive refinement. The [GENESIS handoff](docs/handoffs/PROJECT-GENESIS.md)
+records current progress and limits. Historical roadmap authorizations below do
+not restart previous campaigns or authorize a new application milestone.
+
+## Historical milestone — PROJECT NEXUS / Q-Synapse v0.7.0
 
 This active request supersedes the historical stop/authorization language below only for PROJECT NEXUS. Phase 1's pinned Hugging Face QMR-200 download/import was verified against the preserved local artifact. Phase 2 adds the Q-Synapse native Chat workspace, Q-Core loading, and explicit loopback QML Serve HTTP/SSE; the local QMR-200 path loaded, passed `/health`, streamed a real chat reply, and preserved its raw response. Follow-up detached-child tests now prove health and streamed Chat after hidden-launcher exit, then graceful shutdown (14.03 GiB free-RAM preflight; 1,474.42 seconds). They do not automate graphical-window closure. Phase 4 now adds bounded public Hub identifier search and a file inventory pinned to an immutable commit SHA; this stage is metadata-only and offers only root-level QMFs with LFS SHA-256 for explicit verified import. See [`docs/QSYNAPSE_HF_E2E.md`](docs/QSYNAPSE_HF_E2E.md), [`docs/QSYNAPSE_HF_DISCOVERY.md`](docs/QSYNAPSE_HF_DISCOVERY.md), and [`docs/QSYNAPSE_IMPLEMENTATION_STATUS.md`](docs/QSYNAPSE_IMPLEMENTATION_STATUS.md).
 

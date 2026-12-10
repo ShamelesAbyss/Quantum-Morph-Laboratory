@@ -1,0 +1,107 @@
+[
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-350m-bf16.json",
+    "original_sha256": "ef694a3b03b49d092f80d7012dc18b5dabaf55b636151b862d0ef570f4c1cc43",
+    "portable_sha256": "5290de1650d6f35235ed625d51ee514fae02515401e65d26886d62a2afdf79dc",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-350m-int3-bos.json",
+    "original_sha256": "d0b2ee8baf5c4cee2b29d597eece87f145379a73471470ebd3bda6edadf7cadb",
+    "portable_sha256": "2b075347df7dd212810640f039334def4aa468ba89b4762533229a4a44401334",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-350m-int3.json",
+    "original_sha256": "4b3680136d401657f54ab99b6a390a9ed5b6a4ab6588655622df15697d032638",
+    "portable_sha256": "0c28d85c56cb0ef626d6b87a13709b647ff52768068eaa8a5f4ed3281e67c2d8",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-350m-qmr-275.json",
+    "original_sha256": "7818bb3676a5180a3440394b75cd3d5fdb920699b32428837dd072b8eab38239",
+    "portable_sha256": "3cdbd49d1a8053bfa0716be3182440278a01eeb47f6c058653cfa7db82c87f91",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-350m-qmr-300.json",
+    "original_sha256": "803448e206460b2a95a907524e634359a2c9951d38f229468cffc50e14fa668f",
+    "portable_sha256": "c80a0164fff48eb348b31d3682b567832c79a2f86b7eebb151f063de61a23c63",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-bf16.json",
+    "original_sha256": "3384c9e1f7494cca36be52cca33cec49f1df69787e350238e984e9ea39e158cb",
+    "portable_sha256": "94f320983e88ab27474df20e31c4feae2f7cf42379c9a9e28cc6d1ab0077fb8e",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-int3.json",
+    "original_sha256": "facd484aacbaff742c00c1ace69f596cb169b1f4f8488fb7f4a3c35d8a18f706",
+    "portable_sha256": "bdd10f8676d4a32a976b65fc39d7ec47a6799e8496c277473cd5d971671d30f3",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-qmr225-chimera.json",
+    "original_sha256": "5124505c15119fb032b032505253653276ba86efe880f8204601296637ac56b0",
+    "portable_sha256": "9fda0b227bf43d4c11d62e4fcbb783700efd9cfc35678756b46fc8b5f1722881",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm2.5-8b-a1b-qmr225.json",
+    "original_sha256": "50fa99ae6db685566d297cf69d6a80597b328d0cf17414d4f5eba56e3dc84285",
+    "portable_sha256": "8f98611149dec7f737a5f878b1fd4419d7936ca6218a500e49e86d63a613ed59",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm3-1.7b-bf16.json",
+    "original_sha256": "2a5b3a2e095b919c3327e7499a763939a03188d7bd6f0d290e77d3e5844267e7",
+    "portable_sha256": "c8e8f5156f56e13cc4da0567df7ff6ebd4278cbf2e33931a5289f491916da444",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm3-1.7b-int3.json",
+    "original_sha256": "522d93279b7d011dec26a6093d452b4dacced6d9cc31887c9aecfc2422b07ae2",
+    "portable_sha256": "fc50d855b3f0c40cafcda4698c26f9df7d50d061fd52e0e04fbec1c249fedb47",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm3-1.7b-qmr-200-v2.json",
+    "original_sha256": "372d695e77783e95683fc5bffc5d876b92a7d62ba3f05b9693410a995c54b3ea",
+    "portable_sha256": "80efcaa69ab01c828a95b641732cc21da58d697585acae4a8de4780f79a85b0d",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm3-1.7b-qmr-225.json",
+    "original_sha256": "5251cd4b6a5feb7d8d8869dcc15372e593b6b74e838b2a926aea728c5c0424eb",
+    "portable_sha256": "1bca0eadeeab8379f3e5157878cb04122f8fd8f8e361c8926162deb641525b59",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm3-1.7b-qmr-250.json",
+    "original_sha256": "513d555c590dec1af3037111b9d29a6707fa1c8c6e7f3b05ba28df22fbd7982c",
+    "portable_sha256": "d133e98934395bde93b6dc68d2bc4ab474f764f79a38de2585967ced92cd8a1c",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  },
+  {
+    "file": "experiments/chimera-v0.9.0/benchmarks/lfm3-1.7b-qmr-275.json",
+    "original_sha256": "56f1ba8c47d7412d6db343ef6970dd9b14214b4d47cda69854e5bcffdad43e86",
+    "portable_sha256": "fdac6e8a262f1904f75ca210ac6c65891baa7f46933494b49a8da0d41a79cd6f",
+    "path_fields_changed": 3,
+    "all_other_bytes_preserved": true
+  }
+]

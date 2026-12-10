@@ -15,7 +15,12 @@ and [research ledger](docs/research/PROJECT_GENESIS_LEDGER.md). This supersedes
 historical scope and stop language only for this assignment. The previous checkout
 is strictly off-limits; the fresh clone and all new campaign storage are dedicated.
 First-model source identity and bounded GPU smoke passed; the general INT3/QMR-275
-campaign is active. No actual quality or publication success is claimed yet.
+campaign is active. No new-model quality or publication success is claimed yet.
+Six existing HF archives received verified metadata-only corrections; anonymous
+readback confirms all 20 published weights unchanged. Fifteen CHIMERA JSONs have
+portable path labels with all other bytes preserved. Standalone repository-policy
+tests passed 6/6 and release-contract tests 11/11. See the versioned handoff for
+exact evidence, current native sequence and remaining work.
 Operations roles, sequential acquisition, RAM/thread safeguards, immutable sources,
 distribution policy and memorial protections remain mandatory. The 24B incident
 remains unresolved. No application rebuild or new software release is planned.

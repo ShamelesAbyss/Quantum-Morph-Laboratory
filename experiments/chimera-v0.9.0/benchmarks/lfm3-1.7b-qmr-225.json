@@ -5,9 +5,9 @@
   "max_tokens": 256,
   "artifact": {
     "model_id": "qmr-225",
-    "qmf_path": "D:\\QML-CHIMERA\\compressed-qmf\\LFM3-1.7B\\qmr-225.qmf",
-    "config_path": "D:\\QML-CHIMERA\\original-models\\LFM3-1.7B\\config.json",
-    "tokenizer_path": "D:\\QML-CHIMERA\\original-models\\LFM3-1.7B\\tokenizer.json",
+    "qmf_path": "<archive-root>/QML-CHIMERA/compressed-qmf/LFM3-1.7B/qmr-225.qmf",
+    "config_path": "<archive-root>/QML-CHIMERA/original-models/LFM3-1.7B/config.json",
+    "tokenizer_path": "<archive-root>/QML-CHIMERA/original-models/LFM3-1.7B/tokenizer.json",
     "architecture": "transformer",
     "transformation": "QMR-225",
     "qmf_bytes": 486212442,

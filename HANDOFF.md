@@ -1,12 +1,32 @@
 # HANDOFF.md — Quantum Morph Laboratory
 
-**Current Workspace Version:** `0.10.1` (**PROJECT CONVERGENCE — CONVERGENCE: Refinement**)  
+**Current Workspace Version:** `0.11.0` (PROJECT ASCENSION)
 **Policy Authority:** [`AGENTS.md`](AGENTS.md) · [`docs/GITHUB_DISTRIBUTION_POLICY.md`](docs/GITHUB_DISTRIBUTION_POLICY.md) · [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md)  
 **Owner validation steps:** [`docs/LOCAL_VALIDATION_GUIDE.md`](docs/LOCAL_VALIDATION_GUIDE.md)
 
 ---
 
-## Current owner-authorized work — PROJECT CHIMERA and PROJECT SCRIBE (2026-12-10)
+## PROJECT ASCENSION: current implementation handoff
+
+**Candidate validation:** Linux workspace tests: 295 passed, zero failed, 10 ignored by default. The opt-in TeX isolation test and paired CPU timing test were also run separately. Formatting, strict all-target Clippy, workspace build, cargo-deny, repository policy and release-contract unit tests passed locally. Compare both memorial tails with `ce8339f`. Cross-platform publication evidence belongs in a post-release entry only after independent verification.
+
+Start with [v0.11.0 operator and release notes](docs/releases/v0.11.0.md). Based directly on both research commits through `ce8339f`; the frozen JSON and historical data were not replaced. Four obsolete remote branch tips were already reachable from main before deletion. Historical tags and published releases were retained.
+
+| Area | How to verify | Limits |
+|---|---|---|
+| SCRIBE runner | `cargo test -p qml-cli scribe_benchmark`; run the campaign integration tests. Look for actual raw per-task UTF-8 files, the three input hashes, each checker result and rubric in the SCRIBE report. | 16 tasks, 63 checks. No target-model scores. No human semantic or compilation score in the benchmark. |
+| Q-Synapse | Open SCRIBE with a local text model loaded; preview a selected-range edit, discard or apply in memory, then save to a new path. Run a standalone benchmark from Benchmarks or SCRIBE. | Linux software-rendered [editor](docs/screenshots/ascension-scribe-editor.png) and [benchmark](docs/screenshots/ascension-scribe-benchmarks.png) smoke captures only. No live 14B evaluation or Windows UI test. Single-file editing; no shell, auto-install, or source overwrite. |
+| TeX isolation | On a supported Linux host run `cargo test -p qml-core isolated_tex_live_check -- --ignored --nocapture`. Valid article, genuine compiler error, disabled shell escape and host-file invisibility are tested. | No Windows compiler integration. No host fallback. Remote imports, external bibliography tools and full project builds are not supported. |
+| Campaigns and recovery | `cargo test -p qml-cli --test research_campaign`; `qml campaign run CONFIG.json` or `qml campaign resume DIRECTORY`. CONFIG is the `config` object in a campaign record. Different suites have distinct result files and failures. | Resume re-verifies inputs and evaluated artifacts. Unhashed sources cannot prove identity. Retried suites may rerun; old run-specific evidence is preserved. |
+| Quantization | `cargo test -p qml-quant hadamard_regression`; `RAYON_NUM_THREADS=2 cargo test --release -p qml-quant paired_hadamard_cpu_timings -- --ignored --nocapture`. | Cloud CPU microbenchmark, not model inference or owner hardware: 128x1024 rotation median 411.827 → 271.058 microseconds; disabled control 62.212 → 62.571. No GPU or quality inference. |
+| Calibration and MoE | Local original domain fixtures or a small operator-provided text corpus; SHA-256 provenance, exact prompt overlap guard. Routing normalization and finite inputs tested. | Not a domain-trained model; not a universal deduplication filter. No live-weight parity claim. Tied-weight allocation and adaptive GPTQ defaults unchanged. |
+| Model publishing | `qml prepare-publication MODEL.qmf` verifies whole-file CRC and emits only a review manifest with exact SHA-256 and size. | Does not authorize rights, supply a model card, change a Hub collection or upload anything. No credential required. |
+
+**Stop conditions:** The Liquid 24B incident remains unresolved. Do not retry untrusted staging files, relax a checksum or change the owner's resource settings based on cloud results. Preserve original attempts and use the incident checklist. No dataset row was brought into training. Manus's two commits were research only. No 14B/1.5B Qwen specialization, novel scientific relationship, GPU acceleration or rendered frame-rate result was established.
+
+**Not delivered in this milestone:** live-weight audio/omni/vision validation, new GPU kernels, tied-head and adaptive bit-allocation experiments, new Q-Genesis search integration, native Windows compilation, full workspace/document version management and authenticated Hub workflows. These are not implicit follow-on jobs. Model evaluation or publication requires suitable local evidence and separate publication approval. The [community reply draft](docs/SCRIBE_COMMUNITY_DRAFT.md) was not posted.
+
+## Historical baseline: PROJECT CHIMERA and PROJECT SCRIBE (2026-12-10)
 
 The active scope is limited to the owner-authorized LFM2.5-24B-A2B compression campaign and Qwen LaTeX-specialist investigation. Do not begin the older proposed follow-on campaigns below.
 

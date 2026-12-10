@@ -24,22 +24,7 @@ use std::time::{Duration, Instant};
 
 const LOG_TAIL_LINES: usize = 400;
 
-/// Locate the `qml` CLI next to the running executable (desktop and CLI ship side by side),
-/// falling back to `PATH`.
-pub fn locate_qml_executable() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "qml.exe" } else { "qml" };
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let mut candidates = vec![dir.join(name)];
-    // `cargo test` places binaries one level above `deps/`.
-    if let Some(up) = dir.parent() {
-        candidates.push(up.join(name));
-    }
-    if let Some(path) = std::env::var_os("PATH") {
-        candidates.extend(std::env::split_paths(&path).map(|d| d.join(name)));
-    }
-    candidates.into_iter().find(|p| p.is_file())
-}
+pub use crate::engine::locate_qml_executable;
 
 struct Shared {
     state: Mutex<CampaignState>,
@@ -86,6 +71,7 @@ impl CampaignRunner {
     /// Create the campaign directory under `config.output_root` and start it.
     pub fn start(config: CampaignConfig, qml_exe: PathBuf) -> Result<Self, String> {
         config.validate()?;
+        let qml_exe = crate::engine::verify_engine(&qml_exe)?;
         let id = crate::layout::campaign_id(&config.name, unix_now());
         let dir = config.output_root.join(&id);
         if dir.exists() {
@@ -105,6 +91,8 @@ impl CampaignRunner {
     /// Resume a stored campaign, reusing everything that already completed.
     pub fn resume(dir: &Path, qml_exe: PathBuf) -> Result<Self, String> {
         let mut state = CampaignState::load(dir).map_err(|e| e.to_string())?;
+        let qml_exe = crate::engine::verify_engine(&qml_exe)?;
+        state.config.validate()?;
         state.directory = dir.to_path_buf();
         state.prepare_resume();
         state.save().map_err(|e| e.to_string())?;
@@ -163,6 +151,21 @@ impl CampaignRunner {
 }
 
 fn run_campaign(shared: &Shared, qml_exe: &Path) {
+    let prior = shared.with(|s| s.clone());
+    if prior.runs > 0
+        && let Err(error) = verify_resume_inputs(&prior, || shared.cancelled())
+    {
+        shared.log(format!("[resume refused] {error}"));
+        shared.with(|s| {
+            s.set_stage(
+                CampaignStage::SourceInspection,
+                StageStatus::Failed { error },
+            );
+            s.active = false;
+        });
+        shared.persist();
+        return;
+    }
     shared.with(|s| {
         s.active = true;
         s.runs = s.runs.saturating_add(1);
@@ -285,6 +288,49 @@ fn write_environment(shared: &Shared, layout: &CampaignLayout) {
     }
 }
 
+fn verify_resume_inputs(s: &CampaignState, cancel: impl Fn() -> bool) -> Result<(), String> {
+    let path = CampaignLayout::new(&s.directory).source_manifest();
+    if path.exists()
+        || s.stage(CampaignStage::SourceInspection)
+            .status
+            .is_satisfied()
+        || s.profiles.iter().any(|p| p.artifact.is_some())
+    {
+        #[derive(serde::Deserialize)]
+        struct Envelope {
+            manifest: crate::source::SourceManifest,
+        }
+        if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 16 * 1024 * 1024 {
+            return Err("Source manifest exceeds size limit.".into());
+        }
+        let prior: Envelope =
+            serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        if prior.manifest.files.iter().any(|f| f.sha256.is_none()) {
+            return Err("Source hashes were not recorded. Preserve the interrupted run and start a new campaign with SHA-256 enabled.".into());
+        }
+        let actual = crate::source::inspect_source(&s.config, &cancel, |_, _| {})?;
+        if actual != prior.manifest {
+            return Err("Source, tokenizer, corpus or config changed; original evidence preserved. Start a new campaign.".into());
+        }
+        for p in &s.profiles {
+            if let Some(rel) = &p.artifact {
+                if cancel() {
+                    return Err("cancelled".into());
+                }
+                let actual = crate::layout::sha256_file(&s.directory.join(rel))
+                    .map_err(|e| e.to_string())?;
+                if p.artifact_sha256.as_deref() != Some(&actual) {
+                    return Err(format!(
+                        "{} artifact SHA-256 mismatch; resume refused.",
+                        p.label
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
 fn stage_source(shared: &Shared, layout: &CampaignLayout) {
     let stage = CampaignStage::SourceInspection;
     shared.with(|s| s.set_stage(stage, StageStatus::Running));
@@ -409,6 +455,12 @@ fn ladder_args(state: &CampaignState, layout: &CampaignLayout, keys: &[String]) 
     ];
     if c.calibrate {
         a.push("--calibrate".into());
+        if let Some(name) = &c.calibration_corpus {
+            a.extend(["--calibration-corpus".into(), name.clone()]);
+        }
+        if let Some(p) = &c.calibration_file {
+            a.extend(["--calibration-file".into(), p.display().to_string()]);
+        }
     }
     if c.streaming_reference {
         a.push("--streaming-ref".into());
@@ -577,7 +629,7 @@ pub fn apply_event(state: &mut CampaignState, event: &LadderEvent) {
             }
             if *integrity_failure {
                 state.warnings.push(format!(
-                    "{label}: integrity verification refused publication — {error}"
+                    "{label}: integrity verification refused publication: {error}. Preserve the failed run's logs, verified caches and original source. Do not promote a staging file or bypass the checksum. Check source and storage independently before a new attempt; the cause is undetermined."
                 ));
             }
         }
@@ -883,23 +935,30 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
         });
         return;
     }
-    let todo: Vec<(String, String)> = shared.with(|s| {
+    let runs = shared.with(|s| s.runs);
+    let todo: Vec<(String, String, String)> = shared.with(|s| {
         s.profiles
             .iter()
-            .filter(|p| p.status == ProfileStatus::Evaluated && p.benchmark_summary.is_none())
+            .filter(|p| p.status == ProfileStatus::Evaluated)
             .filter_map(|p| Some((p.label.clone(), p.artifact.clone()?)))
+            .flat_map(|(label, artifact)| {
+                config
+                    .suites()
+                    .iter()
+                    .map(move |suite| (label.clone(), artifact.clone(), suite.clone()))
+            })
             .collect()
     });
     shared.with(|s| s.set_stage(stage, StageStatus::Running));
     shared.persist();
     let n = todo.len().max(1);
     let mut failures = Vec::new();
-    for (i, (label, artifact)) in todo.iter().enumerate() {
+    for (i, (label, artifact, suite)) in todo.iter().enumerate() {
         if shared.cancelled() {
             break;
         }
         let artifact_path = layout.root.join(artifact);
-        let stem = label.to_lowercase();
+        let stem = format!("{}-{suite}-run{runs}", label.to_lowercase());
         let json_out = layout.benchmarks().join(format!("{stem}.json"));
         let csv_out = layout.benchmarks().join(format!("{stem}.csv"));
         let mut args: Vec<String> = vec![
@@ -910,7 +969,7 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
             "--tokenizer".into(),
             config.tokenizer_json.display().to_string(),
             "--suite".into(),
-            config.benchmark_suite.clone(),
+            suite.clone(),
             "--backend".into(),
             config.backend.clone(),
             "--kv-cache".into(),
@@ -928,7 +987,7 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
         }
         shared.with(|s| {
             s.live.current_profile = Some(label.clone());
-            s.live.current_operation = Some(format!("benchmark suite {}", config.benchmark_suite));
+            s.live.current_operation = Some(format!("benchmark suite {suite}"));
             s.stage_mut(stage).progress = Some(i as f64 / n as f64);
         });
         shared.log(format!(
@@ -941,16 +1000,24 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
         let summary = std::fs::read(&json_out)
             .ok()
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .filter(|v| v.get("suite").and_then(|s| s.as_str()) == Some(suite.as_str()))
             .and_then(|v| v.get("summary").cloned());
         match (result, summary) {
             (Ok(()), Some(sum)) => shared.with(|s| {
                 if let Some(p) = s.profile_mut(label) {
-                    p.benchmark_summary = Some(sum);
-                    p.benchmark_report = Some(format!("benchmarks/{stem}.json"));
+                    let report = format!("benchmarks/{stem}.json");
+                    if Some(suite) == config.suites().first() {p.benchmark_summary = Some(sum.clone());p.benchmark_report = Some(report.clone());}
+                    p.suite_results.insert(suite.clone(),serde_json::json!({"summary":sum,"report":report,"run":runs,"status":"completed"}));
                 }
             }),
-            (Ok(()), None) => failures.push(format!("{label}: benchmark produced no summary")),
-            (Err(e), _) => failures.push(format!("{label}: {e}")),
+            other => {
+                let error=other.0.err().unwrap_or_else(||"benchmark did not produce the requested suite summary".into());
+                failures.push(format!("{label}/{suite}: {error}"));
+                shared.with(|s|if let Some(p)=s.profile_mut(label) {
+                    if Some(suite)==config.suites().first() {p.benchmark_summary=None;p.benchmark_report=None;}
+                    p.suite_results.insert(suite.clone(),serde_json::json!({"error":error,"run":runs,"status":"failed"}));
+                });
+            }
         }
         shared.persist();
     }
@@ -959,15 +1026,19 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
         s.live.current_operation = None;
         let status = if cancelled {
             StageStatus::Cancelled
+        } else if todo.is_empty() {
+            StageStatus::Failed {
+                error: "No evaluated artifact is available for selected benchmarks".into(),
+            }
         } else if failures.is_empty() {
             StageStatus::Completed {
                 detail: if todo.is_empty() {
                     "no new artifacts to benchmark".into()
                 } else {
                     format!(
-                        "{} profile(s) benchmarked with {}",
+                        "{} profile/suite pairs benchmarked: {}",
                         todo.len(),
-                        config.benchmark_suite
+                        config.suites().join(", ")
                     )
                 },
             }
@@ -975,8 +1046,8 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
             for f in &failures {
                 s.warnings.push(format!("benchmark: {f}"));
             }
-            StageStatus::Completed {
-                detail: format!(
+            StageStatus::Failed {
+                error: format!(
                     "{} of {} profile(s) benchmarked; {} failed (see warnings)",
                     todo.len() - failures.len(),
                     todo.len(),
@@ -1186,7 +1257,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut cfg = test_config(tmp.path());
         cfg.run_benchmarks = true;
-        let runner = CampaignRunner::start(cfg, tmp.path().join("definitely-not-qml")).unwrap();
+        let missing = tmp.path().join("definitely-not-qml");
+        let refuse = CampaignRunner::start(cfg.clone(), missing.clone())
+            .err()
+            .expect("unverified engine must never start");
+        assert!(refuse.contains("compatibility check failed"));
+        let path = tmp.path().join("worker-fixture");
+        let runner = CampaignRunner::spawn(
+            CampaignState::new(cfg, "worker-fixture".into(), path),
+            missing,
+        );
         let s = runner.wait();
         assert!(!s.active);
         // The fake source in test_config is not a valid checkpoint: stage 1 fails and every

@@ -154,9 +154,15 @@ pub struct CampaignConfig {
     pub profiles: Vec<String>,
     pub streaming_reference: bool,
     pub calibrate: bool,
+    #[serde(default)]
+    pub calibration_corpus: Option<String>,
+    #[serde(default)]
+    pub calibration_file: Option<PathBuf>,
     pub run_benchmarks: bool,
     /// `titan-suite-v1` or `chimera-suite-v1`.
     pub benchmark_suite: String,
+    #[serde(default)]
+    pub benchmark_suites: Vec<String>,
     /// `cpu`, `gpu-hybrid` or `gpu`.
     pub backend: String,
     /// `int8` or `fp64` (ladder); benchmarks map `fp64` to their `fp32` cache.
@@ -185,6 +191,14 @@ pub struct CampaignConfig {
 pub const CONTEXT_LIMIT_RANGE: std::ops::RangeInclusive<usize> = 256..=131_072;
 
 impl CampaignConfig {
+    pub fn suites(&self) -> &[String] {
+        if self.benchmark_suites.is_empty() {
+            std::slice::from_ref(&self.benchmark_suite)
+        } else {
+            &self.benchmark_suites
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err("campaign name is required".into());
@@ -204,11 +218,24 @@ impl CampaignConfig {
         if !matches!(self.kv_cache.as_str(), "int8" | "fp64") {
             return Err(format!("unsupported KV-cache mode {}", self.kv_cache));
         }
+        let mut seen = std::collections::BTreeSet::new();
+        let corpus = self.calibration_corpus.as_deref().unwrap_or("general");
         if !matches!(
-            self.benchmark_suite.as_str(),
-            "titan-suite-v1" | "chimera-suite-v1"
-        ) {
-            return Err(format!("unknown benchmark suite {}", self.benchmark_suite));
+            corpus,
+            "general" | "coding" | "scientific" | "latex" | "custom"
+        ) || (corpus == "custom") != self.calibration_file.is_some()
+            || (corpus != "general" && !self.calibrate)
+        {
+            return Err("Invalid calibration corpus or file selection.".into());
+        }
+        for suite in self.suites() {
+            if !matches!(
+                suite.as_str(),
+                "titan-suite-v1" | "chimera-suite-v1" | "scribe-suite-v1"
+            ) || !seen.insert(suite)
+            {
+                return Err(format!("unknown or duplicate benchmark suite {suite}"));
+            }
         }
         if self.max_threads == Some(0) {
             return Err("thread limit must be positive".into());
@@ -269,6 +296,8 @@ pub struct ProfileRecord {
     pub ladder_row: Option<serde_json::Value>,
     /// Benchmark summary (`BenchmarkSummaryStats`) when benchmarks ran.
     pub benchmark_summary: Option<serde_json::Value>,
+    #[serde(default)]
+    pub suite_results: std::collections::BTreeMap<String, serde_json::Value>,
     pub benchmark_report: Option<String>,
     pub error: Option<String>,
 }
@@ -291,6 +320,7 @@ impl ProfileRecord {
             integrity_verified_blobs: None,
             ladder_row: None,
             benchmark_summary: None,
+            suite_results: Default::default(),
             benchmark_report: None,
             error: None,
         }
@@ -469,6 +499,7 @@ impl CampaignState {
         }
         // Aggregate stages are always regenerated so reports include the resumed results.
         for stage in [
+            CampaignStage::ModelBenchmarks,
             CampaignStage::ReportGeneration,
             CampaignStage::RecoveryBundle,
             CampaignStage::ResearchArchival,
@@ -618,8 +649,11 @@ pub(crate) fn test_config(root: &Path) -> CampaignConfig {
         profiles: vec!["int3".into(), "qmr-275".into()],
         streaming_reference: false,
         calibrate: false,
+        calibration_corpus: None,
+        calibration_file: None,
         run_benchmarks: false,
         benchmark_suite: "titan-suite-v1".into(),
+        benchmark_suites: vec![],
         backend: "cpu".into(),
         kv_cache: "fp64".into(),
         context_limit: None,

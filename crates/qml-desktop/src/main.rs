@@ -6,6 +6,8 @@ mod diagnostics;
 mod frame_stats;
 mod prism;
 mod qsynapse;
+mod scribe;
+mod scribe_run;
 mod state;
 mod theme;
 mod views;
@@ -2240,7 +2242,8 @@ fn main() -> eframe::Result<()> {
             }
             if let (Some(src), Some(dst)) = (auto_forge_source, auto_forge_output) {
                 if dst.exists() {
-                    let _ = std::fs::remove_file(&dst);
+                    app.log("Automatic forge refused: choose a new output path. Existing file preserved.");
+                    return Ok(Box::new(app));
                 }
                 app.forge_source_path = src.display().to_string();
                 app.forge_output_path = dst.display().to_string();

@@ -114,8 +114,11 @@ fn config(root: &Path, model: PathBuf, cfg: PathBuf, tok: PathBuf) -> CampaignCo
         profiles: vec!["int3".into(), "qmr-275".into()],
         streaming_reference: false,
         calibrate: false,
+        calibration_corpus: None,
+        calibration_file: None,
         run_benchmarks: false,
         benchmark_suite: "titan-suite-v1".into(),
+        benchmark_suites: vec![],
         backend: "cpu".into(),
         kv_cache: "fp64".into(),
         context_limit: None,
@@ -162,6 +165,15 @@ fn synthetic_campaign_runs_all_stages_and_archives_reproducibly() {
         assert!(p.artifact_sha256.as_ref().is_some_and(|h| h.len() == 64));
         assert!(p.ladder_row.is_some());
         assert!(dir.join(p.artifact.as_ref().unwrap()).is_file());
+        let out = std::process::Command::new(&exe)
+            .arg("prepare-publication")
+            .arg(dir.join(p.artifact.as_ref().unwrap()))
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let review: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(review["qmf_sha256"].as_str(), p.artifact_sha256.as_deref());
+        assert_eq!(review["upload"], "not performed");
     }
     for f in [
         "campaign.json",
@@ -182,12 +194,18 @@ fn synthetic_campaign_runs_all_stages_and_archives_reproducibly() {
     }
 
     // Resume of a finished campaign reuses every evaluated profile without recompressing.
-    let resumed = CampaignRunner::resume(&dir, exe).unwrap().wait();
+    let resumed = CampaignRunner::resume(&dir, exe.clone()).unwrap().wait();
     assert_eq!(resumed.runs, 2);
     assert!(resumed.stages.iter().all(|s| s.status.is_satisfied()));
     assert!(!dir.join("logs/ladder-run2.log").exists());
     let reloaded = CampaignState::load(&dir).unwrap();
     assert!(!reloaded.active);
+    std::fs::write(&reloaded.config.tokenizer_json, b"{}").unwrap();
+    let changed = CampaignRunner::resume(&dir, exe).unwrap().wait();
+    assert!(
+        matches!(&changed.stage(CampaignStage::SourceInspection).status,StageStatus::Failed{error} if error.contains("changed"))
+    );
+    assert!(!dir.join("logs/ladder-run3.log").exists());
 }
 
 #[test]
@@ -199,9 +217,15 @@ fn synthetic_campaign_with_calibration_and_benchmarks() {
     c.name = "synthetic calibrated".into();
     c.profiles = vec!["int3".into()];
     c.calibrate = true;
+    c.calibration_corpus = Some("latex".into());
     c.run_benchmarks = true;
     c.benchmark_suite = "chimera-suite-v1".into();
-    c.context_limit = Some(256);
+    c.benchmark_suites = vec![
+        "chimera-suite-v1".into(),
+        "scribe-suite-v1".into(),
+        "titan-suite-v1".into(),
+    ];
+    c.context_limit = Some(1024);
     c.max_generation_tokens = 4;
     c.hash_source = false;
     let runner = CampaignRunner::start(c, exe).unwrap();
@@ -235,6 +259,28 @@ fn synthetic_campaign_with_calibration_and_benchmarks() {
     for p in &state.profiles {
         assert_eq!(p.status, ProfileStatus::Evaluated, "{p:?}");
         assert!(p.benchmark_summary.is_some(), "{p:?}");
+        assert_eq!(p.suite_results.len(), 3);
+        let sr = &p.suite_results["scribe-suite-v1"];
+        let r: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.join(sr["report"].as_str().unwrap())).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            r["scribe_protocol"]["input_sha256"]["qmf"].as_str(),
+            p.artifact_sha256.as_deref()
+        );
+        for case in r["cases"].as_array().unwrap() {
+            let raw = std::fs::read(case["scribe_checks"]["raw_file"].as_str().unwrap()).unwrap();
+            assert_eq!(raw, case["response"].as_str().unwrap().as_bytes());
+            assert_eq!(
+                case["generated_token_ids"].as_array().unwrap().len() as u64,
+                case["completion_tokens"].as_u64().unwrap()
+            );
+        }
+        assert_eq!(
+            p.suite_results["scribe-suite-v1"]["summary"]["total_cases"],
+            16
+        );
         let report = p.benchmark_report.as_ref().unwrap();
         assert!(dir.join(report).is_file());
     }

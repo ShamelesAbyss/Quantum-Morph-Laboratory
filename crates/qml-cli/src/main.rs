@@ -1,4 +1,6 @@
 mod benchmark_cli;
+mod calibration_corpus;
+mod scribe_benchmark;
 mod serve_cli;
 
 use qml_core::{DenseMatrix, DeterministicRng};
@@ -26,7 +28,7 @@ use serde::Serialize;
 use std::env;
 use std::fs::{self, File};
 use std::io::{BufWriter, Cursor};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const HELP: &str = r#"Quantum Morph Laboratory (qml)
@@ -60,12 +62,16 @@ COMMANDS (SCIENTIFIC LABORATORY):
     infer-demo [--json]                  Run native Q-Core CPU inference & KL-divergence comparison
     generate QMF --config C --tokenizer T --prompt P [OPTS]
                                          Run real text generation with Q-Core + BPE tokenizer
-    benchmark MODEL_OR_QMF [OPTS]        Run deterministic native benchmark & accuracy suite (titan-suite-v1)
+    benchmark MODEL_OR_QMF [OPTS]        Run TITAN, CHIMERA or SCRIBE on a local model
+    campaign run CONFIG.json             Run a desktop-compatible research campaign
+    campaign resume DIR                  Verify identities and resume a preserved campaign
+    prepare-publication MODEL.qmf        Verify artifact and print offline review manifest (never uploads)
     genesis [--json] [--synthetic|PATH]  Run Q-Genesis multi-objective evolutionary representation search
     resonance-ladder [OPTIONS]           Run Project Resonance sub-3-bit ladder (3.00 -> 1.50 bpp) & capability suite
     demo-rank1 [--output PATH]           Run the original synthetic rank-one QMF v0 demo
     help                                 Show this help text
-    version                              Show the CLI version
+    version [--json]                     Show the CLI version (JSON includes engine protocol)
+    scribe-replay DIR                    Recheck saved SCRIBE responses without inference
 
 MORPH METHODS (--method):
     fp16 | bf16 | int8 | int4 | int4-asym | int3 | int2 | int2-echo | ternary | vq |
@@ -90,6 +96,96 @@ fn main() -> ExitCode {
         Some("rm") => serve_cli::run_rm(args.collect()),
         Some("run") => serve_cli::run_chat_session(args.collect()),
         Some("benchmark") => benchmark_cli::run_benchmark(args.collect()),
+        Some("campaign") => {
+            let v: Vec<_> = args.collect();
+            let result = (|| -> Result<(), String> {
+                let [action, path] = v.as_slice() else {
+                    return Err("usage: qml campaign run CONFIG.json | resume DIRECTORY".into());
+                };
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                let runner = match action.as_str() {
+                    "run" => {
+                        use std::io::Read;
+                        let mut b = Vec::new();
+                        File::open(path)
+                            .and_then(|f| f.take(1024 * 1024 + 1).read_to_end(&mut b))
+                            .map_err(|e| e.to_string())?;
+                        if b.len() > 1024 * 1024 {
+                            return Err("Configuration exceeds 1 MiB".into());
+                        }
+                        qml_campaign::CampaignRunner::start(
+                            serde_json::from_slice(&b).map_err(|e| e.to_string())?,
+                            exe,
+                        )?
+                    }
+                    "resume" => qml_campaign::CampaignRunner::resume(Path::new(path), exe)?,
+                    _ => return Err("Use run or resume".into()),
+                };
+                eprintln!(
+                    "Campaign directory: {}",
+                    runner.snapshot().directory.display()
+                );
+                let state = runner.wait();
+                for stage in &state.stages {
+                    eprintln!("{}: {:?}", stage.stage.title(), stage.status);
+                }
+                if !state.stages.iter().all(|s| s.status.is_satisfied()) {
+                    return Err("Campaign did not complete; evidence preserved.".into());
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Some("prepare-publication") => {
+            let v: Vec<_> = args.collect();
+            let result = (|| -> Result<serde_json::Value, String> {
+                let [p] = v.as_slice() else {
+                    return Err("usage: qml prepare-publication MODEL.qmf".into());
+                };
+                let file = File::open(p).map_err(|e| e.to_string())?;
+                let bytes = file.metadata().map_err(|e| e.to_string())?.len();
+                let mut reader =
+                    QmfFileReader::open(file, &QmfBudget::default()).map_err(|e| e.to_string())?;
+                let digest = reader
+                    .verify_integrity_streaming()
+                    .map_err(|e| e.to_string())?;
+                Ok(
+                    serde_json::json!({"format":"qml-publication-review-v1","qml_version":qml_core::release::VERSION,"qmf_sha256":digest,"bytes":bytes,"whole_file_crc32":"verified","license_review":"required","source_revision":"operator must supply","quality_evidence":"not supplied","model_card":"operator must review limitations and provenance","upload":"not performed","operator_approval":"required before publication"}),
+                )
+            })();
+            match result {
+                Ok(report) => {
+                    println!("{report}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("scribe-replay") => {
+            let paths: Vec<_> = args.collect();
+            if paths.len() != 1 {
+                eprintln!("usage: qml scribe-replay RAW_RESPONSE_DIRECTORY");
+                return ExitCode::from(2);
+            }
+            match scribe_benchmark::replay(std::path::Path::new(&paths[0])) {
+                Ok(report) => {
+                    println!("{report}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("doctor") if args.next().is_none() => doctor(),
         Some("demo-rank1") => demo_rank_one(args.collect()),
         Some("inspect-qmf") => inspect_qmf(args.collect()),
@@ -109,8 +205,17 @@ fn main() -> ExitCode {
             println!("{HELP}");
             ExitCode::SUCCESS
         }
-        Some("version" | "--version" | "-V") if args.next().is_none() => {
-            println!("qml {}", env!("CARGO_PKG_VERSION"));
+        Some("version" | "--version" | "-V") => {
+            match (args.next().as_deref(), args.next()) {
+                (None, None) => println!("qml {}", qml_core::release::VERSION),
+                (Some("--json"), None) => {
+                    println!("{}", serde_json::json!(qml_campaign::engine::EXPECTED))
+                }
+                _ => {
+                    eprintln!("usage: qml version [--json]");
+                    return ExitCode::from(2);
+                }
+            }
             ExitCode::SUCCESS
         }
         Some(command) => {
@@ -2559,6 +2664,8 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     let mut include_vq = false;
     let mut include_echo = true;
     let mut calibrate = false;
+    let mut corpus_name = String::from("general");
+    let mut corpus_file = None;
     let mut streaming_ref = false;
     let mut kv_mode = qml_runtime::KvCacheMode::Fp64;
     let mut json = false;
@@ -2583,6 +2690,19 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             "--with-vq" => include_vq = true,
             "--no-echo" => include_echo = false,
             "--calibrate" => calibrate = true,
+            "--calibration-corpus" | "--calibration-file" => {
+                let flag = &args[i];
+                i += 1;
+                let Some(value) = args.get(i) else {
+                    eprintln!("Missing {flag} argument");
+                    return ExitCode::from(2);
+                };
+                if flag == "--calibration-corpus" {
+                    corpus_name = value.clone()
+                } else {
+                    corpus_file = Some(PathBuf::from(value));
+                }
+            }
             "--streaming-ref" => streaming_ref = true,
             "--kv-cache" => {
                 i += 1;
@@ -2979,8 +3099,30 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         "When designing distributed databases, consensus algorithms such as Raft elect a leader to replicate a deterministic state-machine log across nodes.",
         "Calculate the area of a right triangle with legs of length 9 cm and 12 cm: area equals one-half times 9 times 12, which is 54 square centimeters.",
     ];
-    let cal_seqs: Vec<Vec<usize>> = cal_texts.iter().map(|t| encode_eval_or_cal(t)).collect();
+    let texts = match calibration_corpus::samples(&corpus_name, corpus_file.as_deref(), &cal_texts)
+    {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    if corpus_name != "general" && !calibrate {
+        eprintln!("A domain corpus requires --calibrate");
+        return ExitCode::from(2);
+    }
+    let cal_seqs: Vec<Vec<usize>> = texts.iter().map(|t| encode_eval_or_cal(t)).collect();
     let eval_seqs: Vec<Vec<usize>> = examples.iter().map(|ex| ex.tokens.clone()).collect();
+    if cal_seqs.iter().any(|c| eval_seqs.contains(c))
+        || scribe_benchmark::load()
+            .expect("tested suite")
+            .tasks
+            .iter()
+            .any(|t| texts.iter().any(|s| s.contains(t.prompt.as_str())))
+    {
+        eprintln!("Calibration overlaps an exact held-out prompt; refused.");
+        return ExitCode::from(2);
+    }
 
     // Auto-enable layer-by-layer streaming calibration/reference when source exceeds 6.5 GiB (7B–32B on 8 GB GPUs!)
     let source_bytes = qml_model::SafetensorsSource::open(&model_p, &budget)
@@ -3050,6 +3192,22 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if calibrate {
+        if corpus_name != "general"
+            && let Some(base) = resources.checkpoint_dir.as_mut()
+        {
+            base.push(&cache_identity);
+        }
+        let content = serde_json::to_vec(&texts).expect("strings serialize");
+        let record = serde_json::json!({"corpus":corpus_name,"documents":texts.len(),"tokens":cal_seqs.iter().map(Vec::len).sum::<usize>(),"normalized_text_sha256":qml_core::sha256_hex(&content),"execution_cache_identity":cache_identity,"origin":if corpus_name=="custom"{"operator-supplied local text; operator must verify rights"}else{"original QML fixtures under repository license"}});
+        if let Err(e) = qml_campaign::layout::write_atomic(
+            &work_dir.join("calibration-provenance.json"),
+            record.to_string().as_bytes(),
+        ) {
+            eprintln!("Cannot record calibration provenance: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
 
     let ref_cache_file = work_dir.join("_ref_logits.qref");
     let cal_cache_file = work_dir.join("_cal_profile.qcal");

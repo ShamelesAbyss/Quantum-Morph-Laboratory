@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.11.0 | PROJECT ASCENSION
+
+Implemented the frozen SCRIBE runner, raw-output replay, local scientific editor, isolated Linux compilation and bounded proposed corrections. Campaigns support multiple suites, engine compatibility checks, calibration corpora and resume identity verification. Added offline publication review, CPU Hadamard parity tests and MoE routing checks. See [release notes](docs/releases/v0.11.0.md) for commands, evidence limits and known gaps.
+
 ## v0.10.1 — CONVERGENCE: Refinement (2026-12-09)
 
 - **Release Identity (`qml-core`):** new `qml_core::release` module (version from the manifest, project name, release title). The desktop labels use it, which corrects the stale `PROJECT CHIMERA` label. Tests tie `RELEASE_NOTES.md` and `docs/releases/v<version>.md` to it.

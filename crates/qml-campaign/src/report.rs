@@ -140,9 +140,9 @@ pub fn markdown_report(state: &CampaignState) -> String {
         md,
         "| Benchmarks | {} |",
         if c.run_benchmarks {
-            c.benchmark_suite.as_str()
+            c.suites().join(", ")
         } else {
-            "not run"
+            "not run".to_string()
         }
     );
     let _ = writeln!(md, "| Runs | {} |\n", state.runs);
@@ -194,6 +194,25 @@ pub fn markdown_report(state: &CampaignState) -> String {
             fmt(bench_f64(p, "pass_rate"), 3),
             fmt(bench_f64(p, "mean_ttft_ms"), 1),
         );
+    }
+    let _ = writeln!(
+        md,
+        "\n## Independent benchmark suites\n\n| Profile | Suite | Status | Passed / total | Evidence |\n|---|---|---|---|---|"
+    );
+    for p in &state.profiles {
+        for (suite, record) in &p.suite_results {
+            let s = &record["summary"];
+            let _ = writeln!(
+                md,
+                "| {} | {} | {} | {} / {} | {} |",
+                p.label,
+                suite,
+                record["status"].as_str().unwrap_or("unknown"),
+                s["passed_cases"],
+                s["total_cases"],
+                record["report"].as_str().unwrap_or("not measured")
+            );
+        }
     }
     let failed: Vec<&ProfileRecord> = state
         .profiles

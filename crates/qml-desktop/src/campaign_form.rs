@@ -172,6 +172,7 @@ pub struct CampaignPreferences {
     pub backend: Option<String>,
     pub kv_cache: Option<String>,
     pub benchmark_suite: Option<String>,
+    pub benchmark_suites: Option<Vec<String>>,
     pub max_generation_tokens: Option<usize>,
     pub max_threads: Option<usize>,
     pub min_free_ram_gib: Option<f32>,

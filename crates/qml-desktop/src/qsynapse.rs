@@ -120,6 +120,9 @@ pub struct LoadedModelTelemetry {
 }
 /// Stateful native Q-Synapse workspace with shared Q-Hub registry, GPU INT8 KV, and Agent Mode.
 pub struct QSynapseState {
+    scribe: crate::scribe::Workspace,
+    scribe_open: bool,
+    pub(crate) scribe_run: crate::scribe_run::Run,
     mode: Mode,
     minimal_mode: bool,
     show_model_drawer: bool,
@@ -246,6 +249,9 @@ impl Default for QSynapseState {
         };
         Self {
             mode: Mode::Chat,
+            scribe: Default::default(),
+            scribe_open: false,
+            scribe_run:Default::default(),
             minimal_mode: false,
             show_model_drawer: !auto_load_pending,
             auto_load_pending,
@@ -342,7 +348,7 @@ impl QSynapseState {
 
     pub fn loaded_model_summary(&self) -> Option<(String, String, u64)> {
         if let Some(svc) = &self.service
-            && let Ok(s) = svc.lock()
+            && let Ok(s) = svc.try_lock()
         {
             return Some((
                 s.model_id().to_owned(),
@@ -358,7 +364,7 @@ impl QSynapseState {
 
     pub fn loaded_telemetry(&self) -> Option<LoadedModelTelemetry> {
         let svc = self.service.as_ref()?;
-        let s = svc.lock().ok()?;
+        let s = svc.try_lock().ok()?;
         let cfg = s.config();
         let family_badge = match (cfg.family(), cfg.vision().is_some()) {
             (_, true) => "LFM3-VL MULTIMODAL",
@@ -382,6 +388,7 @@ impl QSynapseState {
     }
 
     pub fn set_mode_by_name(&mut self, mode: &str) {
+        self.scribe_open = mode.eq_ignore_ascii_case("scribe");
         self.mode = match mode.to_lowercase().as_str() {
             "reasoning" | "think" => Mode::Reasoning,
             "agent" => Mode::Agent,
@@ -2741,6 +2748,27 @@ impl QSynapseState {
 
     pub fn show(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.poll();
+        if ui
+            .selectable_label(self.scribe_open, "SCRIBE | LaTeX workspace")
+            .clicked()
+        {
+            self.scribe_open = !self.scribe_open;
+        }
+        if self.scribe_open || self.scribe.busy() {
+            ui.collapsing("Evaluate a local QMF with SCRIBE", |ui| {
+                self.scribe_run.show(ui)
+            });
+            self.scribe.show(
+                ui,
+                if self.worker_active {
+                    None
+                } else {
+                    self.service.clone()
+                },
+                ctx,
+            );
+            return;
+        }
         if self.auto_load_pending && !self.worker_active && self.service.is_none() {
             self.auto_load_pending = false;
             self.start_load(ctx);

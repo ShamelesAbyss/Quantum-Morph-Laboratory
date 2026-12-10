@@ -15,6 +15,7 @@
 
 pub mod archive;
 pub mod catalog;
+pub mod engine;
 pub mod events;
 pub mod layout;
 pub mod report;
@@ -23,9 +24,10 @@ pub mod source;
 pub mod state;
 
 pub use catalog::{ProfileFamily, ProfileSpec, default_profile_keys, research_profiles};
+pub use engine::locate_qml_executable;
 pub use events::{EVENT_PREFIX, LadderEvent};
 pub use layout::CampaignLayout;
-pub use runner::{CampaignRunner, locate_qml_executable};
+pub use runner::CampaignRunner;
 pub use state::{
     CONTEXT_LIMIT_RANGE, CampaignConfig, CampaignStage, CampaignState, CampaignSummary,
     ProfileRecord, ProfileStatus, StageStatus, list_campaigns,

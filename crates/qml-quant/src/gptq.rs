@@ -19,7 +19,7 @@
 use crate::baselines::{FactorPrecision, Int4SymGroupMatrix, LowRankSvdMatrix, QuantizedFactor};
 use crate::resonance::{
     EchoBaseOperator, EchoCorrectedMatrix, HadamardSpec, Int2AsymGroupMatrix, Int3AsymGroupMatrix,
-    TernaryPackedMatrix, VectorQuantMatrix, apply_hadamard_forward,
+    TernaryPackedMatrix, VectorQuantMatrix, rotate_rows_if_enabled,
 };
 use crate::{LinearOperator, SparseResidual};
 use qml_core::{DenseMatrix, DeterministicRng, MatrixError, truncated_svd};
@@ -615,7 +615,7 @@ impl ModelCalibrationProfile {
 }
 
 /// Rotate the symmetric covariance block `H` of columns `[block_col_offset, block_col_offset + n)`
-/// into the coordinates of the forward transform [`apply_hadamard_forward`] applied to rows of
+/// into the coordinates of the forward transform [`crate::apply_hadamard_forward`] applied to rows of
 /// length `total_cols`: `H' = Q_B H Q_Bᵀ`, where `Q_B` is the restriction of the block-diagonal
 /// transform to this column range.
 ///
@@ -680,7 +680,7 @@ pub fn rotate_hessian_segment_hadamard(
 }
 
 /// Rotate a symmetric `n × n` covariance block `H` into Hadamard coordinates `Q H Qᵀ`,
-/// where `Q` is the exact orthogonal forward transform [`apply_hadamard_forward`] on `block_offset`.
+/// where `Q` is the exact orthogonal forward transform [`crate::apply_hadamard_forward`] on `block_offset`.
 pub fn rotate_hessian_block_hadamard(
     h_block: &[f64],
     n: usize,
@@ -1041,19 +1041,6 @@ pub fn fit_weighted_affine_group(slice: &[f64], weights: &[f64], qmax: f64) -> (
     (best_scale, best_min)
 }
 
-fn rotate_rows_helper(matrix: &DenseMatrix, hadamard: HadamardSpec) -> Vec<f64> {
-    let rows = matrix.rows();
-    let cols = matrix.cols();
-    let mut data = matrix.as_slice().to_vec();
-    if hadamard.is_enabled() {
-        data.par_chunks_mut(cols).for_each(|row| {
-            apply_hadamard_forward(row, hadamard.block_size, hadamard.seed);
-        });
-    }
-    let _ = rows;
-    data
-}
-
 /// Quantize a matrix into [`Int3AsymGroupMatrix`] using **Blockwise Cholesky GPTQ +
 /// Activation-Weighted LS Affine Refit + Optional Hadamard Incoherence** (`~3.25–3.50 bpp`).
 pub fn quantize_int3_gptq(
@@ -1071,7 +1058,7 @@ pub fn quantize_int3_gptq(
     }
     let rows = matrix.rows();
     let cols = matrix.cols();
-    let rotated = rotate_rows_helper(matrix, hadamard);
+    let rotated = rotate_rows_if_enabled(matrix, hadamard);
     let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent)?;
     let bs = stats.block_size;
     let gpr = cols.div_ceil(group_size);
@@ -1183,7 +1170,7 @@ pub fn quantize_int2_gptq(
     }
     let rows = matrix.rows();
     let cols = matrix.cols();
-    let rotated = rotate_rows_helper(matrix, hadamard);
+    let rotated = rotate_rows_if_enabled(matrix, hadamard);
     let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent)?;
     let bs = stats.block_size;
     let gpr = cols.div_ceil(group_size);
@@ -1283,7 +1270,7 @@ pub fn quantize_ternary_gptq(
     const POW3: [u8; 5] = [1, 3, 9, 27, 81];
     let rows = matrix.rows();
     let cols = matrix.cols();
-    let rotated = rotate_rows_helper(matrix, hadamard);
+    let rotated = rotate_rows_if_enabled(matrix, hadamard);
     let plans = build_gptq_block_plans(cols, stats, hadamard, damp_percent)?;
     let bs = stats.block_size;
     let gpr = cols.div_ceil(group_size);
@@ -1569,7 +1556,7 @@ pub fn fit_vq_calibrated(
     }
     let rows = matrix.rows();
     let cols = matrix.cols();
-    let rotated = rotate_rows_helper(matrix, hadamard);
+    let rotated = rotate_rows_if_enabled(matrix, hadamard);
     let plans = build_gptq_block_plans(cols, stats, hadamard, 0.01)?;
     let bs = stats.block_size;
     let mut col_weights = vec![1.0_f64; cols];
@@ -1928,6 +1915,7 @@ pub fn activation_output_rel_error<O: LinearOperator + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::apply_hadamard_forward;
     use qml_core::DeterministicRng;
 
     fn correlated_activation_samples(cols: usize, count: usize, seed: u64) -> Vec<Vec<f64>> {

@@ -5,11 +5,13 @@
 //! truncated-SVD approximation.
 
 pub mod cache;
+pub mod latex;
 pub mod publication;
 pub mod release;
 pub mod rng;
 pub mod sha256;
 pub mod svd;
+pub mod tex_compile;
 
 pub use rng::DeterministicRng;
 pub use sha256::{Sha256, sha256_hex, sha256_reader};

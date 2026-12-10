@@ -1,5 +1,7 @@
 # PROJECT CHIMERA — Universal Agent Handoff & Continuity Record
 
+For the subsequent application implementation, see the [current handoff](../HANDOFF.md). The Liquid campaign was not restarted. The historical interruption evidence and recovery advice below still apply.
+
 > **Release Status:** **`v0.9.0 | PROJECT CHIMERA: Hybrid Intelligence` PUBLISHED & VERIFIED**  
 > **Release URL:** `https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases/tag/v0.9.0`  
 > **Git Branch & Release Tag:** `main` (`v0.9.0` -> `fe47a0a71a70d897538a71f335431007496deb80`, followed by this handoff commit on `main`)  

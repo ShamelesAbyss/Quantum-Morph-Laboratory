@@ -28,6 +28,10 @@ pub struct SourceManifest {
     pub architectures: Vec<String>,
     pub config_sha256: String,
     pub tokenizer_sha256: String,
+    #[serde(default)]
+    pub index_sha256: Option<String>,
+    #[serde(default)]
+    pub custom_corpus_sha256: Option<String>,
     pub license_note: String,
 }
 
@@ -168,6 +172,24 @@ pub fn inspect_source(
         .map_err(|e| format!("{}: {e}", config.tokenizer_json.display()))?;
     Ok(SourceManifest {
         format: "qml-source-manifest-v1".into(),
+        index_sha256: {
+            let p = if config.source.is_dir() {
+                config.source.join("model.safetensors.index.json")
+            } else {
+                config.source.clone()
+            };
+            if p.is_file() && p.extension().is_some_and(|ext| ext == "json") {
+                Some(crate::layout::sha256_file(&p).map_err(|e| e.to_string())?)
+            } else {
+                None
+            }
+        },
+        custom_corpus_sha256: config
+            .calibration_file
+            .as_deref()
+            .map(crate::layout::sha256_file)
+            .transpose()
+            .map_err(|e| e.to_string())?,
         source: config.source.display().to_string(),
         source_model_id: config.source_model_id.clone(),
         source_revision: config.source_revision.clone(),

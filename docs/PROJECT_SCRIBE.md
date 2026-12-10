@@ -1,6 +1,8 @@
 # PROJECT SCRIBE — LaTeX specialization status
 
-**Status:** research preparation only; no model was trained or evaluated. The current safe stopping point is a frozen 16-task benchmark specification and metadata-level feasibility review.
+**Implementation update (v0.11.0):** The benchmark runner, replay, campaign integration and Q-Synapse workspace now exist. See the [operator instructions](releases/v0.11.0.md). The following research record describes the earlier specification freeze, not a model-quality result. No specialist model or curated training dataset has been produced.
+
+**Status at the research freeze:** research preparation only; no model was trained or evaluated. The safe stopping point was a frozen 16-task benchmark specification and metadata-level feasibility review.
 
 ## What is verified
 

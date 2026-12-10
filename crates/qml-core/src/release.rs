@@ -7,16 +7,16 @@
 /// Semantic version of this build (workspace `Cargo.toml`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Program (milestone series) this release belongs to.
-pub const PROJECT: &str = "PROJECT CONVERGENCE";
+pub const PROJECT: &str = "PROJECT ASCENSION";
 /// Release title as published in `RELEASE_NOTES.md` (`# v<VERSION> | <RELEASE_TITLE>`).
-pub const RELEASE_TITLE: &str = "CONVERGENCE: Refinement";
+pub const RELEASE_TITLE: &str = "PROJECT ASCENSION";
 
-/// Short identity label, e.g. `v0.10.1 PROJECT CONVERGENCE`.
+/// Short identity label, e.g. `v0.11.0 PROJECT ASCENSION`.
 pub fn identity_label() -> String {
     format!("v{VERSION} {PROJECT}")
 }
 
-/// Full release heading, e.g. `v0.10.1 | CONVERGENCE: Refinement`.
+/// Full release heading, e.g. `v0.11.0 | PROJECT ASCENSION`.
 pub fn release_heading() -> String {
     format!("v{VERSION} | {RELEASE_TITLE}")
 }
@@ -51,6 +51,6 @@ mod tests {
 
     #[test]
     fn identity_label_has_version_and_project() {
-        assert_eq!(identity_label(), format!("v{VERSION} PROJECT CONVERGENCE"));
+        assert_eq!(identity_label(), format!("v{VERSION} PROJECT ASCENSION"));
     }
 }

@@ -185,6 +185,9 @@ pub struct ChatMetrics {
 /// OpenAI-compatible non-streaming chat response plus namespaced native timing measurements.
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatCompletionResponse {
+    /// Native evidence for local benchmarks, not part of the server wire protocol.
+    #[serde(skip)]
+    pub generated_token_ids: Vec<usize>,
     pub id: String,
     pub object: &'static str,
     pub created: u64,
@@ -1171,6 +1174,7 @@ fn build_chat_response(
     let prompt_tokens = result.prompt_tokens.len();
     let completion_tokens = result.generated_tokens.len();
     ChatCompletionResponse {
+        generated_token_ids: result.generated_tokens,
         id,
         object: "chat.completion",
         created: now_unix_secs(),

@@ -1,0 +1,2 @@
+# The frozen benchmark's published SHA-256 identifies its exact UTF-8 bytes.
+experiments/scribe-suite-v1.json text eol=lf

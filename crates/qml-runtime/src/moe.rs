@@ -29,6 +29,9 @@ pub fn compute_lfm2_moe_routing(
             "invalid MoE routing config: num_experts={num_experts}, top_k={top_k}"
         ));
     }
+    if !routed_scaling_factor.is_finite() || gate_logits.iter().any(|v| !v.is_finite()) {
+        return Err("MoE routing requires finite gate logits and routed_scaling_factor".into());
+    }
     if let Some(bias) = expert_bias
         && bias.len() != num_experts
     {
@@ -36,6 +39,9 @@ pub fn compute_lfm2_moe_routing(
             "expert_bias length mismatch: expected {num_experts}, got {}",
             bias.len()
         ));
+    }
+    if expert_bias.is_some_and(|bias| bias.iter().any(|v| !v.is_finite())) {
+        return Err("MoE routing requires finite expert_bias values".into());
     }
 
     let scores: Vec<f64> = gate_logits.iter().copied().map(sigmoid).collect();
@@ -60,11 +66,11 @@ pub fn compute_lfm2_moe_routing(
         .collect();
 
     if norm_topk_prob {
-        let denom: f64 = selected.iter().map(|(_, w)| *w).sum();
-        if denom > 1e-20 {
-            for (_, w) in &mut selected {
-                *w /= denom;
-            }
+        // Transformers' Lfm2MoeSparseMoeBlock.route_tokens_to_experts adds
+        // epsilon even for nonzero sums. Tiny scores must not acquire unit mass.
+        let denom = selected.iter().map(|(_, w)| *w).sum::<f64>() + 1e-6;
+        for (_, w) in &mut selected {
+            *w /= denom;
         }
     }
 
@@ -312,9 +318,32 @@ mod tests {
 
         let s0 = sigmoid(2.0);
         let s2 = sigmoid(-0.5);
-        let norm_denom = s0 + s2;
+        let norm_denom = s0 + s2 + 1e-6;
         assert!((selected[0].1 - (s2 / norm_denom) * 1.5).abs() < 1e-12);
         assert!((selected[1].1 - (s0 / norm_denom) * 1.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn router_preserves_sub_epsilon_mass_and_scales_after_normalization() {
+        // Reverse the sigmoid analytically: the two winning probabilities are
+        // 2e-7 and 1e-7, so their mass is smaller than the 1e-6 stabilizer.
+        let logits = [1e-7_f64, 2e-7, 1e-9].map(|p| (p / (1.0 - p)).ln());
+        for (normalize, expected) in [(true, [4.0 / 13.0, 2.0 / 13.0]), (false, [4e-7, 2e-7])] {
+            let selected = compute_lfm2_moe_routing(&logits, None, 2, normalize, 2.0).unwrap();
+            assert_eq!([selected[0].0, selected[1].0], [1, 0]);
+            for ((_, actual), reference) in selected.iter().zip(expected) {
+                assert!((actual - reference).abs() <= 1e-13 * reference);
+            }
+        }
+    }
+
+    #[test]
+    fn router_rejects_nonfinite_inputs_instead_of_ranking_them() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(compute_lfm2_moe_routing(&[value], None, 1, true, 1.0).is_err());
+            assert!(compute_lfm2_moe_routing(&[0.0], Some(&[value]), 1, true, 1.0).is_err());
+            assert!(compute_lfm2_moe_routing(&[0.0], None, 1, true, value).is_err());
+        }
     }
 
     #[test]

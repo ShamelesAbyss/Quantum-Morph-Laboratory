@@ -2552,6 +2552,15 @@ pub fn show_qbehavior(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Co
 }
 
 pub fn show_benchmarks(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.heading("SCRIBE | LaTeX benchmark");
+    app.qsynapse.scribe_run.show(ui);
+    if ui
+        .button("Configure multi-suite research campaign")
+        .clicked()
+    {
+        app.campaigns.open = true;
+        app.active_tab = NavTab::QForge;
+    }
     section_header(
         ui,
         "Benchmarks & Falsifiable RMQ Ablations",

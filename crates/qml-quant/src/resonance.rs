@@ -22,6 +22,9 @@ use std::collections::BTreeMap;
 
 const RESONANCE_HEADER_BYTES: usize = 24;
 
+#[cfg(test)]
+mod hadamard_regression;
+
 // ---------------------------------------------------------------------------
 // 1. Blockwise Randomized Fast Walsh–Hadamard Transform (QuIP#-inspired RHT)
 // ---------------------------------------------------------------------------
@@ -57,10 +60,12 @@ pub fn fwht_in_place(slice: &mut [f64]) {
 /// Deterministic Rademacher sign vector `s_j in {-1.0, +1.0}` generated from `seed`
 /// using SplitMix64 (zero storage overhead in serialized QMF artifacts).
 pub fn hadamard_signs(cols: usize, seed: u64) -> Vec<f64> {
+    hadamard_sign_stream(seed).take(cols).collect()
+}
+
+fn hadamard_sign_stream(seed: u64) -> impl Iterator<Item = f64> {
     let mut rng = DeterministicRng::new(seed ^ 0x5155_4950_5348_5250);
-    (0..cols)
-        .map(|_| if (rng.next_u64() & 1) == 0 { 1.0 } else { -1.0 })
-        .collect()
+    std::iter::repeat_with(move || if (rng.next_u64() & 1) == 0 { 1.0 } else { -1.0 })
 }
 
 /// Forward blockwise Randomized Hadamard Transform: `y = H_b (s ⊙ x)`.
@@ -69,46 +74,46 @@ pub fn hadamard_signs(cols: usize, seed: u64) -> Vec<f64> {
 /// Non-power-of-two trailing elements (`cols % block_size`) are sign-flipped only,
 /// keeping the entire transform strictly orthogonal for arbitrary matrix shapes.
 pub fn apply_hadamard_forward(vec: &mut [f64], block_size: usize, seed: u64) {
-    if block_size <= 1 || !block_size.is_power_of_two() {
-        return;
-    }
-    let signs = hadamard_signs(vec.len(), seed);
-    apply_hadamard_forward_with_signs(vec, block_size, &signs);
+    forward_with_sign_stream(vec, block_size, hadamard_sign_stream(seed));
 }
 
 #[inline]
 pub fn apply_hadamard_forward_with_signs(vec: &mut [f64], block_size: usize, signs: &[f64]) {
+    forward_with_sign_stream(vec, block_size, signs.iter().copied());
+}
+
+#[inline]
+fn forward_with_sign_stream(vec: &mut [f64], block_size: usize, signs: impl Iterator<Item = f64>) {
     if block_size <= 1 || !block_size.is_power_of_two() {
         return;
     }
-    for (v, &s) in vec.iter_mut().zip(signs) {
+    for (v, s) in vec.iter_mut().zip(signs) {
         *v *= s;
     }
-    let full = (vec.len() / block_size) * block_size;
-    for chunk in vec[..full].chunks_exact_mut(block_size) {
+    for chunk in vec.chunks_exact_mut(block_size) {
         fwht_in_place(chunk);
     }
 }
 
 /// Inverse blockwise Randomized Hadamard Transform: `x = s ⊙ (H_b y)`.
 pub fn apply_hadamard_inverse(vec: &mut [f64], block_size: usize, seed: u64) {
-    if block_size <= 1 || !block_size.is_power_of_two() {
-        return;
-    }
-    let signs = hadamard_signs(vec.len(), seed);
-    apply_hadamard_inverse_with_signs(vec, block_size, &signs);
+    inverse_with_sign_stream(vec, block_size, hadamard_sign_stream(seed));
 }
 
 #[inline]
 pub fn apply_hadamard_inverse_with_signs(vec: &mut [f64], block_size: usize, signs: &[f64]) {
+    inverse_with_sign_stream(vec, block_size, signs.iter().copied());
+}
+
+#[inline]
+fn inverse_with_sign_stream(vec: &mut [f64], block_size: usize, signs: impl Iterator<Item = f64>) {
     if block_size <= 1 || !block_size.is_power_of_two() {
         return;
     }
-    let full = (vec.len() / block_size) * block_size;
-    for chunk in vec[..full].chunks_exact_mut(block_size) {
+    for chunk in vec.chunks_exact_mut(block_size) {
         fwht_in_place(chunk);
     }
-    for (v, &s) in vec.iter_mut().zip(signs) {
+    for (v, s) in vec.iter_mut().zip(signs) {
         *v *= s;
     }
 }
@@ -139,7 +144,7 @@ impl HadamardSpec {
     }
 }
 
-fn rotate_rows_if_enabled(matrix: &DenseMatrix, hadamard: HadamardSpec) -> Vec<f64> {
+pub(crate) fn rotate_rows_if_enabled(matrix: &DenseMatrix, hadamard: HadamardSpec) -> Vec<f64> {
     let rows = matrix.rows();
     let cols = matrix.cols();
     let mut data = matrix.as_slice().to_vec();

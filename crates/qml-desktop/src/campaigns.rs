@@ -41,8 +41,11 @@ pub struct CampaignUi {
     selected: BTreeSet<String>,
     streaming_reference: bool,
     calibrate: bool,
+    corpus: String,
+    corpus_file: String,
     run_benchmarks: bool,
     benchmark_suite: String,
+    benchmark_suites: Vec<String>,
     backend: String,
     kv_cache: String,
     context_limit: String,
@@ -71,7 +74,7 @@ pub struct CampaignUi {
 
 const BACKENDS: &[&str] = &["gpu-hybrid", "gpu", "cpu"];
 const KV_CACHES: &[&str] = &["int8", "fp64"];
-const SUITES: &[&str] = &["titan-suite-v1", "chimera-suite-v1"];
+const SUITES: &[&str] = &["titan-suite-v1", "chimera-suite-v1", "scribe-suite-v1"];
 
 fn default_output_root() -> String {
     if cfg!(windows) && Path::new("D:\\").exists() {
@@ -120,8 +123,11 @@ impl Default for CampaignUi {
             selected: default_profile_keys().into_iter().collect(),
             streaming_reference: true,
             calibrate: false,
+            corpus: "general".into(),
+            corpus_file: String::new(),
             run_benchmarks: true,
             benchmark_suite: "titan-suite-v1".into(),
+            benchmark_suites: vec!["titan-suite-v1".into()],
             backend: "gpu-hybrid".into(),
             kv_cache: "int8".into(),
             context_limit: String::new(),
@@ -208,6 +214,14 @@ impl CampaignUi {
         }
         if let Some(v) = accept_choice(p.benchmark_suite.as_ref(), SUITES) {
             self.benchmark_suite = v;
+            self.benchmark_suites = vec![self.benchmark_suite.clone()];
+        }
+        if let Some(saved) = &p.benchmark_suites {
+            self.benchmark_suites = SUITES
+                .iter()
+                .filter(|s| saved.iter().any(|v| v == **s))
+                .map(|s| (*s).to_string())
+                .collect();
         }
         if let Some(v) = p.max_generation_tokens.filter(|v| (1..=2048).contains(v)) {
             self.max_generation_tokens = v;
@@ -243,6 +257,7 @@ impl CampaignUi {
             backend: Some(self.backend.clone()),
             kv_cache: Some(self.kv_cache.clone()),
             benchmark_suite: Some(self.benchmark_suite.clone()),
+            benchmark_suites: Some(self.benchmark_suites.clone()),
             max_generation_tokens: Some(self.max_generation_tokens),
             max_threads: Some(self.max_threads),
             min_free_ram_gib: Some(self.min_free_ram_gib),
@@ -279,6 +294,9 @@ impl CampaignUi {
     /// Human-readable reasons the campaign cannot start yet (empty when ready).
     fn blocking_problems(&self) -> Vec<String> {
         let mut out = Vec::new();
+        if self.run_benchmarks && self.benchmark_suites.is_empty() {
+            out.push("Select at least one benchmark suite, or turn benchmarks off.".into());
+        }
         let mut check =
             |label: &str, value: &str, kind: PathKind| match check_path(value, kind, true) {
                 FieldCheck::Error(e) => out.push(format!("{label}: {e}")),
@@ -372,8 +390,12 @@ impl CampaignUi {
                 .collect(),
             streaming_reference: self.streaming_reference,
             calibrate: self.calibrate,
+            calibration_corpus: self.calibrate.then(|| self.corpus.clone()),
+            calibration_file: (self.calibrate && self.corpus == "custom")
+                .then(|| PathBuf::from(&self.corpus_file)),
             run_benchmarks: self.run_benchmarks,
             benchmark_suite: self.benchmark_suite.clone(),
+            benchmark_suites: self.benchmark_suites.clone(),
             backend: self.backend.clone(),
             kv_cache: self.kv_cache.clone(),
             context_limit: match self.context_limit.trim() {
@@ -499,8 +521,18 @@ impl CampaignUi {
         self.selected = c.profiles.iter().cloned().collect();
         self.streaming_reference = c.streaming_reference;
         self.calibrate = c.calibrate;
+        self.corpus = c
+            .calibration_corpus
+            .clone()
+            .unwrap_or_else(|| "general".into());
+        self.corpus_file = c
+            .calibration_file
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
         self.run_benchmarks = c.run_benchmarks;
         self.benchmark_suite = c.benchmark_suite.clone();
+        self.benchmark_suites = c.suites().to_vec();
         self.backend = c.backend.clone();
         self.kv_cache = c.kv_cache.clone();
         self.context_limit = c.context_limit.map(|v| v.to_string()).unwrap_or_default();
@@ -894,7 +926,7 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
             "qml engine",
             true,
             "The qml command-line engine that runs each stage. Detected automatically next to \
-             qml-desktop (Portable ZIP / Linux archive) or on PATH.",
+             qml-desktop (Portable ZIP / Linux archive), or select a trusted matching CLI.",
             &mut c.qml_exe,
             if cfg!(windows) { "qml.exe" } else { "qml" },
             Picker::Exe,
@@ -980,6 +1012,7 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
                 ui.checkbox(&mut c.calibrate, "GPTQ calibration")
                     .on_hover_text(TIP_CALIBRATE);
             });
+            if c.calibrate{ui.horizontal_wrapped(|ui|{ui.label("Calibration corpus");for v in ["general","coding","scientific","latex","custom"]{ui.selectable_value(&mut c.corpus,v.into(),v);}if c.corpus=="custom"{ui.label("Local UTF-8 lines");ui.text_edit_singleline(&mut c.corpus_file);}});}
             ui.horizontal_wrapped(|ui| {
                 form_label(ui, "Backend", true, TIP_BACKEND);
                 for b in BACKENDS {
@@ -1003,7 +1036,8 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
                 );
                 ui.checkbox(&mut c.run_benchmarks, "Run suite");
                 for s in SUITES {
-                    ui.selectable_value(&mut c.benchmark_suite, (*s).to_owned(), *s);
+                    let mut selected = c.benchmark_suites.iter().any(|v|v==s);
+                    if ui.checkbox(&mut selected,*s).changed() {c.benchmark_suites.retain(|v|v!=s); if selected {c.benchmark_suites.push((*s).to_string());}}
                 }
                 ui.add_space(12.0);
                 ui.label(RichText::new("max tokens").color(TEXT_PRIMARY))
@@ -1192,7 +1226,8 @@ fn show_config(app: &mut QmlDesktopApp, ui: &mut egui::Ui, running: bool) {
                     if c.run_benchmarks {
                         format!(
                             "{} (max {} tokens)",
-                            c.benchmark_suite, c.max_generation_tokens
+                            c.benchmark_suites.join(", "),
+                            c.max_generation_tokens
                         )
                     } else {
                         "not run".into()
@@ -1453,12 +1488,26 @@ fn show_profiles_table(app: &mut QmlDesktopApp, ui: &mut egui::Ui, state: &Campa
                         ui.label(fmt_opt(row_f64(p, "perplexity_ratio"), 4));
                         ui.label(fmt_opt(row_f64(p, "mean_logit_kl"), 4));
                         ui.label(fmt_opt(row_f64(p, "top1_agreement"), 3));
-                        ui.label(fmt_opt(
-                            p.benchmark_summary
-                                .as_ref()
-                                .and_then(|b| b.get("pass_rate")?.as_f64()),
-                            3,
-                        ));
+                        if !p.suite_results.is_empty() {
+                            ui.vertical(|ui| {
+                                for (suite, res) in &p.suite_results {
+                                    ui.label(format!(
+                                        "{suite}: {}",
+                                        res["summary"]["pass_rate"].as_f64().map_or_else(
+                                            || "failed/unmeasured".into(),
+                                            |v| format!("{:.1}% checks", 100. * v)
+                                        )
+                                    ));
+                                }
+                            });
+                        } else {
+                            ui.label(fmt_opt(
+                                p.benchmark_summary
+                                    .as_ref()
+                                    .and_then(|b| b.get("pass_rate")?.as_f64()),
+                                3,
+                            ));
+                        }
                         ui.horizontal(|ui| {
                             let has = p.artifact.is_some()
                                 && matches!(

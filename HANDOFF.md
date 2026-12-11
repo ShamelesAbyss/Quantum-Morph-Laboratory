@@ -1,12 +1,22 @@
-## v0.11.1 Divergence release checkpoint — December 11, 2026
+## v0.11.1 Divergence release checkpoint
 
-This source rolls verified work since v0.11.0 into a software-only release.
-The last recovery baseline is `537434a` (Rust CI 48824543596). Tagging and
-native assets are gated on successful checks of the exact release source.
-See [version-specific notes](docs/releases/v0.11.1.md). Original GENESIS
-checkpoints, evidence and artwork remain unchanged except for release labels.
-No model downloads, local process changes or new experiments belong to
-this release. Both protected memorial sections remain byte-identical.
+Published December 11, 2026, as the latest stable native GitHub Release.
+Source: `a94e907c5c3a265f49cf904c809ab7e56bd14da1`; annotated tag object:
+`e233adfb8a0e2091dee6f824be3c55ed761dd4a1`. Rust CI 48833511721 and
+release run 48835267194 both passed. The tagged release ran 320 workspace
+tests on Linux and 318 on Windows with no failures; 11 Linux and 10 Windows
+opt-in tests stayed ignored. Both passed locked strict Clippy, optimized
+compilation, packaging and packaged CLI version checks. Dependency policy
+passed. The anonymous verification job 150169869677 confirmed all six public
+assets, complete SHA-256 coverage, the exact source, latest/stable flags,
+Windows portable-to-standalone executable parity and Linux CLI execution.
+No graphical launch, live-GPU model run or new GENESIS experiment was claimed.
+
+See the [version-specific notes](docs/releases/v0.11.1.md) and the native
+[GitHub Releases page](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases).
+GENESIS evidence, model artifacts and checkpoint processes were not touched.
+Both permanent memorial sections retain their pre-release bytes.
+Release work is paused pending further authorization.
 
 ## CI recovery checkpoint - December 11, 2026
 

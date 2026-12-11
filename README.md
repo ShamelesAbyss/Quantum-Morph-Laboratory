@@ -44,7 +44,7 @@
 
 For LaTeX work, open **Q-Synapse > SCRIBE**. You can edit a local document, review model-proposed changes and run the frozen benchmark on a compatible QMF. Check counts are not mathematical correctness scores. See the [SCRIBE operator guide and release notes](docs/releases/v0.11.0.md) for compiler availability and reproducible commands.
 
-Compiled executables, portable packages, source archives, release notes and SHA-256 checksums for **Windows x64** (`qml-desktop.exe` + portable ZIP) and **Linux x64** (`tar.gz`) are distributed exclusively through the native [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) page. No Rust toolchain, Python installation, or external daemon is required to run distributed builds.
+Compiled executables, portable packages, source archives, release notes and SHA-256 checksums for **Windows x64** (`qml-desktop.exe` + portable ZIP) and **Linux x64** (`tar.gz`) are distributed exclusively through the native [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) page. No Rust toolchain, Python installation, or external daemon is required to run distributed builds. The v0.11.1 Linux binaries were built on Ubuntu 26.04 and require glibc 2.43 or newer.
 
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|

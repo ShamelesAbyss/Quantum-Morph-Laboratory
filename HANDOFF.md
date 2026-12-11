@@ -10,7 +10,11 @@ compilation, packaging and packaged CLI version checks. Dependency policy
 passed. The anonymous verification job 150169869677 confirmed all six public
 assets, complete SHA-256 coverage, the exact source, latest/stable flags,
 Windows portable-to-standalone executable parity and Linux CLI execution.
-No graphical launch, live-GPU model run or new GENESIS experiment was claimed.
+Independent cloud downloads also matched all digests, native x64 headers and
+both packaged memorials. The Linux binaries require glibc 2.43 (Ubuntu 26.04
+runner); the Debian 13 cloud checkout has glibc 2.41 and cannot launch them.
+The public Linux CLI launched on the GitHub runner. No graphical launch,
+live-GPU model run or new GENESIS experiment was claimed.
 
 See the [version-specific notes](docs/releases/v0.11.1.md) and the native
 [GitHub Releases page](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases).

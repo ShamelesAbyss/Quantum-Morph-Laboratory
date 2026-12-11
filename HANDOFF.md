@@ -1,3 +1,15 @@
+## CI recovery checkpoint - December 11, 2026
+
+Repair the font dependency pair exposed by Rust CI 48817678674: keep
+non-yanked `owned_ttf_parser 0.25.3` and select `ab_glyph 0.2.33`, the
+upstream version adapted to that parser. The Cargo-generated lock diff
+changes only the glyph crate's version and checksum. CI uses the checked-in
+lockfile for workspace tests, build, strict Clippy and dependency policy.
+
+The BF16 runtime, hardware admission logic, GENESIS scripts and evidence
+are unchanged. Both memorial files are byte-identical to the preceding
+commit. This is a CI repair only, not a release or a new experiment.
+
 ## WAVE II BF16 resource admission checkpoint — December 11, 2026
 
 Native BF16 matrices now release redundant CPU backing only after successful GPU

@@ -36,11 +36,11 @@ jobs:
           & ./experiments/genesis-wave2/run-deepseek-reasoning.ps1 -SelfTest
           & ./experiments/genesis-wave2/run-smol-micro.ps1 -SelfTest
       - name: Run tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
       - name: Build workspace
-        run: cargo build --workspace
+        run: cargo build --workspace --locked
       - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   dependency-policy:
     runs-on: ubuntu-latest
@@ -50,4 +50,4 @@ jobs:
       - name: Install cargo-deny
         run: cargo install cargo-deny --version 0.21.0 --locked
       - name: Check dependency advisories, licenses, sources, and bans
-        run: cargo deny check
+        run: cargo deny --locked check

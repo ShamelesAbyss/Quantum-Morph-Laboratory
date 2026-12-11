@@ -64,6 +64,7 @@ These rules apply to every future development agent and contributor tool.
 ## Git workflow
 
 - Work only on `main`. Do not create branches, force-push, or rewrite published history.
+- Before every research-documentation or Hugging Face inventory commit, compile and execute the existing `scripts/repository_policy.rs` checker locally against the repository. Never commit or push those documentation changes without a successful local compliance result. Preserve enforcement unchanged; correct offending navigation in the documentation instead.
 - Inspect the working tree and existing changes before editing; do not overwrite work from another agent.
 - Commit and push each meaningful validated milestone with a descriptive, focused message. Update `HANDOFF.md` before each milestone push and keep it accurate as status changes.
 

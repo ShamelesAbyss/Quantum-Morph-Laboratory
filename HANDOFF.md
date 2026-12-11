@@ -1,4 +1,12 @@
+Verified pre-push baseline: b80bb95, [CI run 48689485569](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48689485569), all successful: Windows/Linux formatting, policy, workspace tests, workspace builds, strict Clippy and dependency-policy. The permanent local-check requirement is documentation only; final commit receives the same remote gates.
+
 Final reproduction/continuation instructions: [GENESIS reproduction](docs/research/GENESIS_REPRODUCTION.md). No jobs are running; telemetry has stopped.
+
+Permanent workflow correction: AGENTS and operations rules now require the existing
+repository compliance checker to pass locally before every research-documentation
+or Hugging Face inventory commit/push. The README navigation fix is commit
+`86820b1`; the actual model URL remains in the internal catalog. Policy enforcement,
+research evidence, historical measurements and the permanent memorial are intact.
 
 ## Final archival verification and pause
 

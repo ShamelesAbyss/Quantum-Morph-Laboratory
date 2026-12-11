@@ -11,6 +11,10 @@ role names below are coordination instructions, not author or contributor credit
 
 Before work, read AGENTS, HANDOFF, the current versioned handoff, incident records
 and campaign ledgers. Inspect active local processes and durable campaign claims.
+Before every research-documentation or Hugging Face inventory commit, run the
+existing repository compliance checker locally; a failed check blocks the commit
+and push. Compile `scripts/repository_policy.rs` with Rust edition 2024 and execute
+it against the repository root. Do not weaken its enforcement to permit a link.
 Claim the source model, pinned revision, purpose and output namespace in the
 current campaign registry before acquisition. Never overwrite another active
 claim or compete with a heavyweight local job. Run heavyweight jobs sequentially.

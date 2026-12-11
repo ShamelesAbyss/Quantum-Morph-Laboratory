@@ -22,6 +22,10 @@ function Write-NewUtf8([string]$Path,[string]$Text) {
     $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try { $stream.Write($bytes) } finally { $stream.Dispose() }
 }
+function Get-NativeGenerateArguments([string]$ModelPath,[string]$ConfigPath,[string]$TokenizerPath,[string]$PromptText,[string]$BackendName,[int]$TokenBudget) {
+    # ArgumentList receives literal strings, never shell-interpolated text.
+    return @('generate',$ModelPath,'--config',$ConfigPath,'--tokenizer',$TokenizerPath,'--prompt',$PromptText,'--backend',$BackendName,'--kv-cache','int8','--max-tokens',[string]$TokenBudget,'--temperature','0','--chat','--json')
+}
 function Compare-StrictJsonObject([string]$Text,$Expected) {
     $actual=$null;$wanted=$null
     try {
@@ -139,6 +143,9 @@ function Test-FinalAnswer([string]$Text,[string]$FormattedPrompt,$Task) {
 }
 
 if($SelfTest) {
+    $literalModel='D:/model with spaces/weight;$literal.qmf';$literalPrompt='Keep spaces ; $() "quotes" & <text> exactly.'
+    $arguments=@(Get-NativeGenerateArguments $literalModel 'config path.json' 'tokenizer path.json' $literalPrompt 'gpu-hybrid' 4096)
+    if($arguments[0] -cne 'generate' -or $arguments[1] -cne $literalModel -or $arguments[7] -cne $literalPrompt -or $arguments.Count -ne 18){throw 'Native argument builder omitted generate or changed literal arguments'}
     $task=[pscustomobject]@{checker='exact';expected='254'}
     $tests=@(
         @('<final>254</final>','', $true),
@@ -178,7 +185,7 @@ if($SelfTest) {
     $native.generated_tokens=4;$rejected=$false
     try {$null=Get-ReasoningTokenAccounting $native 100 101 @(99)}catch {$rejected=$true}
     if(!$rejected){throw 'Token count mismatch not rejected'}
-    Write-Output '19 final-answer checks, five token-accounting checks and suite/oracle checks passed; no inference performed.'
+    Write-Output '19 final-answer checks, five token-accounting checks, literal native argument-builder and suite/oracle checks passed; no inference performed.'
     return
 }
 
@@ -236,7 +243,7 @@ foreach($task in $spec.tasks) {
     $start=[Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Executable))
     $start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
     $start.StandardOutputEncoding=[Text.UTF8Encoding]::new($false);$start.StandardErrorEncoding=[Text.UTF8Encoding]::new($false)
-    foreach($arg in @($Model,'--config',$Config,'--tokenizer',$Tokenizer,'--prompt',$prompt,'--backend',$Backend,'--kv-cache','int8','--max-tokens',[string]$MaxTokens,'--temperature','0','--chat','--json')){$start.ArgumentList.Add($arg)}
+    foreach($arg in (Get-NativeGenerateArguments $Model $Config $Tokenizer $prompt $Backend $MaxTokens)){$start.ArgumentList.Add($arg)}
     $process=[Diagnostics.Process]::Start($start)
     $stdout=$process.StandardOutput.ReadToEndAsync();$stderr=$process.StandardError.ReadToEndAsync()
     $watch=[Diagnostics.Stopwatch]::StartNew();$failureReason=$null

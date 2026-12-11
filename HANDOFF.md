@@ -1,3 +1,39 @@
+## WAVE II durable continuation — December 11, 2026
+
+Smol135 canonical general campaign is complete: INT3 TITAN0/12, CHIMERA0/12,
+SCRIBE1/16; QMR300 and QMR275 each0/12,0/12,0/16. These are native frozen-suite
+results, not retained-intelligence estimates. Original remains1/12,2/12,0/16.
+LaTeX QMR275 is integrity-verified at46,238,270bytes, SHA256
+f756a11f8acbd1bb6516b7f6e0e8f5e3610bce612dc77d1a7493882a7b0c0a66;
+its primary SCRIBE evaluation remains active at this checkpoint.
+
+A private PowerShell dynamic-scope label collision inadvertently started a second
+general campaign after the canonical one completed. Only the verified duplicate
+process was stopped. All duplicate logs/results remain preserved and excluded
+from primary findings; all three duplicate QMF hashes equal canonical artifacts.
+The controller stage parameter now has a distinct name, and singleton profile
+arrays are explicitly typed. Invalid pre-execution LaTeX configuration is also
+preserved. No canonical experiment or source was deleted or overwritten.
+
+The new frozen MICRO secondary protocol is explicitly post-hoc exploratory,
+selected after observing the weak135M control. Ten objective cases and two
+unscored coherence cases per representation do not replace the primary suites.
+Its46checker/identity/preservation tests and two unscored-contract tests passed.
+The reasoning runner now includes the required native generate subcommand;
+19answer checks,5actual-token accounting checks and literal argv regression pass.
+Windows/Linux CI runs both protocol self-tests without models or GPU inference.
+
+A hidden sequential publication coordinator waits for the preserved135 controller,
+requires validated staging and full anonymous publication verification before
+acquiring360M, then applies the same gate before1.7B. Each stage/helper identity
+is checked against recorded hashes. Its durable process/state records, private
+commands and all acquisition/publication proofs are under the dedicated GENESIS
+scratch/audit namespaces. No later model weights have been acquired yet.
+DeepSeek acquisition remains gated on verified1.7B publication and a separately
+validated immutable runtime capsule. No additional compression profile, application
+release or cleanup has been performed. Memory-safety changes are uncommitted and
+under focused validation; no7B memory-fit or live-GPU result is claimed.
+
 ## WAVE II verified recovery checkpoint
 
 Native campaign resume now revalidates completed profile/suite report, CSV,

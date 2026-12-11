@@ -29,6 +29,12 @@ jobs:
           ./target/repository-policy-test.exe
           rustc --edition=2024 --test -D warnings scripts/release_contract.rs -o target/release-contract-test.exe
           ./target/release-contract-test.exe
+      - name: Check supplemental evaluation contracts without model inference
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./experiments/genesis-wave2/run-deepseek-reasoning.ps1 -SelfTest
+          & ./experiments/genesis-wave2/run-smol-micro.ps1 -SelfTest
       - name: Run tests
         run: cargo test --workspace
       - name: Build workspace

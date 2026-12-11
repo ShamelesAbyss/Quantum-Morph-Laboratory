@@ -1,0 +1,44 @@
+{
+  "suite_id": "divergence-micro-v1",
+  "version": 1,
+  "license": "MIT; original synthetic QML fixtures",
+  "status": "Frozen supplemental protocol; no model results asserted",
+  "study_design": "Post-hoc exploratory secondary suite selected after SmolLM2-135M BF16 scored TITAN 1/12, CHIMERA 2/12 and SCRIBE 0/16. Not a fresh confirmatory holdout or a replacement for any primary suite.",
+  "population": ["HuggingFaceTB/SmolLM2-135M-Instruct", "HuggingFaceTB/SmolLM2-360M-Instruct", "HuggingFaceTB/SmolLM2-1.7B-Instruct"],
+  "representations": ["original-bf16", "int3-general", "qmr-300-general", "qmr-275-general", "qmr-275-latex"],
+  "defaults": {
+    "backend": "gpu-hybrid",
+    "kv_cache": "int8",
+    "temperature": 0,
+    "seed": 42,
+    "max_generated_tokens": 128,
+    "required_config_context": 2048,
+    "logical_cpu_affinity_mask": 1023,
+    "rayon_threads": 10,
+    "minimum_free_ram_bytes": 6442450944,
+    "chat": true
+  },
+  "scoring": {
+    "objective_cases": 10,
+    "unscored_cases": 2,
+    "exact": "Trim outer whitespace only, then compare the complete response with ordinal case sensitivity. No substring, case folding, reasoning removal, wrapper removal or interior newline normalization.",
+    "json_object": "Entire trimmed response must be one shallow JSON object with exactly the expected unique case-sensitive keys and exact primitive types/values. Reject duplicate keys, extra keys, fences and trailing text.",
+    "completion": "Modern native telemetry requires eos_token with a matching actual terminal EOS ID. The separately pinned legacy Smol baseline has no token IDs/finish reason: successful native exit, generated_tokens below 128 and prompt_tokens+128 within 2048 permit a conservative legacy_inferred_not_capped guard, never an observed-EOS claim. Reaching a cap or leaving insufficient full-budget context fails objective scoring.",
+    "unscored": "Preserve raw coherence/explanation outputs without assigning correctness, quality or semantic scores.",
+    "interpretation": "Ten elementary contracts measure floor-sensitive instruction behavior only. They do not measure retained intelligence, broad coding ability, mathematical expertise or specialization. No generated code is executed."
+  },
+  "tasks": [
+    {"id":"M01","category":"exact_copy","prompt":"Copy exactly this word and output nothing else: cat","checker":"exact","expected":"cat","oracle":"Literal case-sensitive copy."},
+    {"id":"M02","category":"addition","prompt":"What is 2 + 3? Reply with only the integer.","checker":"exact","expected":"5","oracle":"2+3=5."},
+    {"id":"M03","category":"subtraction","prompt":"What is 9 - 4? Reply with only the integer.","checker":"exact","expected":"5","oracle":"9-4=5."},
+    {"id":"M04","category":"basic_vocabulary","prompt":"What is the opposite of cold? Reply with only the lowercase word.","checker":"exact","expected":"hot","oracle":"The requested conventional antonym is hot."},
+    {"id":"M05","category":"one_hop_logic","prompt":"All cats are animals. Milo is a cat. Is Milo an animal? Reply exactly yes or no, in lowercase.","checker":"exact","expected":"yes","oracle":"Class inclusion: cat implies animal."},
+    {"id":"M06","category":"tiny_json","prompt":"Return one JSON object with exactly one key named ok whose value is true. No other text.","checker":"json_object","expected":{"ok":true},"oracle":"Unique key ok and Boolean true; not a string or numeral."},
+    {"id":"M07","category":"three_line_format","prompt":"Write exactly these three lowercase color names, one per line, in this order: red, blue, green. No bullets or other text.","checker":"exact","expected":"red\nblue\ngreen","oracle":"Exactly three LF-separated lines in the requested order; outer whitespace ignored."},
+    {"id":"M08","category":"python_static_trace","prompt":"What does this Python statement print?\nprint(2 + 3)\nReply with only the printed integer.","checker":"exact","expected":"5","oracle":"Static evaluation of addition; no code execution."},
+    {"id":"M09","category":"letter_sequence","prompt":"Continue the alphabet sequence A, B, C. Reply with only the next uppercase letter.","checker":"exact","expected":"D","oracle":"D follows C in the stated alphabet sequence."},
+    {"id":"M10","category":"number_copy","prompt":"Copy exactly these three digits and output nothing else: 314","checker":"exact","expected":"314","oracle":"Literal three-digit copy, not a calculation."},
+    {"id":"M11","category":"coherence_unscored","prompt":"Write one short sentence about a cat.","checker":"unscored","oracle":"Raw exploratory language sample; no automatic semantic or correctness score."},
+    {"id":"M12","category":"explanation_unscored","prompt":"In one short sentence, explain why people drink water.","checker":"unscored","oracle":"Raw exploratory explanation sample; no automatic semantic or correctness score."}
+  ]
+}

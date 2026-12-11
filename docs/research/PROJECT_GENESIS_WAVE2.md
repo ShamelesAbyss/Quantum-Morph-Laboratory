@@ -57,3 +57,20 @@ Detailed progress and private machine paths live in the dedicated audit handoff.
 No model weights, private paths or credentials belong in Git. The permanent
 memorial and distribution policy remain unchanged. Run the existing local
 repository compliance checker before every documentation/inventory commit.
+
+## Bounded mathematical diagnostics
+
+`cargo run --release -p qml-forge --example wave2_diagnostics -- SOURCE_OR_INDEX MODEL.qmf NEW_OUTPUT.jsonl SOURCE_COMMIT`
+uses existing native source readers, row reconstruction and truncated SVD. It
+supports sharded source indices without buffering a whole QMF. Up to64 evenly
+spaced rows/all columns measure sampled reconstruction error; a source submatrix
+of up to64x128 supplies a fixed-seed top16 spectral diagnostic. Exact sampled
+indices, coverage, input hashes, skipped operators and resource limits are recorded.
+These are sampled proxies, not full-tensor/model ranks, unbiased error estimates,
+activation sensitivity or evidence of mathematical novelty. No compression
+algorithm is changed. All original attempts remain preserved.
+
+The example passed three focused tests, strict Clippy and a release build.
+The compatibility/token-evidence commit fde884e passed complete Windows/Linux CI
+and dependency-policy (run48698596839). Its primary Smol135 study continues on
+the recorded immutable binary and exact matched settings.

@@ -1,3 +1,5 @@
+WAVE II checkpoint: fde884e full Windows/Linux/dependency CI48698596839 passed. Bounded native sampled-diagnostics example added, three tests/strict Clippy/release build passed. Smol135 controller survived the usage interruption and is still in general-profile behavioral evaluation; do not start duplicates. Independent hidden continuation watcher waits for the original wrapper to finish, then uses verified stage recovery and approved diagnostics. No additional model weights acquired.
+
 ## WAVE II compatibility and measurement checkpoint
 
 DeepSeek native conversation admission and official marker/BOS/EOS formatting,

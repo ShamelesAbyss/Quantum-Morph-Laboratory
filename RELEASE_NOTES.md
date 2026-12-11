@@ -1,14 +1,8 @@
-# v0.11.0 | PROJECT ASCENSION
+# v0.11.1 | Divergence
 
-GENESIS model research is complete: five matched evaluations and four public QMF variants. See [final research handoff](docs/handoffs/PROJECT-GENESIS.md). Stable application remains v0.11.0; no additional software release.
+Divergence adds SmolLM2 checkpoint compatibility and DeepSeek reasoning support, improves GENESIS recovery, and tightens BF16 host-memory and GPU allocation behavior. It also repairs a font dependency mismatch and requires locked dependency resolution in CI.
 
-The [version-specific release notes](docs/releases/v0.11.0.md) cover the frozen SCRIBE runner, local LaTeX editor, isolated Linux compiler, multi-suite campaigns, CLI compatibility check, calibration corpora and CPU/MoE changes. Compiled packages and checksums are distributed through [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases).
-
-SCRIBE structural scores do not measure scientific correctness. At the ASCENSION
-release checkpoint no model was trained, specialized or uploaded. Subsequent
-[GENESIS model research](docs/research/PROJECT_GENESIS_LEDGER.md) uses this stable
-engine; model-quality evidence and HF archival updates do not create another
-software release. Liquid 24B remains interrupted; its CRC-32 incident is unresolved.
+See the [version-specific release notes](docs/releases/v0.11.1.md) for changes and validation boundaries. Compiled packages and checksums are distributed through [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases). The [GENESIS Wave II ledger](docs/research/PROJECT_GENESIS_WAVE2.md) remains the record of ongoing experiments; no new model weights or scientific conclusions ship with this software release.
 
 ### In Loving Memory of Ashlan Haley Rapponotti
 

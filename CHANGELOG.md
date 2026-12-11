@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.11.1 | Divergence (2026-12-11)
+
+- Admit the tested SmolLM2 exporter metadata without enabling unsupported model features.
+- Add DeepSeek R1 Distill Qwen chat formatting and exact emitted reasoning/final-answer token accounting, with raw evidence retained.
+- Validate GENESIS reports and CSV digests on resume; reuse verified suites and run missing pairs without overwriting prior evidence.
+- Release redundant BF16 host backing only after successful GPU admission, preserve embeddings and CPU fallback, and check allocation limits and budgets.
+- Record sampled process working set and free system RAM separately from logical weight counters and physical VRAM.
+- Repair the glyph dependency pair and lock CI/release resolution. Add model-free protocol, recovery, architecture, telemetry and allocation regressions.
+
+See the [Divergence release notes](docs/releases/v0.11.1.md). Historical measurements retain their original versions and settings.
+
 All five matched representations are complete; all four compressed variants are public. See [final handoff](docs/handoffs/PROJECT-GENESIS.md) for results, verification and limitations. Earlier entries below preserve intermediate checkpoints.
 
 ## PROJECT GENESIS — completed model campaign (2026-12-10)

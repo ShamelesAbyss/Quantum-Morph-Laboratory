@@ -4,9 +4,7 @@ Status key: **Done** means implemented, tested, and verified on `main`; **Experi
 
 ## Active owner-authorized assignment — PROJECT GENESIS
 
-Stable application baseline: v0.11.0 ASCENSION. Execute sequential supplemental
-model compression, TITAN/CHIMERA/SCRIBE evaluation, verified licensed Hugging Face
-publication and archive refinement. The [GENESIS handoff](docs/handoffs/PROJECT-GENESIS.md)
+Current software checkpoint: [v0.11.1 Divergence](docs/releases/v0.11.1.md). Completed GENESIS evaluations retain their original engine attribution. This release does not authorize or restart supplemental model compression, evaluation, publication or archive changes. The [GENESIS handoff](docs/handoffs/PROJECT-GENESIS.md)
 records current progress and limits. Historical roadmap authorizations below do
 not restart previous campaigns or authorize a new application milestone.
 

@@ -1,0 +1,56 @@
+name: Queue Divergence release
+on:
+  workflow_run:
+    workflows: [Rust CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: queue-divergence-v0.11.1
+  cancel-in-progress: false
+jobs:
+  tag-and-dispatch:
+    if: >-
+      github.repository == 'ShamelesAbyss/Quantum-Morph-Laboratory' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_commit.message == 'Release v0.11.1 | Divergence'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_COMMIT: ${{ github.event.workflow_run.head_sha }}
+      TAG: v0.11.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Validate and tag the one authorized version
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(git rev-parse HEAD^)" = '537434a81e9ea1c47abbf742ff6d2d89c451156d'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE_COMMIT"
+          test "$(git log -1 --format=%s)" = 'Release v0.11.1 | Divergence'
+          test "$(git ls-remote origin "refs/tags/$TAG")" = ''
+          for file in README.md RELEASE_NOTES.md; do
+            cmp <(git show "v0.11.0:$file" | sed -n '/^### In Loving Memory of Ashlan Haley Rapponotti$/,$p') \
+                <(sed -n '/^### In Loving Memory of Ashlan Haley Rapponotti$/,$p' "$file")
+          done
+          git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" \
+              tag -a "$TAG" "$SOURCE_COMMIT" -m 'v0.11.1 | Divergence'
+          mkdir -p target
+          rustc --edition=2024 -D warnings scripts/release_contract.rs -o target/release-contract
+          target/release-contract validate . "$TAG" "$SOURCE_COMMIT"
+          git push origin "refs/tags/$TAG"
+      - name: Dispatch existing release workflow on the exact tag
+        shell: bash
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f "tag=$TAG" -f prerelease=false

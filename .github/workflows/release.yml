@@ -44,9 +44,9 @@ jobs:
           rustc --edition=2024 -D warnings scripts/release_contract.rs -o target/release-contract.exe
           target/release-contract.exe validate . "$RELEASE_TAG" "$(git rev-parse HEAD)"
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: cargo build --workspace --release
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --release --locked
       - name: Package desktop, CLI and complete offline documentation
         shell: pwsh
         run: ./scripts/package-release.ps1 -Tag $env:RELEASE_TAG
@@ -63,7 +63,7 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-deny --version 0.21.0 --locked
-      - run: cargo deny check
+      - run: cargo deny --locked check
   assemble:
     needs: [build, dependency-policy]
     runs-on: ubuntu-latest

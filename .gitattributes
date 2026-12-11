@@ -10,3 +10,7 @@ experiments/genesis/publication/** -text
 
 # Wave II fixtures and raw publication evidence have exact UTF-8 identities.
 experiments/genesis-wave2/** -text
+
+# Preserve exact memorial bytes in both platform packages.
+/README.md text eol=lf
+/RELEASE_NOTES.md text eol=lf

@@ -1,3 +1,13 @@
+## v0.11.1 Divergence release checkpoint — December 11, 2026
+
+This source rolls verified work since v0.11.0 into a software-only release.
+The last recovery baseline is `537434a` (Rust CI 48824543596). Tagging and
+native assets are gated on successful checks of the exact release source.
+See [version-specific notes](docs/releases/v0.11.1.md). Original GENESIS
+checkpoints, evidence and artwork remain unchanged except for release labels.
+No model downloads, local process changes or new experiments belong to
+this release. Both protected memorial sections remain byte-identical.
+
 ## CI recovery checkpoint - December 11, 2026
 
 Repair the font dependency pair exposed by Rust CI 48817678674: keep

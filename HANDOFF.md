@@ -1,3 +1,49 @@
+## Final archival verification and pause
+
+Hugging Face final revision: 4bbaf6923f81fa54ffae6f21982c9e19a83db4b6. Anonymous public checks
+verified all four remote LFS sizes/digests and HTTP 200 responses, plus full
+SHA-256 readbacks of all 184 metadata/evidence files. Collection membership is
+verified: 7 repositories /24 QMFs /65,591,368,613 bytes. Native recovery sidecars,
+Apache-2.0 licensing, pinned source attribution, tokenizer, config and checksum
+manifest are included. See experiments/genesis-archival-manifest.json and the
+publication/anonymous-verification.json evidence. Research checkpoint:
+0ce2c53458c334b1d27855289c57d4630c8dbbe6. Its README navigation failed the strict
+policy gate; corrected to a local model catalog without weakening the policy.
+Standalone policy tests now pass 6/6, release-contract tests 11/11, formatting
+passes. Final commit CI is verified separately after push; do not mistake the
+failed intermediate run48688437714 for a successful final validation.
+
+Authorized cleanup removed only four byte-identical publication-staging QMF
+copies after checking both remote and canonical identities: exactly
+2267942817 bytes reclaimed. Canonical four compressed artifacts,
+BF16 reference, original read-only source, both reusable calibration/reference
+caches, checkpoints and unique evidence remain intact. GENESIS directory snapshot
+total: 9280682322 logical bytes. C free:
+181979480064 bytes; D free:
+559891800064 bytes. See storage-conservation.json for
+per-directory totals and measurement time; logical lengths differ from allocated
+disk space, and OS drive changes may include unrelated activity.
+
+All GENESIS operations are PAUSED. No new application release was created.
+The previous checkout and all unrelated campaigns remain off-limits. The next
+candidate, Qwen/Qwen3-4B-Instruct-2507, has metadata only and requires explicit
+owner authorization and compatibility/resource preflight before acquisition.
+Do not rerun old orchestration scripts: one includes compression. The exact
+continuation workspace is D:\QML-GENESIS\repository; first commands are:
+
+```powershell
+Set-Location D:\QML-GENESIS\repository
+git status --short
+git log -1 --format=%H
+Get-Content docs/handoffs/PROJECT-GENESIS.md
+Get-Content experiments/genesis/campaign-registry.json
+Get-Content D:\QML-GENESIS\audit\FINAL-GENESIS-HANDOFF.json
+```
+
+These are read-only continuation checks, not authorization to start another model.
+The final private audit handoff records the final Git SHA and CI evidence after
+push. Mathematical/engineering requests remain future work in the AXIOM ledger.
+
 ## GENESIS final campaign results — 2026-12-10
 
 All five representations completed TITAN Suite v1, CHIMERA Suite v1 and SCRIBE

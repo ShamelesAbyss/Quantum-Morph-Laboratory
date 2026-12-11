@@ -1,0 +1,103 @@
+{
+  "scope": "GENESIS only; four duplicate staging QMF copies",
+  "reclaimed_bytes": 2267942817,
+  "deleted": [
+    {
+      "relative_path": "publication-staging/coder15-final/int3-general.qmf",
+      "bytes": 627748445,
+      "sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c",
+      "canonical_preserved": "compressed-artifacts/genesis-coder15-general-1796933645/profiles/int3_hadamard.qmf"
+    },
+    {
+      "relative_path": "publication-staging/coder15-final/qmr-275-general.qmf",
+      "bytes": 530650960,
+      "sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb",
+      "canonical_preserved": "compressed-artifacts/genesis-coder15-general-1796933645/profiles/qmr-275.qmf"
+    },
+    {
+      "relative_path": "publication-staging/coder15-final/qmr-275-latex.qmf",
+      "bytes": 530649762,
+      "sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59",
+      "canonical_preserved": "compressed-artifacts/genesis-coder15-latex-1796937911/profiles/qmr-275.qmf"
+    },
+    {
+      "relative_path": "publication-staging/coder15-final/qmr-300-general.qmf",
+      "bytes": 578893650,
+      "sha256": "face02d0fd4ac33c28dfef74ae5e5652df2e3a4939c25ae299b42f07464f52a0",
+      "canonical_preserved": "compressed-artifacts/genesis-coder15-general-1796933645/profiles/qmr-300.qmf"
+    }
+  ],
+  "canonical_models_caches_unique_evidence_preserved": true,
+  "directories": [
+    {
+      "directory": "audit",
+      "files": 545,
+      "logical_bytes": 157598315
+    },
+    {
+      "directory": "benchmarks",
+      "files": 45,
+      "logical_bytes": 194919
+    },
+    {
+      "directory": "calibration-caches",
+      "files": 1,
+      "logical_bytes": 684
+    },
+    {
+      "directory": "checkpoints",
+      "files": 3,
+      "logical_bytes": 521741
+    },
+    {
+      "directory": "compressed-artifacts",
+      "files": 116,
+      "logical_bytes": 5850564225
+    },
+    {
+      "directory": "download-cache",
+      "files": 5,
+      "logical_bytes": 3293392
+    },
+    {
+      "directory": "publication-staging",
+      "files": 225,
+      "logical_bytes": 12283054
+    },
+    {
+      "directory": "repository",
+      "files": 621,
+      "logical_bytes": 32928829
+    },
+    {
+      "directory": "scratch",
+      "files": 66,
+      "logical_bytes": 32359046
+    },
+    {
+      "directory": "source-models",
+      "files": 9,
+      "logical_bytes": 3098972269
+    },
+    {
+      "directory": "tools",
+      "files": 196,
+      "logical_bytes": 91965848
+    }
+  ],
+  "total_directory_logical_bytes": 9280682322,
+  "drive_capacity": [
+    {
+      "drive": "C",
+      "free_bytes": 181979480064,
+      "used_bytes": 840009871360
+    },
+    {
+      "drive": "D",
+      "free_bytes": 559891800064,
+      "used_bytes": 464299560960
+    }
+  ],
+  "measured_at": "2026-12-10T17:17:20.086621-08:00",
+  "note": "Logical file lengths, not NTFS allocated space; drive deltas can include unrelated OS activity."
+}

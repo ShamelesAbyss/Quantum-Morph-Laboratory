@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "campaign": "PROJECT GENESIS",
+  "huggingface_user": "ShamelesAbyss",
+  "collection": {
+    "slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+    "items": [
+      "ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF"
+    ],
+    "item_scope": "New GENESIS repository only; full seven-repository inventory is hf-inventory-after.json"
+  },
+  "repositories": [
+    {
+      "repo_id": "ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF",
+      "url": "https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF",
+      "pinned_commit": "4bbaf6923f81fa54ffae6f21982c9e19a83db4b6",
+      "previous_pinned_commit": "b93ba35390fdefc0ba6ec1744a6be337622a4d78",
+      "private": false,
+      "base_model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+      "base_revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+      "license": "Apache-2.0",
+      "qmf_artifacts": [
+        {
+          "filename": "int3-general.qmf",
+          "size_bytes": 627748445,
+          "sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c",
+          "verified": true
+        },
+        {
+          "filename": "qmr-275-general.qmf",
+          "size_bytes": 530650960,
+          "sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb",
+          "verified": true
+        },
+        {
+          "filename": "qmr-275-latex.qmf",
+          "size_bytes": 530649762,
+          "sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59",
+          "verified": true
+        },
+        {
+          "filename": "qmr-300-general.qmf",
+          "size_bytes": 578893650,
+          "sha256": "face02d0fd4ac33c28dfef74ae5e5652df2e3a4939c25ae299b42f07464f52a0",
+          "verified": true
+        }
+      ],
+      "sidecars": [
+        {
+          "filename": "ATTRIBUTION.md",
+          "size_bytes": 525,
+          "sha256": "8abb09ada8e3f072605dca1437530ac338e185224ee73a0033948b3db8458344"
+        },
+        {
+          "filename": "coder15-preliminary-numerical.json",
+          "size_bytes": 3568,
+          "sha256": "4f3b12540492720ea73f7af8fd578a5b846cefb3159a733416762122358744c7"
+        },
+        {
+          "filename": "chat_template.jinja",
+          "size_bytes": 2507,
+          "sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+        },
+        {
+          "filename": "coder15-source-provenance.json",
+          "size_bytes": 1832,
+          "sha256": "46e4d473f5cfdd9cf6a3abaf11aeee727676cb560ba2baf1babb35cf06f6b0d6"
+        },
+        {
+          "filename": "coder15-evaluation-plan.json",
+          "size_bytes": 2122,
+          "sha256": "d88dbe61085789b9c59310ad00331a09959436bff55776895d15b9c5bc947d5e"
+        },
+        {
+          "filename": "config.json",
+          "size_bytes": 660,
+          "sha256": "88f9a17863c05fb313515d2ff74b1098e0c35579f99068e32beda00618508ae0"
+        },
+        {
+          "filename": "FINAL_RESULTS.json",
+          "size_bytes": 5079,
+          "sha256": "4424a96af2e71a049dcaf7ae514bd958e511384c1f13516f3c9dbfe82677e46f"
+        },
+        {
+          "filename": "generation_config.json",
+          "size_bytes": 242,
+          "sha256": "1a628a5775bc69cde01c6749a531150ca4d3189652c618a174f7077923acf3b1"
+        },
+        {
+          "filename": "LICENSE",
+          "size_bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+        },
+        {
+          "filename": "recovery-manifest.json",
+          "size_bytes": 2062,
+          "sha256": "c1ec042dad24f8c4b4ccb88500bf9f5c3a4a14cdaa2cee717db209fa04de67f5"
+        },
+        {
+          "filename": "README.md",
+          "size_bytes": 7556,
+          "sha256": "eef067691669e35a0b0051ad8a72d90f835599744b3e3623a3be94bd7fb1afd0"
+        },
+        {
+          "filename": "merges.txt",
+          "size_bytes": 1671839,
+          "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+        },
+        {
+          "filename": "RECOVERY.md",
+          "size_bytes": 7556,
+          "sha256": "eef067691669e35a0b0051ad8a72d90f835599744b3e3623a3be94bd7fb1afd0"
+        },
+        {
+          "filename": "runtime-config.json",
+          "size_bytes": 684,
+          "sha256": "7561b6e0a1a3263b9ccea171ab9f6482180453b9afc1b343a16f5bfb32afaf74"
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "size_bytes": 7305,
+          "sha256": "959e7f1d9a1b7641a6d6ce05ca97b75c7894fcb66cbe5a040406458fb1128ee4"
+        },
+        {
+          "filename": "SHA256SUMS.txt",
+          "size_bytes": 22438,
+          "sha256": "bfbdb2e460d7b4badde1e5a094a6419aff515d4f1f80451d3cde4c80db42c463"
+        },
+        {
+          "filename": "semantic-review.json",
+          "size_bytes": 16029,
+          "sha256": "43c2ad5712f33f36529b1f76eb913902993ab4b39223df6bca1d492db227c07a"
+        },
+        {
+          "filename": "UPSTREAM_README.md",
+          "size_bytes": 5258,
+          "sha256": "a8504fd3e1247c90e4fe640d84df963237134bf29db02b0de7d502eed6c93c33"
+        },
+        {
+          "filename": "vocab.json",
+          "size_bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        },
+        {
+          "filename": "tokenizer.json",
+          "size_bytes": 7031645,
+          "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+        }
+      ],
+      "totals": {
+        "qmf_count": 4,
+        "qmf_bytes": 2267942817
+      }
+    }
+  ],
+  "totals": {
+    "qmf_count": 4,
+    "qmf_bytes": 2267942817
+  },
+  "verified_at": "2026-12-10T17:15:41.6347753-08:00"
+}

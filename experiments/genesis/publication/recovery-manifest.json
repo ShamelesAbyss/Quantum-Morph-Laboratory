@@ -1,0 +1,50 @@
+{
+  "format": "genesis-recovery-v1",
+  "base_model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+  "base_revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+  "source_safetensors_bytes": 3087467144,
+  "source_safetensors_sha256": "c1b9b30e907950516ba3c646bdf570d8084c25a6410a0cdca80cf04b11bc13a8",
+  "qml_version": "0.11.0",
+  "native_source_commit": "787a3c85b8f33b99f8bfc3c8741bc19d0a2a90c9",
+  "evidence_checkpoint": "0ce2c53458c334b1d27855289c57d4630c8dbbe6",
+  "license": "Apache-2.0",
+  "artifacts": [
+    {
+      "filename": "int3-general.qmf",
+      "size_bytes": 627748445,
+      "sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c",
+      "effective_bpp": 3.253184573717599,
+      "calibration": "general",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "qmr-275-general.qmf",
+      "size_bytes": 530650960,
+      "sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb",
+      "effective_bpp": 2.749995688321354,
+      "calibration": "general",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "qmr-275-latex.qmf",
+      "size_bytes": 530649762,
+      "sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59",
+      "effective_bpp": 2.7499894799186886,
+      "calibration": "latex",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "qmr-300-general.qmf",
+      "size_bytes": 578893650,
+      "sha256": "face02d0fd4ac33c28dfef74ae5e5652df2e3a4939c25ae299b42f07464f52a0",
+      "effective_bpp": 3.000004073292567,
+      "calibration": "general",
+      "whole_file_crc32": "verified"
+    }
+  ],
+  "source_weights_included": false,
+  "original_config_preserved": true,
+  "runtime_context_override": 2048,
+  "calibration_caches": "retained locally; regenerate with provided native recipes and exact corpus identities",
+  "qmr300_task_evaluation": "completed: TITAN7/12 CHIMERA6/12 SCRIBE2/16,38/63; factorial2/6; interrupted TITAN log preserved, full suite rerun without recompression"
+}

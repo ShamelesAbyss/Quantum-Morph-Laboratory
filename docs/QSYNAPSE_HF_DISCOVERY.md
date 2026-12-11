@@ -1,6 +1,6 @@
 # Q-Synapse Hugging Face discovery
 
-**Status:** Implemented in the current unreleased v0.7.0 development tree; focused offline tests and a metadata-only public API smoke test passed on 2026-12-04. This is discovery and provenance metadata only. It does not download or execute model weights.
+**Historical implementation status:** Implemented during v0.7.0 development; included in stable v0.11.0; focused offline tests and a metadata-only public API smoke test passed on 2026-12-04. This is discovery and provenance metadata only. It does not download or execute model weights.
 
 ## API contract and safety boundary
 
@@ -21,6 +21,9 @@ The opt-in test `qml-serve::hub::tests::live_public_model_search_and_pinned_file
 Search is public, identifier-text search rather than semantic discovery. The current UI shows up to 20 results sorted by downloads, and the importer accepts only safe root-level `.qmf` files with verifiable LFS hashes and supported Q-Core sidecars. Gated/private repositories, authentication, pagination, alternate Hub endpoints, general artifact downloads and nested-QMF import are not implemented.
 
 ## Published Quantum Morph Laboratory Model Archives
+
+Current GENESIS inventory: seven repositories, 24 QMF files, 65,591,368,613 bytes. The [completed 1.5B model](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF) contains INT3, general QMR-300, general QMR-275 and LaTeX QMR-275. See experiments/genesis/hf-inventory-after.json for exact current pins; the older list below is historical.
+
 
 All validated QMF-v1 artifacts across PROJECT EVENT HORIZON (`v0.6.0`), PROJECT COLOSSUS (`v0.6.5`), PROJECT TITAN (`v0.8.0`), and PROJECT CHIMERA (`v0.9.0`) are publicly archived under the **`Quantum Morph Laboratory`** Hugging Face Collection ([collection link](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)), with machine-verified LFS SHA-256 digests and sidecar inventory recorded in [`experiments/cleanslate-archival-manifest.json`](../experiments/cleanslate-archival-manifest.json) and [`experiments/chimera-archival-manifest.json`](../experiments/chimera-archival-manifest.json):
 

@@ -49,6 +49,8 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 | **Native Desktop & CLI (`v0.11.0`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.11.0 Release Notes](docs/releases/v0.11.0.md) |
 | **Hugging Face QMF Collection (`20` Artifacts)** | Verified `24B`, `14B`, `7B` (`Apache-2.0`) and Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
+- `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.
+
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
 - `ShamelesAbyss/LFM2.5-8B-A1B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`3.21 GiB`), `qmr-225.qmf` (`2.22 GiB`) *(collapsed `qmr-175-v2.qmf` withheld)*
 - `ShamelesAbyss/LFM3-1.7B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`671.7 MiB`), `qmr-275.qmf` (`566.7 MiB`), `qmr-250.qmf` (`515.2 MiB`) *(sub-`2.50 bpp` loop failures withheld)*
@@ -112,7 +114,7 @@ No upstream Transformers parity, independent final holdout, broad coding score o
 TeX compilation was established. Historical native measurements remain intact.
 
 All four verified compressed artifacts are published in the native
-[model repository](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF).
+[model repository](docs/QSYNAPSE_HF_DISCOVERY.md).
 The official collection now contains seven model repositories, 24 QMF artifacts
 and exactly 65,591,368,613 QMF bytes; all prior twenty digests are unchanged.
 Exact sizes, hashes, numerical ratios, raw reports, checker counterexamples and

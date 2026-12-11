@@ -1,0 +1,1146 @@
+{
+  "repo_id": "ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF",
+  "pinned_commit": "4bbaf6923f81fa54ffae6f21982c9e19a83db4b6",
+  "anonymous_public_access": true,
+  "license": "apache-2.0",
+  "base_revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+  "base_model_relation": "quantized",
+  "qmf_artifacts": [
+    {
+      "filename": "int3-general.qmf",
+      "size_bytes": 627748445,
+      "sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c",
+      "anonymous_http_status": 200,
+      "authoritative_lfs_sha256_matches": true
+    },
+    {
+      "filename": "qmr-275-general.qmf",
+      "size_bytes": 530650960,
+      "sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb",
+      "anonymous_http_status": 200,
+      "authoritative_lfs_sha256_matches": true
+    },
+    {
+      "filename": "qmr-275-latex.qmf",
+      "size_bytes": 530649762,
+      "sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59",
+      "anonymous_http_status": 200,
+      "authoritative_lfs_sha256_matches": true
+    },
+    {
+      "filename": "qmr-300-general.qmf",
+      "size_bytes": 578893650,
+      "sha256": "face02d0fd4ac33c28dfef74ae5e5652df2e3a4939c25ae299b42f07464f52a0",
+      "anonymous_http_status": 200,
+      "authoritative_lfs_sha256_matches": true
+    }
+  ],
+  "metadata_readbacks": [
+    {
+      "path": "ATTRIBUTION.md",
+      "sha256": "8abb09ada8e3f072605dca1437530ac338e185224ee73a0033948b3db8458344",
+      "bytes": 525,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "coder15-preliminary-numerical.json",
+      "sha256": "4f3b12540492720ea73f7af8fd578a5b846cefb3159a733416762122358744c7",
+      "bytes": 3568,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "chat_template.jinja",
+      "sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+      "bytes": 2507,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "coder15-source-provenance.json",
+      "sha256": "46e4d473f5cfdd9cf6a3abaf11aeee727676cb560ba2baf1babb35cf06f6b0d6",
+      "bytes": 1832,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "coder15-evaluation-plan.json",
+      "sha256": "d88dbe61085789b9c59310ad00331a09959436bff55776895d15b9c5bc947d5e",
+      "bytes": 2122,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "config.json",
+      "sha256": "88f9a17863c05fb313515d2ff74b1098e0c35579f99068e32beda00618508ae0",
+      "bytes": 660,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "FINAL_RESULTS.json",
+      "sha256": "4424a96af2e71a049dcaf7ae514bd958e511384c1f13516f3c9dbfe82677e46f",
+      "bytes": 5079,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "generation_config.json",
+      "sha256": "1a628a5775bc69cde01c6749a531150ca4d3189652c618a174f7077923acf3b1",
+      "bytes": 242,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+      "bytes": 11343,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "recovery-manifest.json",
+      "sha256": "c1ec042dad24f8c4b4ccb88500bf9f5c3a4a14cdaa2cee717db209fa04de67f5",
+      "bytes": 2062,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "README.md",
+      "sha256": "eef067691669e35a0b0051ad8a72d90f835599744b3e3623a3be94bd7fb1afd0",
+      "bytes": 7556,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "merges.txt",
+      "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "bytes": 1671839,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "RECOVERY.md",
+      "sha256": "eef067691669e35a0b0051ad8a72d90f835599744b3e3623a3be94bd7fb1afd0",
+      "bytes": 7556,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "runtime-config.json",
+      "sha256": "7561b6e0a1a3263b9ccea171ab9f6482180453b9afc1b343a16f5bfb32afaf74",
+      "bytes": 684,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "tokenizer_config.json",
+      "sha256": "959e7f1d9a1b7641a6d6ce05ca97b75c7894fcb66cbe5a040406458fb1128ee4",
+      "bytes": 7305,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "SHA256SUMS.txt",
+      "sha256": "bfbdb2e460d7b4badde1e5a094a6419aff515d4f1f80451d3cde4c80db42c463",
+      "bytes": 22438,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "semantic-review.json",
+      "sha256": "43c2ad5712f33f36529b1f76eb913902993ab4b39223df6bca1d492db227c07a",
+      "bytes": 16029,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "UPSTREAM_README.md",
+      "sha256": "a8504fd3e1247c90e4fe640d84df963237134bf29db02b0de7d502eed6c93c33",
+      "bytes": 5258,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/offline-replay-verification.json",
+      "sha256": "7799e8e578f79be5f3686a9c69f1e8b0c17d68cbc33a94363e73d2a8261f16ad",
+      "bytes": 1078,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/exact-edit-review.json",
+      "sha256": "af6c67c0cc4b6ffbe948301ab23233cb62858c75413aab489024e0ca76376b15",
+      "bytes": 1515,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300-numerical.json",
+      "sha256": "13cb7980c17f3990310c55711d6f717e8eb3efe104264d5f888d1cfaa96faacc",
+      "bytes": 817,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "vocab.json",
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "bytes": 2776833,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "tokenizer.json",
+      "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "bytes": 7031645,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300-titan-partial.txt",
+      "sha256": "f2dfb1c6100eded6f7080ec499a5c543423e4a8f9365c06dd5e19deb7da9ab92",
+      "bytes": 864,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/results.json",
+      "sha256": "4424a96af2e71a049dcaf7ae514bd958e511384c1f13516f3c9dbfe82677e46f",
+      "bytes": 5079,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/calibration/general-provenance.json",
+      "sha256": "55faa42489fe97b129fc7d0e50d90f68cb1c3abfbf11fbb15e49ff40bc8faa62",
+      "bytes": 291,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/calibration/general.json",
+      "sha256": "0aed21d641953c10a7f84dfcf05bf72967a1a668763d3728b7e97c40f406751b",
+      "bytes": 900,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/bf16-reference-compiler-output.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/calibration/latex-provenance.json",
+      "sha256": "c83e30b2d8ef0591f9643c70ab5d5a35c33400ee9f23c9be775769bc41dd3198",
+      "bytes": 288,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/calibration/latex.json",
+      "sha256": "0a214a4d08c35d981619a1340c05a2eea786b7553a002153704f94737b474eab",
+      "bytes": 208,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/bf16-reference-factorial-provenance.json",
+      "sha256": "9f5e7e3ddeeb0a7b50adad8a5c6624c67fc4ae160fa6006dfc7da53f8829901f",
+      "bytes": 666,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/bf16-reference-functional-result.json",
+      "sha256": "505f777325f7eed1e3b3030f04158f780a73b7729ffceac40050a25702fe8ec5",
+      "bytes": 685,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/bf16-reference-factorial.rs",
+      "sha256": "38701dd523296663e64f956c333bcf35a178af4ad8ddf6e1990fc54d8dd6c769",
+      "bytes": 702,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/bf16-reference-test-stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/bf16-reference-test-output.txt",
+      "sha256": "53f1c4d5d34bd12c8b03598a7c532051d9d357eba44ee760032a933e93a171d6",
+      "bytes": 301,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/int3-general-compiler-output.txt",
+      "sha256": "de9ae91cbf2a2af073b6ba5b312f8861c764e39d272eb84c818bf11558d1222d",
+      "bytes": 79,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/int3-general-factorial-provenance.json",
+      "sha256": "fc6cde3b4631d2a02ba8957ebfc0af54c944b25d8ca53d2e57174db294ba11ca",
+      "bytes": 664,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/int3-general-functional-result.json",
+      "sha256": "7091b0b5d542f62faefb59c9f13b481be8d9245677656cc79e580276172cfcaa",
+      "bytes": 682,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/int3-general-factorial.rs",
+      "sha256": "38701dd523296663e64f956c333bcf35a178af4ad8ddf6e1990fc54d8dd6c769",
+      "bytes": 702,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/int3-general-test-stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/int3-general-test-output.txt",
+      "sha256": "53f1c4d5d34bd12c8b03598a7c532051d9d357eba44ee760032a933e93a171d6",
+      "bytes": 301,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-general-compiler-output.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-latex-compiler-output.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-general-factorial-provenance.json",
+      "sha256": "54431894ecebc7c62fbf95e075a140aee62731252b8eab4b04d8ef28960e1e96",
+      "bytes": 666,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-general-factorial.rs",
+      "sha256": "b244406f91a26dc527dcaea9a11a218bd925106150e8e1124ef181bb1802ca5a",
+      "bytes": 782,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-general-functional-result.json",
+      "sha256": "39908e4ec73609ee480520d90f2d36254db58ae414908845250b320397fba39e",
+      "bytes": 687,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-general-test-output.txt",
+      "sha256": "cd78bb6bb3425c93de82afdc3c1289c7db1e27c9f2f9474d826a9ebad3641f69",
+      "bytes": 437,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-general-test-stderr.txt",
+      "sha256": "c34ef4285a39e7902e4d46e9deda0cb42a1e3baca567ca909aa3a0d519019f55",
+      "bytes": 833,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-latex-test-stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr300-general-compiler-output.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-latex-factorial.rs",
+      "sha256": "fae446f2774f93fa2cc92d2479a059a42e0cef2c524e255e098c253a265efec5",
+      "bytes": 751,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-latex-factorial-provenance.json",
+      "sha256": "518fcfd67260432dd7211a49160f6a11154fd5fb41a32676027ae0a3141e83c1",
+      "bytes": 665,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-latex-functional-result.json",
+      "sha256": "48f4341c7eef238dc05d4a6622b330128533e9db36bc30f312ed29e715e95f6f",
+      "bytes": 683,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr275-latex-test-output.txt",
+      "sha256": "d38e7dd94ed72090091c5876a9948687516776c6f3a1b66e783db93bc5759e9c",
+      "bytes": 301,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr300-general-factorial-provenance.json",
+      "sha256": "3e9133d917f19cfca2c09ede2d0eea35ad48f2bb4dda234673523607695b57e2",
+      "bytes": 641,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr300-general-factorial.rs",
+      "sha256": "f0573d0ea61e7e720c360fa4e0e628feb48b2aad3d3c89baedd6044039717f03",
+      "bytes": 775,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr300-general-functional-result.json",
+      "sha256": "fc8da769ad729fe509fb2dbd9da49c8325622a3f8f4cc84934ab5602dce716b2",
+      "bytes": 687,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr300-general-test-output.txt",
+      "sha256": "cd78bb6bb3425c93de82afdc3c1289c7db1e27c9f2f9474d826a9ebad3641f69",
+      "bytes": 437,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/functional/qmr300-general-test-stderr.txt",
+      "sha256": "9a26822449c8a358b039e6f2e21a6c2dceee45e5bf70a6f873cec14d1d3c08bf",
+      "bytes": 832,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/export-int3__json.json",
+      "sha256": "37f12e304f0213ff2941b2442fbd9e697f8b3598ccd2ea435871f996fcca79db",
+      "bytes": 1328,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/export-qmr__json.json",
+      "sha256": "049054392340bd7fb73c9f735222bb75172f14ff5dfe979241c0dffcaf55e08f",
+      "bytes": 1310,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/int3_hadamard-chimera-suite-v1-run1.csv",
+      "sha256": "803877e42ebef57aaa5a5d0b24bb1309887936dd206d8ebdc659feca22f1a992",
+      "bytes": 2800,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/int3_hadamard-chimera-suite-v1-run1.json",
+      "sha256": "3ffaa53459c4f14de5e9f6c0fde3ba6bacb2d18493ab68e8c0b334fcfacfba01",
+      "bytes": 11891,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/int3_hadamard-scribe-suite-v1-run1.csv",
+      "sha256": "0325acb44254a2451e743f9b119dc7423271831c9071a1e85a1101d4a17fb003",
+      "bytes": 4376,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/int3_hadamard-titan-suite-v1-run1.csv",
+      "sha256": "50ada67ec5131546c8b0007e05fec6999d978b3a69e674d378d76bd96afbd901",
+      "bytes": 2708,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/int3_hadamard-scribe-suite-v1-run1.json",
+      "sha256": "769733ad6f3a474bc6a11a84191f4219d080473926a7412bf14e9df6daf0d461",
+      "bytes": 66551,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/int3_hadamard-titan-suite-v1-run1.json",
+      "sha256": "3d764a8585cf7209f35d0262b774d886808e2335716367fc735ba666feda7528",
+      "bytes": 13121,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/qmr-275-chimera-suite-v1-run1.csv",
+      "sha256": "e9595a4408db3eb80a424525956d7f1e4329e7d28b9960568b96513d8d9fc4a3",
+      "bytes": 2873,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/qmr-275-scribe-suite-v1-run1.csv",
+      "sha256": "a36e84b8fcd1ad96443ff3d1ffa27cd247bbd32d5534412d1fe430833b818976",
+      "bytes": 4306,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/qmr-275-chimera-suite-v1-run1.json",
+      "sha256": "a4c36f724759b245b43327a45fbfd26a466f337847cfdcc625b4bda5cca4d586",
+      "bytes": 12126,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/qmr-275-scribe-suite-v1-run1.json",
+      "sha256": "937e601cc6a45c964e3cc4d4419aff7b8823cdecf38222c949e1e31acb4e6634",
+      "bytes": 113198,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/qmr-275-titan-suite-v1-run1.csv",
+      "sha256": "36325a5ce5690d5cafb0b78afa759724196a652c7e83c27f5eb6738a6cf26eb6",
+      "bytes": 2708,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/qmr-275-titan-suite-v1-run1.json",
+      "sha256": "98468046a115ece4eb45c9a6ca8c4559f26d45de0e1363396e7b89d45bb91a4e",
+      "bytes": 12429,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-01.tex",
+      "sha256": "2b3b80fee485d5928a8570242e4c7e1529a113b3a7fc3ac6de1c05e48bd385f1",
+      "bytes": 827,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-02.tex",
+      "sha256": "695bef64785037c2d855620c4ecd478d462caf65fb7f3e13a8bcadc541b318ed",
+      "bytes": 96,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-03.tex",
+      "sha256": "51473703ed8bac6ab41fe24b69604d6079eb41c89b22a726c0e95e532679bb61",
+      "bytes": 154,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-04.tex",
+      "sha256": "5520c144e1ad40e834aeadcb681c23fa955e008d7801449c45751b07d94de278",
+      "bytes": 47,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-05.tex",
+      "sha256": "8e6c871e317f8893bfdb466490b700066d41aa83ade5ec33d591a10cec4b0e32",
+      "bytes": 16,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-06.tex",
+      "sha256": "c290f5ee5197c48e19b369e5e5f3f0ab8c27fa6378fb13f024f70455351f722a",
+      "bytes": 65,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-07.tex",
+      "sha256": "0b9a0aa2b82bb1e14a590e4a11914ff5a0704dc1f6822813f0dcd524ed75da9f",
+      "bytes": 138,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-08.tex",
+      "sha256": "4873d810a91d5f9d6486e7b9d0aaada7de789ee0f3da5cef1698222a2d5f9fab",
+      "bytes": 3679,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-09.tex",
+      "sha256": "c412219f581bb62000e5af87aeec2624de1ed990812e5296933fb8f8b659b951",
+      "bytes": 1014,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-10.tex",
+      "sha256": "42f67f772b8d3630284d15a9c9ef22eb68e64f5f68a9d5fc225328625fcaa240",
+      "bytes": 108,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-11.tex",
+      "sha256": "877d7c303656bc41abf2a40727f099904e4afcd0e3c0035d9be80cc768b8108b",
+      "bytes": 30,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-12.tex",
+      "sha256": "0ec591cc478e5ad9cbbb42ac7f947435004b9f2b963c5da39a4cf1441dbf98c1",
+      "bytes": 212,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-13.tex",
+      "sha256": "3769dc06f16dbaf93c3bb003848e3f3c278e817dc6c522221c1b07b813fc7b22",
+      "bytes": 176,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-15.tex",
+      "sha256": "57b847f307c35a07e8d3968bb3826e39a464d0eb03d1f1fb76e3d957ac5c73ca",
+      "bytes": 90,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-14.tex",
+      "sha256": "7d42544cbdba59215ad3ed6ef2a830025b9e332746c5662023d764b458e0849f",
+      "bytes": 196,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935182055116600-9128/SCRIBE-16.tex",
+      "sha256": "c702c9837d46dc221b85919cf3f8d377301cbb8abe2f975699a9df17e9e93d01",
+      "bytes": 52,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-01.tex",
+      "sha256": "204ff347f0fe333a22aea5a2de7e8f5d503568616305598f57fa60d31d603fae",
+      "bytes": 756,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-02.tex",
+      "sha256": "8c3bc3a82353b1475848d3bacfdb6e78a3ad2b06ec464fc1e32c2805d0a2a5ed",
+      "bytes": 1832,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-03.tex",
+      "sha256": "06b1a20abc3e9c195b702eeb4a0d26f4daa6ce1f0e9da990e4327eeb99a7cc2a",
+      "bytes": 154,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-04.tex",
+      "sha256": "ac5d665d2e34b3337ab63c996b041c415e3227feac7b62c3616333c64ddfd08e",
+      "bytes": 40,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-05.tex",
+      "sha256": "b394e9532b62415d8187156247cfe383f907b3b98c558da0d4baa8e2458e0dce",
+      "bytes": 44,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-06.tex",
+      "sha256": "234e4832c1d3a024d1e5ef3d71e22d2a3dc31ef6146fc98a59886ada762275cc",
+      "bytes": 54,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-07.tex",
+      "sha256": "47a74f4aabfb99480da930540293d59b6b26e8c4734e6531567d30de26ea13e5",
+      "bytes": 2050,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-08.tex",
+      "sha256": "af2c5f228a3496138a6b9a24b32e56f9c5d98114a65b362f7d019546a3845562",
+      "bytes": 2814,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-09.tex",
+      "sha256": "2e125148cfdace07f5dc0285c6232476898dd3d5ce6a8e889b5d2110cf4e517a",
+      "bytes": 471,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-10.tex",
+      "sha256": "42f67f772b8d3630284d15a9c9ef22eb68e64f5f68a9d5fc225328625fcaa240",
+      "bytes": 108,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-11.tex",
+      "sha256": "877d7c303656bc41abf2a40727f099904e4afcd0e3c0035d9be80cc768b8108b",
+      "bytes": 30,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-12.tex",
+      "sha256": "11e41af4a0675080f6697c125960ff1953b1b01fdbccf8859d4fe35dbc3f3424",
+      "bytes": 1607,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-13.tex",
+      "sha256": "7524da8d04d800a029e39f48d5e48f8ffee4fd880b2b99e9bb50f2cadf5cf2d4",
+      "bytes": 583,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-14.tex",
+      "sha256": "e2b4acdd34550987ba4c9c7a7df962ebbdf0ec6394c236fd17c1cf93bf2c0134",
+      "bytes": 779,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-15.tex",
+      "sha256": "70ce78142dc6887fd404a06ecac6c4d60699a1a7e4bd06b09185163fc1715223",
+      "bytes": 90,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/general/scribe-raw-1796935930689374800-41972/SCRIBE-16.tex",
+      "sha256": "35081a8cc0e76273d1d2cb81b31a8f22c875113d6fcbac555c1931d5d3c8f58f",
+      "bytes": 33,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/export-qmr__json.json",
+      "sha256": "0f56cedbf1f0422020af756a18bdc14ef9d0d1ce18886e4c5cb2b50a51a2aeb7",
+      "bytes": 1310,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/qmr-275-chimera-suite-v1-run1.csv",
+      "sha256": "d4578e8e0a1fde834e850c3116d20242fab4347c3c2be957e6444408b473bd9a",
+      "bytes": 2889,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/qmr-275-chimera-suite-v1-run1.json",
+      "sha256": "4a59144d1a0cef8780ed06dcc1f62356bd15abccbd7176b80ae7e21f6d0705c3",
+      "bytes": 12308,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/qmr-275-scribe-suite-v1-run1.csv",
+      "sha256": "d3e54a5a9663c8f23a37438f5cb95c20c2830da975c9828e70c9d6874151c1eb",
+      "bytes": 4204,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/qmr-275-scribe-suite-v1-run1.json",
+      "sha256": "2e3f7e196cec10939b04d9cd945f2a7a21b3fb42f22be07a1b4adcf4cef6f149",
+      "bytes": 49595,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/qmr-275-titan-suite-v1-run1.csv",
+      "sha256": "ad12b5d7be6d5abf9d3a1a7578df5cc22f1d34b7030b0fc913ced96d6ee2340c",
+      "bytes": 2717,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/qmr-275-titan-suite-v1-run1.json",
+      "sha256": "b9a2a0a51ae84e267e732709c092c9184d397a0562cd4506f72ca788cbc6c5d3",
+      "bytes": 12145,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-01.tex",
+      "sha256": "3932e38002e4dbd761201e982624c4fb6cc19193e4fe61e78dd53747eae395de",
+      "bytes": 1015,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-02.tex",
+      "sha256": "1abc32a455b20b63102f0d98d990fa9a1869c99e36ae1931ced9002b733903fa",
+      "bytes": 334,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-03.tex",
+      "sha256": "e3f1ddf42ecb73c5b5cfcb5c2ba2fe1436565c11bd1706bc4af358b9ba0ee4e1",
+      "bytes": 221,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-04.tex",
+      "sha256": "bf97d49ccc907d13d81b2020a3dad246d548a64ef48d273363ca5dc3f678fa35",
+      "bytes": 87,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-05.tex",
+      "sha256": "3a938f0d52502f4e1075eccbb7ceae97833148ce0d201fd8ac0617d54f48e3f3",
+      "bytes": 15,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-06.tex",
+      "sha256": "234e4832c1d3a024d1e5ef3d71e22d2a3dc31ef6146fc98a59886ada762275cc",
+      "bytes": 54,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-07.tex",
+      "sha256": "d666844d88dde11a1770c10bd6db53443a64a89a161f068c013f607d77b83326",
+      "bytes": 132,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-08.tex",
+      "sha256": "89d76b8d751514502601d1ec707221378541b5e5236333539258e4b8b9378613",
+      "bytes": 110,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-09.tex",
+      "sha256": "d0fafc5e15467b2207ded3c3f181ac66b7451b6344f00dbcdf66d9bfbe091c96",
+      "bytes": 183,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-10.tex",
+      "sha256": "7d9c4fefad4f1c0476236d530077f46ae3b7126217650768373a2a8d51d110f9",
+      "bytes": 107,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-11.tex",
+      "sha256": "661045f8ef721e9b9196cb079723603376bf140a9ddc518e64e4ba3a063a7e3e",
+      "bytes": 42,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-12.tex",
+      "sha256": "384934d42d416e5bda14924249170bd6d4abd5e178b1b5a07664614e8b7a3ba4",
+      "bytes": 189,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-13.tex",
+      "sha256": "ed957fc89ce7d552cad8265c5627a90f21becd385f6bc1792b7e98de2bffc017",
+      "bytes": 370,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-14.tex",
+      "sha256": "367b23b249f7d2dd850480aa19baf06884b426611ca928257e1bb4276ac9639f",
+      "bytes": 383,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-15.tex",
+      "sha256": "06454d2ba029e7826d1a76f4056380763ab3722383f4514d5c3f4f0c3272a32c",
+      "bytes": 87,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/latex/scribe-raw-1796939112236069000-35248/SCRIBE-16.tex",
+      "sha256": "125fbab9ccc50654c2fe7f2facd95df630ea411cfd961c4484bd18a397c665c6",
+      "bytes": 31,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/chimera-suite-v1.csv",
+      "sha256": "572181b2c0426caf6aac81100dc42f55d9948a4dc9771046ccb785638d49e6fc",
+      "bytes": 2845,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/chimera-suite-v1.json",
+      "sha256": "408594fdee9d18a2f4f7f797dd87c883e8f04db0bc80ffe3502da8ee3bc18b25",
+      "bytes": 11820,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/export-chimera__json.json",
+      "sha256": "251fa3732157fe5aa72cb49e15f24b3f838b270fd17dd35aad2109ffd9254eb4",
+      "bytes": 406,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/export-scribe__json.json",
+      "sha256": "3daa0d92c6082d4582965c1bb326d95c0b2028cc5a0498506450b53b6ba69e87",
+      "bytes": 405,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/export-titan__json.json",
+      "sha256": "9512cfedd440534a66580a4f44ea1ce3cd53c77ec1325f5c0e218aeebac340fe",
+      "bytes": 404,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-suite-v1.csv",
+      "sha256": "be6d06f3e026832446f3215c978665cb318af2b43345f3534a244b70b99580a8",
+      "bytes": 4309,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/titan-suite-v1.csv",
+      "sha256": "48db36547df52aac317fd6b0a9f9789f008c12ed3391eada145caeba3ebb6945",
+      "bytes": 2704,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-suite-v1.json",
+      "sha256": "426d23ddc1b646443b33c8a74fda874886d27ca7ffd2f30e2b9d3bb4a3ec87fc",
+      "bytes": 54053,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/titan-suite-v1.json",
+      "sha256": "9d45ec0e3471fe21d1ed6d8da4a613a9047a0126ab2724e66f9277f2cd78426f",
+      "bytes": 12158,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-01.tex",
+      "sha256": "f5f3648596e6afad5bae896c916d6fbcf2e2aa188cb41de0910efff64b07e02b",
+      "bytes": 812,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-02.tex",
+      "sha256": "d5af7470d4a8b91e1ff031f783a5264cb9972c9176d386a9dba95fd92f72ce1d",
+      "bytes": 98,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-03.tex",
+      "sha256": "83d4a201ba739ffbb9b9d5b3a125d86ea145e1ca046d8ac9861f33fdce0bfbc4",
+      "bytes": 135,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-05.tex",
+      "sha256": "3a938f0d52502f4e1075eccbb7ceae97833148ce0d201fd8ac0617d54f48e3f3",
+      "bytes": 15,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-04.tex",
+      "sha256": "ecd4be44d6a7a354cd37da1913e1c062a388da1df5d19db32ff1d8ca59900c35",
+      "bytes": 42,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-06.tex",
+      "sha256": "c290f5ee5197c48e19b369e5e5f3f0ab8c27fa6378fb13f024f70455351f722a",
+      "bytes": 65,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-07.tex",
+      "sha256": "f6ec62c6da6c2913816ee1611e58d5e3bd32119f22f6edebb2676af67be4e53e",
+      "bytes": 139,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-08.tex",
+      "sha256": "e1564b95d60c4887fdb0efc3455d948f1c9a4673d0b1429952c20f1887cc842a",
+      "bytes": 706,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-09.tex",
+      "sha256": "7114ea4f33691a6b408d2acb760d5e8a47665a25769b1858dc4f41fc73b3da1b",
+      "bytes": 1046,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-11.tex",
+      "sha256": "877d7c303656bc41abf2a40727f099904e4afcd0e3c0035d9be80cc768b8108b",
+      "bytes": 30,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-10.tex",
+      "sha256": "7d9c4fefad4f1c0476236d530077f46ae3b7126217650768373a2a8d51d110f9",
+      "bytes": 107,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-12.tex",
+      "sha256": "caec498326f5dc43329d776d40ad1ec06d9b03c55e92b2b7206451b41d648193",
+      "bytes": 278,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-13.tex",
+      "sha256": "94a11cfdf783a2bbd64919fdbf96c90d4b92f237c3baf7f7adaad840ac92a0de",
+      "bytes": 230,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-14.tex",
+      "sha256": "8e870f19d0a3f69f35580d4f1e9d7457060decbd3a4ea5cb2626198c98a6e189",
+      "bytes": 181,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-16.tex",
+      "sha256": "7257cb5cb29288629caf71136990ed28b039015ea3b82d60e1a8b97294e2bcce",
+      "bytes": 45,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/original-bf16/scribe-raw-1796937610640377200-5608/SCRIBE-15.tex",
+      "sha256": "3d9cc0c72cda2ef5c122cef6082f48904e61d8cf875ec9853f76c1b406175a07",
+      "bytes": 273,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/chimera-suite-v1.csv",
+      "sha256": "7b43a321e831c029f7272cf4bd050cfeac73a7e39cf931cd8088947247e68892",
+      "bytes": 2774,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/chimera-suite-v1.json",
+      "sha256": "348673faa908d8b6851b568aca4f68c49e2934336e2b1348d75d2896e1295455",
+      "bytes": 11933,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/export-chimera__json.json",
+      "sha256": "c18145904ff4d5b34d4d20012471e3ce22a1958e58a77338dbf3a5630e0a8b78",
+      "bytes": 406,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/export-scribe__json.json",
+      "sha256": "a3beef2d89c155ec7325ab570f6a51239b7d39ae610d1ae3ed60505809a4f9ed",
+      "bytes": 405,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/export-titan__json.json",
+      "sha256": "b14ec1a9674c92f741122c0fb80361d2b09793e9474f569372fdc56e5d431ba3",
+      "bytes": 404,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-suite-v1.csv",
+      "sha256": "331d5864cdf951e7da1ac88895404a7057ebb47d3dd93eba450144521ee7cbdd",
+      "bytes": 4199,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-suite-v1.json",
+      "sha256": "939078e40de2be2f7911783ee4eb7cb139435d276bf08c5d064b1c3222c77995",
+      "bytes": 56532,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/titan-suite-v1.csv",
+      "sha256": "f45732608deaa324f5d701247d578deafadcc99d4aa8d0b207243edeb02515ed",
+      "bytes": 2649,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/titan-suite-v1.json",
+      "sha256": "bba33843a8f5f484bc02e1877e9608e2ecc5a6639cc9c248a08faadc2171a19c",
+      "bytes": 16916,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-01.tex",
+      "sha256": "e85d6b7e3ee9537a9eae7fcc6a5552e6cc4992cce9a48420e4b6d8b6ccc9fd21",
+      "bytes": 809,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-03.tex",
+      "sha256": "b5390b9068ace688b56e1ea60ef39e293f4faed7d0590d280f23e74cd44086cb",
+      "bytes": 138,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-02.tex",
+      "sha256": "1f49253ac76f601705202d4bc9ac5de789c85e02e15c204bb28454400a2f885b",
+      "bytes": 121,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-04.tex",
+      "sha256": "8ec340a6a3b219fc79b33accad06f728806027efeffdbb77dac61b989827a88d",
+      "bytes": 44,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-05.tex",
+      "sha256": "3a938f0d52502f4e1075eccbb7ceae97833148ce0d201fd8ac0617d54f48e3f3",
+      "bytes": 15,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-06.tex",
+      "sha256": "c290f5ee5197c48e19b369e5e5f3f0ab8c27fa6378fb13f024f70455351f722a",
+      "bytes": 65,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-07.tex",
+      "sha256": "2540ad2b8cd7397251f6e795312d6ecea292638bd1cf91b2761732606b9cdde9",
+      "bytes": 156,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-09.tex",
+      "sha256": "3b0b798663a3bfe45563890038371c94e394c25efc4448d2a71a14c6a17ed985",
+      "bytes": 1304,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-08.tex",
+      "sha256": "e5eb2784b002ff23e250861ba30c93bb2f373f3d90768e2b1f06692e5c1f6e46",
+      "bytes": 539,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-10.tex",
+      "sha256": "42f67f772b8d3630284d15a9c9ef22eb68e64f5f68a9d5fc225328625fcaa240",
+      "bytes": 108,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-11.tex",
+      "sha256": "877d7c303656bc41abf2a40727f099904e4afcd0e3c0035d9be80cc768b8108b",
+      "bytes": 30,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-12.tex",
+      "sha256": "316ca928569825e8825a06627fe2545f2552ca782db8079c7b9106e8bb757830",
+      "bytes": 215,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-13.tex",
+      "sha256": "346bac350d2bbd3e453d7ee1a48255384f8c8467d8f0dddb20918f82c11e56b6",
+      "bytes": 134,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-14.tex",
+      "sha256": "bb4d0b97b06d9f7f8d3c4f11c7b2a878bf8dece1ba556835cea0f66597421c0b",
+      "bytes": 717,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-15.tex",
+      "sha256": "7a80ca759f4baa36ff22c9d1c438ba5cca7d62f299691b61fdd9bf7fd93319ca",
+      "bytes": 122,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "benchmarks/qmr300/scribe-raw-1796950762908853900-42012/SCRIBE-16.tex",
+      "sha256": "ae82927e1152be458dddc8b83b60a71149871498f7a726e745837226c8ccd999",
+      "bytes": 37,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "calibration/general-provenance.json",
+      "sha256": "55faa42489fe97b129fc7d0e50d90f68cb1c3abfbf11fbb15e49ff40bc8faa62",
+      "bytes": 291,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "calibration/general.json",
+      "sha256": "0aed21d641953c10a7f84dfcf05bf72967a1a668763d3728b7e97c40f406751b",
+      "bytes": 900,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "calibration/latex-provenance.json",
+      "sha256": "c83e30b2d8ef0591f9643c70ab5d5a35c33400ee9f23c9be775769bc41dd3198",
+      "bytes": 288,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "reproduction/general-campaign.json",
+      "sha256": "d54ae1e1224fc30368c0d251366f79ab11d0d74c0fa0d1fae44e8ef504e6d3f5",
+      "bytes": 949,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "calibration/latex.json",
+      "sha256": "0a214a4d08c35d981619a1340c05a2eea786b7553a002153704f94737b474eab",
+      "bytes": 208,
+      "anonymous_readback_verified": true
+    },
+    {
+      "path": "reproduction/latex-campaign.json",
+      "sha256": "062d3a0b68e029925a6e5d6ef9f7305901a677987ae3d62158e08c0dad09f84d",
+      "bytes": 932,
+      "anonymous_readback_verified": true
+    }
+  ],
+  "metadata_count": 184,
+  "verified_at": "2026-12-10T17:15:41.6347753-08:00"
+}

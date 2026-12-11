@@ -1,0 +1,10 @@
+Loading qmr-300 (3.000 complete bpp, 0.54 GiB) with backend=gpu-hybrid...
+  [ 1/12] sarah_reasoning_json         FAIL | 11.98 tok/s | 233 tok | invalid JSON: expected ident at line 1 column 22
+  [ 2/12] arithmetic_17x24             FAIL | 14.74 tok/s | 4 tok | expected exact integer 408, got "336"
+  [ 3/12] factual_recall_au            PASS | 12.41 tok/s | 20 tok | ok
+  [ 4/12] logic_syllogism              FAIL |  4.68 tok/s | 1024 tok | degenerative 3-gram repetition detected
+  [ 5/12] strict_json_records          PASS | 10.22 tok/s | 33 tok | ok
+  [ 6/12] instruction_constraint_no_x  PASS | 12.10 tok/s | 17 tok | ok
+  [ 7/12] python_is_prime              PASS |  7.93 tok/s | 62 tok | ok
+  [ 8/12] python_sum_range_debug       PASS |  8.45 tok/s | 64 tok | ok
+  [ 9/12] reading_comprehension_crates FAIL | 11.36 tok/s | 10 tok | missing 'Maya'

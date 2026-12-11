@@ -1,6 +1,6 @@
 {
   "method": "Non-executing rubric review of unchanged native outputs; not blinded, independent human review, compiler execution or a proof of mathematical correctness.",
-  "status": "BF16, INT3 general and QMR-275 general reviewed; LaTeX and exploratory QMR-300 pending",
+  "status": "All five representations reviewed; all three matched suites complete; partial first TITAN log retained separately.",
   "int3_general": {
     "titan_observations": [
       {
@@ -315,5 +315,33 @@
       }
     ]
   },
-  "supplementary_compiled_probe": "See coder15/functional: reviewed pure Rust factorial only, six bounded inputs, 30-second guard, no general code runner and no TeX execution. Native heuristic scores remain unchanged."
+  "supplementary_compiled_probe": "See coder15/functional: reviewed pure Rust factorial only, six bounded inputs, 30-second guard, no general code runner and no TeX execution. Native heuristic scores remain unchanged.",
+  "qmr275_latex": {
+    "native_scores": "TITAN5/12; CHIMERA3/12; SCRIBE2/16 tasks,42/63 literal checks,zero capped cases",
+    "observations": [
+      "Correct Taylor coefficients/remainder, but unrequested prose and wrong requested environment.",
+      "Product-rule derivative omits x^3 cos(x): mathematical failure.",
+      "Exact heading-only edit restored and six compiled factorial inputs pass.",
+      "Correct table data including RK4 0.001, but unrequested fences.",
+      "Unrepaired list ending, invalid bibliography command, incomplete scientific note and lost complete-document edit remain.",
+      "No fine-tuning;53-token corpus versus196-token general corpus prevents causal domain attribution."
+    ]
+  },
+  "qmr300_general": {
+    "native_scores": "TITAN7/12; CHIMERA6/12; SCRIBE2/16 tasks,38/63 checks,zero SCRIBE caps; one TITAN repetition loop",
+    "coding": "Sum-range debugging and aggregate native scores improve over general QMR275, but factorial still uses1..n and fails4/6 compiled inputs. Native checker pass remains a false positive.",
+    "scribe": [
+      "Energy expression present but document lacks begin document and uses unsupported abstract placement; unrequested prose/fences.",
+      "Taylor coefficients and O(h^3) correct; equivalent notation/fences fail literal constraints.",
+      "Requested matrix and integral1/3 correct with equivalent pmatrix notation; fences.",
+      "Environment mismatch unrepaired in04; fraction repair05 is exact.",
+      "List content06 repaired but fenced. Table07 changes RK4 to0.01 and adds an extra backslash.",
+      "Bibliography08 malformed and does not use requested self-contained environment; scientific-note09 adds prose and generic sections.",
+      "Exact edit10 fails because of an extra leading backslash despite native pass;11 returns only added sentence.",
+      "Booktabs12 uses incorrect class, columns and rules; nested list13 has only one outer item.",
+      "Derivative14 wrong:3x^2 sin(x)+3x^2 cos(x), rather than x^3 in the second term.",
+      "Repair15 misses amsmath and changes to align-star; macro16 is incorrectly named/formatted and wrapped in backticks."
+    ],
+    "conclusion": "Better observed general-suite proxy tradeoff than QMR275, but no dependable coding, mathematics or exact-editing competence established."
+  }
 }

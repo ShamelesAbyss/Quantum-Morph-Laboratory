@@ -1,0 +1,23 @@
+{
+  "profile": "qmr300-general",
+  "method": "Reviewed unchanged generated Rust function; six bounded u64 inputs, separate from native heuristic scoring",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "harness_sha256": "f0573d0ea61e7e720c360fa4e0e628feb48b2aad3d3c89baedd6044039717f03",
+  "compiler_exit_code": 0,
+  "reused_identical_compiled_harness": false,
+  "inputs": [
+    0,
+    1,
+    2,
+    5,
+    10,
+    20
+  ],
+  "timeout_seconds": 30,
+  "native_checker_score_unchanged": true,
+  "status": "completed",
+  "test_exit_code": 101,
+  "passed": 2,
+  "failed": 4,
+  "binary_sha256": "99c5e32b59a712970818eb57bb6018b611ec44ddbd879771012e71edd6aa8ec0"
+}

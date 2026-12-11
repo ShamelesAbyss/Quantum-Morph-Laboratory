@@ -1,0 +1,32 @@
+[
+  {
+    "report": "general/int3_hadamard-scribe-suite-v1-run1.json",
+    "raw_files": 16,
+    "all_replay_counts_match": true,
+    "spec_sha256": "3bb9f39bceec23e0b6476f533286b8b1f21b2589ae21aaf2859c300150bef6e0"
+  },
+  {
+    "report": "general/qmr-275-scribe-suite-v1-run1.json",
+    "raw_files": 16,
+    "all_replay_counts_match": true,
+    "spec_sha256": "3bb9f39bceec23e0b6476f533286b8b1f21b2589ae21aaf2859c300150bef6e0"
+  },
+  {
+    "report": "original-bf16/scribe-suite-v1.json",
+    "raw_files": 16,
+    "all_replay_counts_match": true,
+    "spec_sha256": "3bb9f39bceec23e0b6476f533286b8b1f21b2589ae21aaf2859c300150bef6e0"
+  },
+  {
+    "report": "latex/qmr-275-scribe-suite-v1-run1.json",
+    "raw_files": 16,
+    "all_replay_counts_match": true,
+    "spec_sha256": "3bb9f39bceec23e0b6476f533286b8b1f21b2589ae21aaf2859c300150bef6e0"
+  },
+  {
+    "report": "qmr300/scribe-suite-v1.json",
+    "raw_files": 16,
+    "all_replay_counts_match": true,
+    "spec_sha256": "3bb9f39bceec23e0b6476f533286b8b1f21b2589ae21aaf2859c300150bef6e0"
+  }
+]

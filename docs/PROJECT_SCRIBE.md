@@ -1,3 +1,52 @@
+## GENESIS final campaign results — 2026-12-10
+
+All five representations completed TITAN Suite v1, CHIMERA Suite v1 and SCRIBE
+Suite v1: 200 native cases and 80 preserved SCRIBE raw outputs. QMR-300 was not
+recompressed. Its interrupted TITAN log is preserved separately; only that
+incomplete suite was rerun in full, followed by the outstanding two suites.
+
+| Representation | Bytes | Complete bpp | TITAN /12 | CHIMERA /12 | SCRIBE tasks /16 | Literal checks /63 | Factorial inputs /6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| BF16 reference | 3087774447 | 16.001792 | 8 | 7 | 2 | 44 | 6 |
+| INT3 general | 627748445 | 3.253185 | 7 | 7 | 1 | 38 | 6 |
+| QMR300 general | 578893650 | 3.000004 | 7 | 6 | 2 | 38 | 2 |
+| QMR275 general | 530650960 | 2.749996 | 5 | 4 | 1 | 30 | 2 |
+| QMR275 LaTeX | 530649762 | 2.749989 | 5 | 3 | 2 | 42 | 6 |
+
+
+Settings: stable QML 0.11.0, Windows 11, i9-14900HX, RTX 4070 Laptop/Vulkan,
+GPU-hybrid (197 resident linear operators, zero linear CPU fallbacks), INT8 KV,
+context 2048, greedy decoding, maximum 1024 tokens, ten logical CPU affinity.
+Native heuristic and literal scores do not measure retained intelligence or
+mathematical correctness. One run per representation; timing is exploratory.
+
+INT3 is the quality reference. QMR-300 improves general QMR-275's TITAN/CHIMERA
+scores from 5/4 to 7/6 for 48,242,690 additional bytes (9.1%); it is 7.8% smaller
+than INT3. This is the best general-task QMR tradeoff in this pilot, not evidence
+of a dependable programming assistant. Both general QMRs fail four of six compiled
+factorial inputs despite a native checker pass. QMR-300 also emits a wrong
+product-rule derivative and an extra backslash in exact editing, and loops once
+in TITAN. LaTeX QMR is an experimental calibration study, not a trained specialist.
+Its 53-token calibration versus 196 general tokens confounds causal domain claims.
+No upstream Transformers parity, independent final holdout, broad coding score or
+TeX compilation was established. Historical native measurements remain intact.
+
+All four verified compressed artifacts are published in the native
+[model repository](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF).
+The official collection now contains seven model repositories, 24 QMF artifacts
+and exactly 65,591,368,613 QMF bytes; all prior twenty digests are unchanged.
+Exact sizes, hashes, numerical ratios, raw reports, checker counterexamples and
+compiled probes are in experiments/genesis/coder15. No new application release
+or application implementation change was required. Four evidence integration
+guards passed full Windows/Linux CI on d1d6933 (run 48654795236).
+
+Continuation is PAUSED. The next candidate is Qwen3-4B-Instruct-2507, metadata only,
+subject to explicit owner authorization and compatibility/resource preflight.
+Do not acquire it or start another campaign. Future mathematical and engineering
+requests are recorded in docs/research/PROJECT_AXIOM_INVESTIGATIONS.md.
+
+## Preserved earlier campaign checkpoints (historical)
+
 # PROJECT SCRIBE — LaTeX specialization status
 
 **Current GENESIS study (2026-12-10):** The owner selected the pinned 1.5B Coder

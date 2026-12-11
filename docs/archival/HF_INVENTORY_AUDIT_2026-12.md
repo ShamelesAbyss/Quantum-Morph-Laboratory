@@ -106,8 +106,8 @@ historical checksum filenames remain as matching aliases. Existing licenses,
 attribution and all weights are retained. Original cards/sidecars are preserved
 privately and through immutable Hub history. Missing memorials were added;
 existing memorial wording was retained with the required final section heading.
-Obsolete `qml pull`/`qml run` examples were removed in favor of current native
-recovery commands. No generic Transformers/GGUF library compatibility is implied;
+Registry-oriented `qml pull`/`qml run` examples were replaced by explicit local-file
+recovery commands; the registry commands remain supported. No generic Transformers/GGUF library compatibility is implied;
 an unsupported Hub `library_name` was not invented.
 
 Fifteen CHIMERA benchmark JSON files now replace only their three local artifact,

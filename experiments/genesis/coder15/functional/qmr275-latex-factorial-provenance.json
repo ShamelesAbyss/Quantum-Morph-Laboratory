@@ -1,0 +1,17 @@
+{
+  "profile": "qmr275-latex",
+  "native_case": "chimera_rust_factorial",
+  "native_passed": true,
+  "method": "Unchanged function extracted from the single fenced Rust block, manually reviewed as pure bounded factorial code. Execution is a separate later probe, not a rescoring of the frozen suite.",
+  "extracted_function_sha256": "460e7dafae9ac8be0e66c9ef1e68b139ce549bacc913b12a622f11d33ac1f38f",
+  "harness_sha256": "fae446f2774f93fa2cc92d2479a059a42e0cef2c524e255e098c253a265efec5",
+  "inputs": [
+    0,
+    1,
+    2,
+    5,
+    10,
+    20
+  ],
+  "execution": "completed; six bounded inputs, result and raw compiler/test outputs preserved"
+}

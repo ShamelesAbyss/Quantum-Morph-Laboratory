@@ -1,6 +1,8 @@
 # Changelog
 
-## PROJECT GENESIS — model research in progress (2026-12-10)
+All five matched representations are complete; all four compressed variants are public. See [final handoff](docs/handoffs/PROJECT-GENESIS.md) for results, verification and limitations. Earlier entries below preserve intermediate checkpoints.
+
+## PROJECT GENESIS — completed model campaign (2026-12-10)
 
 Software remains v0.11.0. Established independent campaign storage, permanent
 operations coordination and pinned first-model admission after bounded GPU smoke.

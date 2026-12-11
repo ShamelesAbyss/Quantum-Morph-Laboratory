@@ -1,0 +1,181 @@
+{
+  "format": "genesis-collection-inventory-v1",
+  "collection_slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+  "anonymous": true,
+  "model_repositories": 7,
+  "qmf_count": 24,
+  "qmf_bytes": 65591368613,
+  "all_prior_twenty_artifacts_unchanged": true,
+  "repositories": [
+    {
+      "repo_id": "ShamelesAbyss/Mistral-Small-24B-Instruct-2501-QMF",
+      "pinned_commit": "db49ee97beb3dac82c0502efb511a8beb8c57be5",
+      "private": false,
+      "artifacts": [
+        {
+          "filename": "mistral-small-24b-int3.qmf",
+          "size_bytes": 9577896449,
+          "sha256": "cde0cd178108e8af17ea919e4b6c30c0181112428c63c2776e8663e445be130a"
+        },
+        {
+          "filename": "mistral-small-24b-qmr225.qmf",
+          "size_bytes": 6629728780,
+          "sha256": "e6b9f547c77625b67d3271fc45e1492d1b57b24bfffa887079f037b741bef79f"
+        },
+        {
+          "filename": "mistral-small-24b-qmr275.qmf",
+          "size_bytes": 8103008906,
+          "sha256": "12494de5a59333f30f4219513c201fa4b56ce1fbc119d2a4769f76d85a27407b"
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/Qwen2.5-Coder-14B-Instruct-QMF",
+      "pinned_commit": "c0fc01a11baf484875ee80027344a3401598f4f4",
+      "private": false,
+      "artifacts": [
+        {
+          "filename": "int2.qmf",
+          "size_bytes": 4157361402,
+          "sha256": "8b583c51208b88d4951dc805ee603e113ca9cccf0e6e84332d3ae49a50071171"
+        },
+        {
+          "filename": "int3.qmf",
+          "size_bytes": 6003510569,
+          "sha256": "181e5c6afa8cf1af9399b44212b9d8bc1e4be6e2c6a278d88616fed5e475a5c3"
+        },
+        {
+          "filename": "qmr200.qmf",
+          "size_bytes": 3692505269,
+          "sha256": "5bd92f17d64d6085181ef3ace2af7e0078a0f494e73c63e4af678f963c2b2cd1"
+        },
+        {
+          "filename": "qwen25-14b-qmr175-v2.qmf",
+          "size_bytes": 3230839644,
+          "sha256": "d44efbd8b3fcd34f56c53547f041e57ce9250750884e5f6a78b76bc925130517"
+        },
+        {
+          "filename": "qwen25-14b-qmr190.qmf",
+          "size_bytes": 3507740623,
+          "sha256": "74a889ee286282301246a25cbd86d9bd2cbbf0aaa9572a789af376c3e8ead33f"
+        },
+        {
+          "filename": "qwen25-14b-qmr200-v2.qmf",
+          "size_bytes": 3692454204,
+          "sha256": "8d01f8646fd1d00eb63654ba648729c6068b556793768c82d5091298ed829780"
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/Qwen2.5-7B-Instruct-QMF",
+      "pinned_commit": "401c4cb6ae284fc908482ca2b906fe2a71451798",
+      "private": false,
+      "artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 3095137370,
+          "sha256": "15d42f7b69442a83e666f09e16023c53c7c82d93ac51e1eeb104c6ebfb77a26e"
+        },
+        {
+          "filename": "qmr-175.qmf",
+          "size_bytes": 1665902309,
+          "sha256": "2b07754cd7875012df5224ca1def8b67b7121b32cc0836906b66362119947ce0"
+        },
+        {
+          "filename": "qmr-200.qmf",
+          "size_bytes": 1903872891,
+          "sha256": "dbcf864a66736c5aae97b85f78eaab59c9d30d6b91b57b41f6b90c1e138594a1"
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/LFM2.5-350M-QMF",
+      "pinned_commit": "bdb562b58c2a05f2b5d8df6ecda300d42abb7769",
+      "private": false,
+      "artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 144286004,
+          "sha256": "2c5289d650e24c6977641500d725a62083997bab6ec9d6d075ba7703bd96d82d"
+        },
+        {
+          "filename": "qmr-275.qmf",
+          "size_bytes": 121847897,
+          "sha256": "6123e4b5a836e506240c04d51e5672c9eaf1e45133225d05e68fb3dd0ce2b644"
+        },
+        {
+          "filename": "qmr-300.qmf",
+          "size_bytes": 132914351,
+          "sha256": "261b3e6b35a6638da34b54a1429054a44c04994c43b5ea40c7041e9b21a65c19"
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/LFM3-1.7B-QMF",
+      "pinned_commit": "0ff5632d1f8ed36f1c499de6f75dc123ab51ceed",
+      "private": false,
+      "artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 704368568,
+          "sha256": "4e080c75d377e15f3dced4bbe41f229ad9d8f2b1e357598c180e0af51767e1a8"
+        },
+        {
+          "filename": "qmr-250.qmf",
+          "size_bytes": 540240386,
+          "sha256": "22caa5962b0ba72915c25669cbbcb52d01f521d275e5cfb3f94ca0f9b762d335"
+        },
+        {
+          "filename": "qmr-275.qmf",
+          "size_bytes": 594266330,
+          "sha256": "76087ff4eddb28a4e8b095f26d44a85fa262c5981062cc3220b29fa1ac89bdd3"
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/LFM2.5-8B-A1B-QMF",
+      "pinned_commit": "9f108e4c9e7e158b7609cc266e7bba00c66f5d2c",
+      "private": false,
+      "artifacts": [
+        {
+          "filename": "int3_hadamard.qmf",
+          "size_bytes": 3443965550,
+          "sha256": "9c548035390bc02865402662cb8494ba9658a782f2493d704203c22df319da9f"
+        },
+        {
+          "filename": "qmr-225.qmf",
+          "size_bytes": 2381578294,
+          "sha256": "34dd4d284fa8e94777020f831365b3dd5a4a0538dda6c40db57c346b0fa7a0dd"
+        }
+      ]
+    },
+    {
+      "repo_id": "ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF",
+      "pinned_commit": "b93ba35390fdefc0ba6ec1744a6be337622a4d78",
+      "private": false,
+      "artifacts": [
+        {
+          "filename": "int3-general.qmf",
+          "size_bytes": 627748445,
+          "sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c"
+        },
+        {
+          "filename": "qmr-275-general.qmf",
+          "size_bytes": 530650960,
+          "sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb"
+        },
+        {
+          "filename": "qmr-275-latex.qmf",
+          "size_bytes": 530649762,
+          "sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59"
+        },
+        {
+          "filename": "qmr-300-general.qmf",
+          "size_bytes": 578893650,
+          "sha256": "face02d0fd4ac33c28dfef74ae5e5652df2e3a4939c25ae299b42f07464f52a0"
+        }
+      ]
+    }
+  ],
+  "verified_at": "2026-12-10T16:53:55.1784762-08:00"
+}

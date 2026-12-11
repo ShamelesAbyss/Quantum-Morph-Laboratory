@@ -1,0 +1,142 @@
+{
+  "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+  "source_revision": "2e1fd397ee46e1388853d2af2c993145b0f1098a",
+  "native_version": "0.11.0",
+  "context": 2048,
+  "max_generated_tokens": 1024,
+  "kv_cache": "int8",
+  "backend": "gpu-hybrid",
+  "scores_are": "native heuristic/structural proxies, not retained intelligence",
+  "recommendation": "INT3 is the quality reference. QMR300 is the strongest general-task QMR tradeoff on these native fixtures (7/12 TITAN,6/12 CHIMERA) with7.8% smaller size than INT3, but fails4/6 factorial inputs and mathematical/editing cases. LaTeX-QMR is an experimental calibration study, not a specialist.",
+  "profiles": [
+    {
+      "profile": "BF16 reference",
+      "bytes": 3087774447,
+      "sha256": "2de39d26c12562131f218e24ea21b85fb54e8f019d1b5093e32305f304ad724b",
+      "effective_bpp": 16.001792243547158,
+      "titan": 8,
+      "chimera": 7,
+      "scribe_tasks": 2,
+      "scribe_checks": 44,
+      "scribe_capped": 0,
+      "titan_loops": 0,
+      "factorial_passed": 6,
+      "factorial_total": 6,
+      "mean_titan_decode_tokens_per_second": 10.978317940574629,
+      "status": "completed"
+    },
+    {
+      "profile": "INT3 general",
+      "bytes": 627748445,
+      "sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c",
+      "effective_bpp": 3.253184573717599,
+      "titan": 7,
+      "chimera": 7,
+      "scribe_tasks": 1,
+      "scribe_checks": 38,
+      "scribe_capped": 1,
+      "titan_loops": 0,
+      "factorial_passed": 6,
+      "factorial_total": 6,
+      "mean_titan_decode_tokens_per_second": 11.287208737972607,
+      "status": "completed"
+    },
+    {
+      "profile": "QMR300 general",
+      "bytes": 578893650,
+      "sha256": "face02d0fd4ac33c28dfef74ae5e5652df2e3a4939c25ae299b42f07464f52a0",
+      "effective_bpp": 3.000004073292567,
+      "titan": 7,
+      "chimera": 6,
+      "scribe_tasks": 2,
+      "scribe_checks": 38,
+      "scribe_capped": 0,
+      "titan_loops": 1,
+      "factorial_passed": 2,
+      "factorial_total": 6,
+      "mean_titan_decode_tokens_per_second": 9.764610548066162,
+      "status": "completed"
+    },
+    {
+      "profile": "QMR275 general",
+      "bytes": 530650960,
+      "sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb",
+      "effective_bpp": 2.749995688321354,
+      "titan": 5,
+      "chimera": 4,
+      "scribe_tasks": 1,
+      "scribe_checks": 30,
+      "scribe_capped": 4,
+      "titan_loops": 0,
+      "factorial_passed": 2,
+      "factorial_total": 6,
+      "mean_titan_decode_tokens_per_second": 10.008812558021868,
+      "status": "completed"
+    },
+    {
+      "profile": "QMR275 LaTeX",
+      "bytes": 530649762,
+      "sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59",
+      "effective_bpp": 2.7499894799186886,
+      "titan": 5,
+      "chimera": 3,
+      "scribe_tasks": 2,
+      "scribe_checks": 42,
+      "scribe_capped": 0,
+      "titan_loops": 0,
+      "factorial_passed": 6,
+      "factorial_total": 6,
+      "mean_titan_decode_tokens_per_second": 11.564478335607154,
+      "status": "completed"
+    }
+  ],
+  "compressed_artifacts": [
+    {
+      "filename": "int3-general.qmf",
+      "size_bytes": 627748445,
+      "sha256": "fcbba757f2f22280347d33e538e4a27ecd2388932070b2824f3ecbdfde228b2c",
+      "effective_bpp": 3.253184573717599,
+      "calibration": "general",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "qmr-275-general.qmf",
+      "size_bytes": 530650960,
+      "sha256": "01230504839a16aa946f4ca1657e84c064c2089820fda755e8f2ad11bcd215fb",
+      "effective_bpp": 2.749995688321354,
+      "calibration": "general",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "qmr-275-latex.qmf",
+      "size_bytes": 530649762,
+      "sha256": "de5a582807f4edbff4058ff1cd6d2f38a93f1ce82a45d9850f555371938b9c59",
+      "effective_bpp": 2.7499894799186886,
+      "calibration": "latex",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "qmr-300-general.qmf",
+      "size_bytes": 578893650,
+      "sha256": "face02d0fd4ac33c28dfef74ae5e5652df2e3a4939c25ae299b42f07464f52a0",
+      "effective_bpp": 3.000004073292567,
+      "calibration": "general",
+      "whole_file_crc32": "verified"
+    }
+  ],
+  "calibration": {
+    "general_documents": 6,
+    "general_tokens": 196,
+    "latex_documents": 4,
+    "latex_tokens": 53,
+    "token_matched": false
+  },
+  "limitations": [
+    "One greedy pass per representation; no statistical superiority claim.",
+    "Native BF16 control, not independent Transformers parity.",
+    "No TeX or Python execution; narrow reviewed Rust probe only.",
+    "QMR300 post-hoc less-aggressive profile; no fresh final holdout.",
+    "All native checker scores and raw outputs preserved."
+  ],
+  "closure": "All five representations completed all three matched suites. Interrupted TITAN log preserved separately; QMR300 artifact was not recompressed."
+}

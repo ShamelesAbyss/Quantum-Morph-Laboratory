@@ -1,0 +1,21 @@
+
+thread 'tests::factorial_10' (38908) panicked at experiments/genesis/coder15/functional/qmr300-general-factorial.rs:28:25:
+assertion `left == right` failed
+  left: 362880
+ right: 3628800
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'tests::factorial_2' (41500) panicked at experiments/genesis/coder15/functional/qmr300-general-factorial.rs:24:24:
+assertion `left == right` failed
+  left: 1
+ right: 2
+
+thread 'tests::factorial_20' (43064) panicked at experiments/genesis/coder15/functional/qmr300-general-factorial.rs:30:25:
+assertion `left == right` failed
+  left: 121645100408832000
+ right: 2432902008176640000
+
+thread 'tests::factorial_5' (6324) panicked at experiments/genesis/coder15/functional/qmr300-general-factorial.rs:26:24:
+assertion `left == right` failed
+  left: 24
+ right: 120

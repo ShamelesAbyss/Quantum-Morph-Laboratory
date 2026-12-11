@@ -17,7 +17,7 @@
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
   <img src="assets/badges/platforms.svg" alt="Windows and Linux x64"/>
-  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="20 Verified QMF Models on Hugging Face"/></a>
+  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="24 Verified QMF Models on Hugging Face"/></a>
 </p>
 
 <p>
@@ -78,24 +78,54 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 
 All measurements below were recorded natively on **Intel Core i9-14900HX · 32 GB RAM · NVIDIA RTX 4070 Laptop GPU (`7.76 GiB` VRAM, Vulkan)** under deterministic greedy evaluation (`titan-suite-v1`, `n = 12`, `temperature = 0.0`, `kv = int8`, `context = 2048` unless noted). Complete BPP includes all payload codes, scales, mins, manifests, and per-blob/whole-file CRC-32 overhead.
 
-**PROJECT GENESIS is running on the stable v0.11.0 engine.** The first campaign
-uses pinned Qwen2.5-Coder-1.5B-Instruct with INT3 and QMR-275, followed by a
-general-versus-LaTeX calibration comparison. Original BF16 source identity and
-bounded physical-GPU smoke checks passed. Initial native heuristic scores are
-BF16 8/12 on TITAN and 7/12 on CHIMERA, INT3 7/12 on both, versus QMR-275 5/12
-and 4/12. SCRIBE all-check task proxies are 2/16, 1/16 and 1/16 respectively;
-the LaTeX comparison remains active. These small fixtures do not
-establish general coding reliability or quantify retained intelligence.
-The native SCRIBE runner is implemented: its frozen 16 tasks and 63 literal
-checks measure structure, not mathematical correctness. Calibration is not
-training, and no LaTeX-specialist claim is made. See the
-[GENESIS evidence ledger](docs/research/PROJECT_GENESIS_LEDGER.md).
+**PROJECT GENESIS — completed model campaign (2026-12-10).**
 
-**Archive verification, 2026-12-10:** six public HF repositories retain all 20
-QMF files (63,323,425,796 bytes) with unchanged SHA-256 digests. Verified metadata
-updates add quantized provenance, native recovery and canonical checksums,
-including Mistral's pinned original generation/template sidecars. See the
-[archive remediation evidence](docs/archival/HF_INVENTORY_AUDIT_2026-12.md#genesis-remediation--2026-12-10).
+All five representations completed TITAN Suite v1, CHIMERA Suite v1 and SCRIBE
+Suite v1: 200 native cases and 80 preserved SCRIBE raw outputs. QMR-300 was not
+recompressed. Its interrupted TITAN log is preserved separately; only that
+incomplete suite was rerun in full, followed by the outstanding two suites.
+
+| Representation | Bytes | Complete bpp | TITAN /12 | CHIMERA /12 | SCRIBE tasks /16 | Literal checks /63 | Factorial inputs /6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| BF16 reference | 3087774447 | 16.001792 | 8 | 7 | 2 | 44 | 6 |
+| INT3 general | 627748445 | 3.253185 | 7 | 7 | 1 | 38 | 6 |
+| QMR300 general | 578893650 | 3.000004 | 7 | 6 | 2 | 38 | 2 |
+| QMR275 general | 530650960 | 2.749996 | 5 | 4 | 1 | 30 | 2 |
+| QMR275 LaTeX | 530649762 | 2.749989 | 5 | 3 | 2 | 42 | 6 |
+
+
+Settings: stable QML 0.11.0, Windows 11, i9-14900HX, RTX 4070 Laptop/Vulkan,
+GPU-hybrid (197 resident linear operators, zero linear CPU fallbacks), INT8 KV,
+context 2048, greedy decoding, maximum 1024 tokens, ten logical CPU affinity.
+Native heuristic and literal scores do not measure retained intelligence or
+mathematical correctness. One run per representation; timing is exploratory.
+
+INT3 is the quality reference. QMR-300 improves general QMR-275's TITAN/CHIMERA
+scores from 5/4 to 7/6 for 48,242,690 additional bytes (9.1%); it is 7.8% smaller
+than INT3. This is the best general-task QMR tradeoff in this pilot, not evidence
+of a dependable programming assistant. Both general QMRs fail four of six compiled
+factorial inputs despite a native checker pass. QMR-300 also emits a wrong
+product-rule derivative and an extra backslash in exact editing, and loops once
+in TITAN. LaTeX QMR is an experimental calibration study, not a trained specialist.
+Its 53-token calibration versus 196 general tokens confounds causal domain claims.
+No upstream Transformers parity, independent final holdout, broad coding score or
+TeX compilation was established. Historical native measurements remain intact.
+
+All four verified compressed artifacts are published in the native
+[model repository](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF).
+The official collection now contains seven model repositories, 24 QMF artifacts
+and exactly 65,591,368,613 QMF bytes; all prior twenty digests are unchanged.
+Exact sizes, hashes, numerical ratios, raw reports, checker counterexamples and
+compiled probes are in experiments/genesis/coder15. No new application release
+or application implementation change was required. Four evidence integration
+guards passed full Windows/Linux CI on d1d6933 (run 48654795236).
+
+Continuation is PAUSED. The next candidate is Qwen3-4B-Instruct-2507, metadata only,
+subject to explicit owner authorization and compatibility/resource preflight.
+Do not acquire it or start another campaign. Future mathematical and engineering
+requests are recorded in docs/research/PROJECT_AXIOM_INVESTIGATIONS.md.
+
+![GENESIS measured compression sizes](assets/charts/chart-genesis-coder15.png)
 
 <p align="center">
   <img src="assets/charts/chart-14b-frontier.svg" alt="14B Sub-2-Bit Compression Frontier: Complete BPP vs Pass Rate and Artifact Size vs Decode Throughput" width="100%"/>

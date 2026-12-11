@@ -1,5 +1,7 @@
 # v0.11.0 | PROJECT ASCENSION
 
+GENESIS model research is complete: five matched evaluations and four public QMF variants. See [final research handoff](docs/handoffs/PROJECT-GENESIS.md). Stable application remains v0.11.0; no additional software release.
+
 The [version-specific release notes](docs/releases/v0.11.0.md) cover the frozen SCRIBE runner, local LaTeX editor, isolated Linux compiler, multi-suite campaigns, CLI compatibility check, calibration corpora and CPU/MoE changes. Compiled packages and checksums are distributed through [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases).
 
 SCRIBE structural scores do not measure scientific correctness. At the ASCENSION

@@ -1,0 +1,30 @@
+# PROJECT AXIOM — investigation requests, not started
+
+Prepared for Perplexity's future owner-authorized assignment from the GENESIS
+Qwen2.5-Coder-1.5B study. Founder attribution remains exclusively ShamelesAbyss.
+These requests do not authorize another model, compression run or application
+milestone. Preserve frozen v1 scores and historical outputs.
+
+| Priority | Observed evidence | Requested investigation and acceptance evidence |
+|---|---|---|
+| 1: Checker validity | General QMR-275's factorial passes CHIMERA but uses `1..n`; the compiled function passes only 2/6 bounded inputs, versus BF16/INT3/LaTeX-QMR 6/6. Fenced JSON and seven planets can pass nominally stricter requests. | Version future checker improvements; retain v1 results. Add safely isolated executable checks, exact count/format contracts and negative fixtures. Do not reinterpret old scores as corrected accuracy. |
+| 1: Exact scientific editing | SCRIBE-10 passes native checks for all four completed representations, but exact untrimmed comparison fails INT3/general QMR because of an extra backslash. | Distinguish literal proxies, full-source preservation and semantics. Test single-character changes, added wrappers, reordered text and unchanged numeric/equation regions. |
+| 1: Mathematical fidelity | BF16/INT3 have correct product-rule derivatives; general/LaTeX QMR-275 produce wrong derivatives. General QMR-275's Taylor output runs to 1024 tokens; LaTeX-QMR restores coefficients but remains instruction-inaccurate. | Examine per-role/per-layer distortion and tied embedding/output sensitivity without replacing algorithms. Validate on a fresh frozen mathematical holdout, with supported isolated compilation where available and independent semantic checks. |
+| 2: Calibration controls | General corpus: six documents/196 tokens; LaTeX: four/53. Literal checks improve 30→42 and caps fall 4→0, while CHIMERA falls 4→3 and numerical PPL ratio worsens 1.232→1.430. | Token/document-budget-matched, rights-cleared calibration controls; repeat seeds/hardware where relevant. Separate corpus, sample-count and allocation effects. Calibration is not training or specialization. |
+| 2: Fidelity versus behavior | Composite numerical fidelity and top-1 agreement do not establish correct generated code or mathematics. | Keep perplexity, agreement, distortion, task contracts, executable correctness and semantic review separate. Avoid retained-intelligence terminology and unsupported aggregate rankings. |
+| 2: QMR precision tradeoff | QMR-300 increases complete size from about 530.65 MB to 578.89 MB; numerical PPL ratio improves to 1.156. Behavioral comparison must use its completed final reports, not the interrupted nine-case log. | Analyze completed matched results with actual counterexamples; account for post-hoc profile selection and one greedy pass. No new bit-allocation algorithm is authorized here. |
+| 2: Resource propagation | Native campaign forwards max-workers to ladder, but not benchmark Rayon environment; context override is forwarded to benchmarks rather than ladder. GENESIS used inherited ten-logical-CPU affinity and a derived context-only config. | Focused explicit propagation and regression coverage if authorized; preserve original config and cache identity. Report actual backend/routing, scheduling and context. |
+| 2: Durable interruption | Stopping the orchestration wrapper also stopped the current TITAN child; its partial log survived but no completed report existed. | Durable run-specific per-case output and graceful cancellation/flush contracts. Incomplete runs must never receive completed-suite scores. Keep old logs and avoid overwrite on resume. |
+| 3: Timing interpretation | Ladder sample/evaluation timing and benchmark decode-only timing measure different work; one-run values vary with routing, output length and machine activity. | Audit definitions before any throughput correction; matched repeat measurements, TTFT/prefill/decode separation and clear uncertainty. No performance superiority is established by this pilot. |
+
+Evidence: [GENESIS ledger](PROJECT_GENESIS_LEDGER.md),
+[raw reports and compiled probes](../../experiments/genesis/coder15),
+[semantic review](../../experiments/genesis/semantic-review.json) and
+[exact edit check](../../experiments/genesis/coder15/exact-edit-review.json).
+
+Future portfolio continuation remains **Qwen/Qwen3-4B-Instruct-2507**, subject to
+fresh compatibility/resource/license preflight and explicit owner authorization.
+No weights for that candidate were acquired. Independent Transformers parity,
+matched 14B SCRIBE comparison, broad coding benchmarks, blinded human review and
+Windows isolated TeX remain unmeasured/deferred. The Liquid 24B incident remains
+unresolved; this small-model campaign does not close it or authorize a retry.

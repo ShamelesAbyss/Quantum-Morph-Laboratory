@@ -1,0 +1,8 @@
+{
+  "file": "scribe-suite-v1.json",
+  "original_sha256": "7ff922eb657dbcce7daae3ab8d5fa4a3cbd2ba6825161e9aa47b683d0c8e88bb",
+  "publication_sha256": "939078e40de2be2f7911783ee4eb7cb139435d276bf08c5d064b1c3222c77995",
+  "raw_response_strings_unchanged": true,
+  "summary_unchanged": true,
+  "change": "Local absolute path fields replaced by portable artifact/sidecar/raw-output references only."
+}

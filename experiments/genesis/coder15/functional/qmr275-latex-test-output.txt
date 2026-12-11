@@ -1,0 +1,11 @@
+
+running 6 tests
+test tests::factorial_0 ... ok
+test tests::factorial_1 ... ok
+test tests::factorial_10 ... ok
+test tests::factorial_2 ... ok
+test tests::factorial_20 ... ok
+test tests::factorial_5 ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

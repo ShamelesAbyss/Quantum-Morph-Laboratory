@@ -1,0 +1,22 @@
+[
+  {
+    "label": "QMR-300_GPTQ",
+    "target_bpp": 3.0,
+    "complete_qmf_bytes": 578893650,
+    "complete_qmf_bpp": 3.000004073292567,
+    "vram_weight_mib": 551.4361724853516,
+    "gpu_resident_ops": 197,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 9.5369861352658,
+    "generation_tok_per_sec": 4.950618814975325,
+    "ref_perplexity": 9.85651635212002,
+    "cand_perplexity": 11.394415106935329,
+    "perplexity_ratio": 1.1560286311993513,
+    "mean_logit_kl": 0.27707426916814676,
+    "top1_agreement": 0.8057142857142857,
+    "final_layer_cosine": 0.9698078398943261,
+    "composite_numerical_fidelity_pct": 83.53723821045153,
+    "catastrophic_failure": false,
+    "sample_output": "Binary search is an efficient algorithm for searching through a sorted array. It divides the array in half and"
+  }
+]

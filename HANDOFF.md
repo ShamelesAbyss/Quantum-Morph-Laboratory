@@ -1,3 +1,5 @@
+Final reproduction/continuation instructions: [GENESIS reproduction](docs/research/GENESIS_REPRODUCTION.md). No jobs are running; telemetry has stopped.
+
 ## Final archival verification and pause
 
 Hugging Face final revision: 4bbaf6923f81fa54ffae6f21982c9e19a83db4b6. Anonymous public checks

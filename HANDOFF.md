@@ -382,3 +382,5 @@ All 12 validated QMF-v1 artifacts (`14B`, `24B`, `7B`) were archived to Hugging 
 1. **Untied-Embedding Aware QMR Bit Allocation:** Add explicit vocab-table budget weighting (`lm_head` + `embed_tokens` consume `1.34B` parameters on 24B models with `131K` vocab) so `QMR-225`/`QMR-250` on large untied architectures avoids starving mid-stack MLP/attention matrices down to 2-bit.
 2. **Async CPU↔GPU Split-Resident Prefetch & Batched Layer Transfer:** Optimize `Split-Resident` CPU operator layers (`28/40` to `34/40` on 8 GiB VRAM) to raise `24B QMR-275` throughput beyond `0.73 tok/s`.
 3. **Fresh `Qwen3-32B` QMR Campaign (`D:` / Cloud / Desktop):** Re-fetch `Qwen/Qwen3-32B` on demand (cleanly reclaimed during OPERATION CLEANSLATE) and forge bounded checkpointed proprietary QMR variants once 32B runtime optimization begins.
+
+Final archival correction: publication snapshots also use binary Git attributes, preserving exact remote SHA-256 identities across Windows/Linux checkouts. No model or application implementation changed.

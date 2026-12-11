@@ -4,3 +4,6 @@ experiments/scribe-suite-v1.json text eol=lf
 # Native GENESIS reports and raw UTF-8 are hash-addressed evidence, not prose.
 # Preserve exact bytes on Windows and Linux; never convert their line endings.
 experiments/genesis/coder15/** -text
+
+# Preserve independently verified Hugging Face publication snapshots byte-for-byte.
+experiments/genesis/publication/** -text

@@ -67,6 +67,8 @@ struct HfTokenizerJson {
     added_tokens: Vec<HfAddedToken>,
     #[serde(default)]
     pre_tokenizer: Option<serde_json::Value>,
+    #[serde(default)]
+    normalizer: Option<serde_json::Value>,
     model: HfModel,
 }
 
@@ -106,6 +108,8 @@ pub struct BpeTokenizer {
     byte_to_char: [char; 256],
     char_to_byte: HashMap<char, u8>,
     split_individual_digits: bool,
+    qwen2_split: bool,
+    normalize_nfc: bool,
     bos_token_id: Option<u32>,
     eos_token_id: Option<u32>,
 }
@@ -179,17 +183,23 @@ impl BpeTokenizer {
         }
 
         let split_individual_digits = detect_individual_digits(parsed.pre_tokenizer.as_ref());
+        let qwen2_split = detect_qwen2_split(parsed.pre_tokenizer.as_ref());
+        let normalize_nfc = parsed.normalizer.as_ref().is_some_and(|normalizer| {
+            normalizer.get("type").and_then(|kind| kind.as_str()) == Some("NFC")
+        });
         let (byte_to_char, char_to_byte) = gpt2_byte_unicode_tables();
 
         let bos_token_id = vocab
-            .get("<|im_start|>")
+            .get("<｜begin▁of▁sentence｜>")
+            .or_else(|| vocab.get("<|im_start|>"))
             .or_else(|| vocab.get("<|startoftext|>"))
             .or_else(|| vocab.get("<|begin_of_text|>"))
             .or_else(|| vocab.get("<s>"))
             .or_else(|| vocab.get("<|endoftext|>"))
             .copied();
         let eos_token_id = vocab
-            .get("<|im_end|>")
+            .get("<｜end▁of▁sentence｜>")
+            .or_else(|| vocab.get("<|im_end|>"))
             .or_else(|| vocab.get("<|end_of_text|>"))
             .or_else(|| vocab.get("</s>"))
             .or_else(|| vocab.get("<|endoftext|>"))
@@ -204,6 +214,8 @@ impl BpeTokenizer {
             byte_to_char,
             char_to_byte,
             split_individual_digits,
+            qwen2_split,
+            normalize_nfc,
             bos_token_id,
             eos_token_id,
         })
@@ -239,6 +251,21 @@ impl BpeTokenizer {
         self.vocab.contains_key("<|im_start|>") && self.vocab.contains_key("<|im_end|>")
     }
 
+    /// Detect the explicit DeepSeek-R1 conversation and reasoning markers.
+    /// This does not infer a template from the architecture or the model name.
+    pub fn supports_deepseek_chat(&self) -> bool {
+        [
+            "<｜begin▁of▁sentence｜>",
+            "<｜end▁of▁sentence｜>",
+            "<｜User｜>",
+            "<｜Assistant｜>",
+            "<think>",
+            "</think>",
+        ]
+        .iter()
+        .all(|marker| self.vocab.contains_key(*marker))
+    }
+
     /// Returns true if this tokenizer uses Liquid `<|startoftext|>` prefix with ChatML markers.
     pub fn supports_liquid_chat(&self) -> bool {
         self.vocab.contains_key("<|startoftext|>") && self.supports_chatml()
@@ -256,7 +283,14 @@ impl BpeTokenizer {
 
     /// Formats a system + user prompt into ChatML, Liquid ChatML (`<|startoftext|>`), or Mistral `[INST]`.
     pub fn format_chat_prompt(&self, system: Option<&str>, user_prompt: &str) -> String {
-        if self.supports_chatml() {
+        if self.supports_deepseek_chat() {
+            // The pinned upstream template supplies no default system message
+            // and prefills the opening reasoning marker before generation.
+            format!(
+                "<｜begin▁of▁sentence｜>{}<｜User｜>{user_prompt}<｜Assistant｜><think>\n",
+                system.unwrap_or("")
+            )
+        } else if self.supports_chatml() {
             let prefix = if self.supports_liquid_chat() {
                 "<|startoftext|>"
             } else {
@@ -286,6 +320,12 @@ impl BpeTokenizer {
 
     /// Encodes a UTF-8 string into token IDs, honoring added/special tokens.
     pub fn encode(&self, text: &str) -> Vec<u32> {
+        let normalized = if self.normalize_nfc {
+            icu_normalizer::ComposingNormalizer::new_nfc().normalize(text)
+        } else {
+            std::borrow::Cow::Borrowed(text)
+        };
+        let text = normalized.as_ref();
         let mut ids = Vec::new();
         let mut cursor = 0usize;
 
@@ -330,7 +370,12 @@ impl BpeTokenizer {
     }
 
     fn encode_plain_segment(&self, segment: &str, out: &mut Vec<u32>) {
-        for piece in pretokenize_gpt2(segment, self.split_individual_digits) {
+        let pieces = if self.qwen2_split {
+            pretokenize_qwen2(segment)
+        } else {
+            pretokenize_gpt2(segment, self.split_individual_digits)
+        };
+        for piece in pieces {
             let encoded_piece: String = piece
                 .as_bytes()
                 .iter()
@@ -534,10 +579,143 @@ fn detect_individual_digits(pre_tokenizer: Option<&serde_json::Value>) -> bool {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
     }
+    if detect_qwen2_split(Some(val)) {
+        return true;
+    }
     if let Some(list) = val.get("pretokenizers").and_then(|v| v.as_array()) {
         return list.iter().any(|item| detect_individual_digits(Some(item)));
     }
     false
+}
+
+fn detect_qwen2_split(pre_tokenizer: Option<&serde_json::Value>) -> bool {
+    const PATTERN: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
+    let Some(val) = pre_tokenizer else {
+        return false;
+    };
+    if val.get("type").and_then(|v| v.as_str()) == Some("Split")
+        && val.get("behavior").and_then(|v| v.as_str()) == Some("Isolated")
+        && val.get("invert").and_then(|v| v.as_bool()) == Some(false)
+        && val.pointer("/pattern/Regex").and_then(|v| v.as_str()) == Some(PATTERN)
+    {
+        return true;
+    }
+    val.get("pretokenizers")
+        .and_then(|v| v.as_array())
+        .is_some_and(|nodes| nodes.iter().any(|node| detect_qwen2_split(Some(node))))
+}
+
+/// Ordered manual implementation of the explicitly recognized Qwen2 Split regex.
+/// Unlike GPT-2 it attaches one non-letter/number prefix to letters, splits all
+/// numeric characters, folds contraction case, and groups newline suffixes.
+fn pretokenize_qwen2(input: &str) -> Vec<&str> {
+    use icu_properties::{
+        CodePointMapData,
+        props::{GeneralCategory, GeneralCategoryGroup},
+    };
+    let categories = CodePointMapData::<GeneralCategory>::new();
+    let letter = |c| GeneralCategoryGroup::Letter.contains(categories.get(c));
+    let number = |c| GeneralCategoryGroup::Number.contains(categories.get(c));
+    let consume = |start: usize, predicate: &dyn Fn(char) -> bool| {
+        let mut end = start;
+        for c in input[start..].chars() {
+            if !predicate(c) {
+                break;
+            }
+            end += c.len_utf8();
+        }
+        end
+    };
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    while start < input.len() {
+        let rest = &input[start..];
+        let mut contraction = None;
+        for pattern in ["'s", "'t", "'re", "'ve", "'m", "'ll", "'d"] {
+            let mut chars = rest.chars();
+            let mut bytes = 0;
+            let mut matches = true;
+            for expected in pattern.chars() {
+                match chars.next() {
+                    Some(actual)
+                        if actual.to_ascii_lowercase() == expected
+                            || (actual == 'ſ' && expected == 's') =>
+                    {
+                        bytes += actual.len_utf8()
+                    }
+                    _ => {
+                        matches = false;
+                        break;
+                    }
+                }
+            }
+            if matches {
+                contraction = Some(bytes);
+                break;
+            }
+        }
+        if let Some(bytes) = contraction {
+            pieces.push(&input[start..start + bytes]);
+            start += bytes;
+            continue;
+        }
+        let first = rest.chars().next().unwrap();
+        let letters_at = if letter(first) {
+            start
+        } else {
+            start + first.len_utf8()
+        };
+        if (letter(first) || (first != '\r' && first != '\n' && !number(first)))
+            && input[letters_at..].chars().next().is_some_and(letter)
+        {
+            let end = consume(letters_at, &letter);
+            pieces.push(&input[start..end]);
+            start = end;
+            continue;
+        }
+        if number(first) {
+            let end = start + first.len_utf8();
+            pieces.push(&input[start..end]);
+            start = end;
+            continue;
+        }
+        let punctuation_at = if first == ' ' { start + 1 } else { start };
+        let punctuation = |c: char| !c.is_whitespace() && !letter(c) && !number(c);
+        if input[punctuation_at..]
+            .chars()
+            .next()
+            .is_some_and(punctuation)
+        {
+            let end = consume(punctuation_at, &punctuation);
+            let end = consume(end, &|c| c == '\r' || c == '\n');
+            pieces.push(&input[start..end]);
+            start = end;
+            continue;
+        }
+        // All remaining characters are whitespace. The newline alternative
+        // consumes through the final CR/LF, leaving later horizontal spaces.
+        let end = consume(start, &char::is_whitespace);
+        let whitespace = &input[start..end];
+        let mut last_newline_end = None;
+        let mut last_char_start = start;
+        for (offset, c) in whitespace.char_indices() {
+            last_char_start = start + offset;
+            if c == '\r' || c == '\n' {
+                last_newline_end = Some(start + offset + c.len_utf8())
+            }
+        }
+        let end = last_newline_end.unwrap_or({
+            if end < input.len() && last_char_start > start {
+                last_char_start
+            } else {
+                end
+            }
+        });
+        debug_assert!(end > start);
+        pieces.push(&input[start..end]);
+        start = end;
+    }
+    pieces
 }
 
 /// Standard GPT-2 bijective mapping between raw bytes `0..=255` and printable
@@ -758,6 +936,130 @@ mod tests {
         assert_eq!(decoded_keep, "<|im_start|>hello world! 12<|im_end|>");
         let decoded_skip = tok.decode(&ids, true);
         assert_eq!(decoded_skip, "hello world! 12");
+    }
+
+    fn deepseek_fixture() -> serde_json::Value {
+        let (byte_chars, _) = gpt2_byte_unicode_tables();
+        let mut vocab = serde_json::Map::new();
+        for (id, ch) in byte_chars.iter().enumerate() {
+            vocab.insert(ch.to_string(), serde_json::json!(id));
+        }
+        vocab.insert("12".into(), serde_json::json!(256));
+        serde_json::json!({
+            "normalizer":{"type":"NFC"},
+            "pre_tokenizer":{"type":"Sequence","pretokenizers":[
+                {"type":"Split","pattern":{"Regex":r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"},"behavior":"Isolated","invert":false},
+                {"type":"ByteLevel","add_prefix_space":false,"trim_offsets":false,"use_regex":false}
+            ]},
+            "added_tokens":[
+                {"id":151643,"content":"<｜end▁of▁sentence｜>","special":true},
+                {"id":151644,"content":"<｜User｜>","special":false},
+                {"id":151645,"content":"<｜Assistant｜>","special":false},
+                {"id":151646,"content":"<｜begin▁of▁sentence｜>","special":true},
+                {"id":151648,"content":"<think>","special":false},
+                {"id":151649,"content":"</think>","special":false}
+            ],
+            "model":{"type":"BPE","vocab":vocab,"merges":["1 2"]}
+        })
+    }
+
+    fn from_value(value: &serde_json::Value) -> BpeTokenizer {
+        BpeTokenizer::from_json_bytes(&serde_json::to_vec(value).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn deepseek_chat_template_has_explicit_bos_eos_and_reasoning_prefill() {
+        let tok = from_value(&deepseek_fixture());
+        assert!(tok.supports_deepseek_chat());
+        assert!(!tok.supports_chatml());
+        assert_eq!(tok.bos_token_id(), Some(151646));
+        assert_eq!(tok.eos_token_id(), Some(151643));
+        let prompt = tok.format_chat_prompt(None, "Compute 12+3.");
+        assert_eq!(
+            prompt,
+            "<｜begin▁of▁sentence｜><｜User｜>Compute 12+3.<｜Assistant｜><think>\n"
+        );
+        assert_eq!(tok.encode(&prompt).first(), Some(&151646));
+        assert_eq!(tok.decode(&[151648, 151649], true), "<think></think>");
+        assert_eq!(tok.decode(&[151646, 151643], true), "");
+        assert_eq!(
+            tok.format_chat_prompt(Some("sys"), "hi"),
+            "<｜begin▁of▁sentence｜>sys<｜User｜>hi<｜Assistant｜><think>\n"
+        );
+        let mut incomplete = deepseek_fixture();
+        incomplete["added_tokens"].as_array_mut().unwrap().pop();
+        assert!(!from_value(&incomplete).supports_deepseek_chat());
+    }
+
+    #[test]
+    fn declared_qwen_split_prevents_cross_digit_bpe_merges_only_for_exact_contract() {
+        let fixture = deepseek_fixture();
+        let tok = from_value(&fixture);
+        assert_eq!(tok.encode("12"), vec![49, 50]);
+        for (field, value) in [
+            ("invert", serde_json::json!(true)),
+            ("behavior", serde_json::json!("Removed")),
+        ] {
+            let mut changed = fixture.clone();
+            changed["pre_tokenizer"]["pretokenizers"][0][field] = value;
+            assert_eq!(from_value(&changed).encode("12"), vec![256]);
+        }
+        let mut changed = fixture;
+        changed["pre_tokenizer"]["pretokenizers"][0]["pattern"]["Regex"] =
+            serde_json::json!(r"\p{N}+");
+        assert_eq!(from_value(&changed).encode("12"), vec![256]);
+    }
+
+    #[test]
+    fn recognized_qwen_split_respects_ordered_unicode_and_newline_boundaries() {
+        for (input, expected) in [
+            ("hello.World", vec!["hello", ".World"]),
+            (
+                "Don't DON'T I'd I'D",
+                vec!["Don", "'t", " DON", "'T", " I", "'d", " I", "'D"],
+            ),
+            ("1 234", vec!["1", " ", "2", "3", "4"]),
+            ("x!\r\n  y", vec!["x", "!\r\n", " ", " y"]),
+            ("\talpha", vec!["\talpha"]),
+            ("\r\n\n  ", vec!["\r\n\n", "  "]),
+            ("😀word", vec!["😀word"]),
+            ("ⅣA", vec!["Ⅳ", "A"]),
+            ("e\u{301}x", vec!["e", "\u{301}x"]),
+            ("one_\nfoo", vec!["one", "_\n", "foo"]),
+            ("A'ſ", vec!["A", "'ſ"]),
+        ] {
+            let actual = pretokenize_qwen2(input);
+            assert_eq!(actual, expected, "{input:?}");
+            assert_eq!(actual.concat(), input);
+        }
+        let mut fixture = deepseek_fixture();
+        fixture["model"]["vocab"][".x"] = serde_json::json!(257);
+        fixture["model"]["vocab"]["'T"] = serde_json::json!(258);
+        fixture["model"]["vocab"]["!Ċ"] = serde_json::json!(259);
+        fixture["model"]["merges"] = serde_json::json!(["1 2", ". x", "' T", "! Ċ"]);
+        let tok = from_value(&fixture);
+        assert_eq!(tok.encode(".x"), vec![257]);
+        assert_eq!(tok.encode("X'T"), vec![88, 258]);
+        assert_eq!(tok.encode("!\n"), vec![259]);
+        fixture["pre_tokenizer"] = serde_json::Value::Null;
+        let legacy = from_value(&fixture);
+        assert_eq!(legacy.encode(".x"), vec![46, 120]);
+        assert_eq!(legacy.encode("X'T"), vec![88, 39, 84]);
+        assert_eq!(legacy.encode("!\n"), vec![33, 10]);
+    }
+
+    #[test]
+    fn declared_nfc_normalization_handles_combining_marks_and_hangul_without_touching_legacy() {
+        let mut fixture = deepseek_fixture();
+        let tok = from_value(&fixture);
+        for (decomposed, composed) in [("Cafe\u{301}", "Café"), ("\u{1100}\u{1161}", "가")] {
+            assert_eq!(tok.encode(decomposed), tok.encode(composed));
+            assert_eq!(tok.decode(&tok.encode(decomposed), false), composed);
+        }
+        fixture.as_object_mut().unwrap().remove("normalizer");
+        let legacy = from_value(&fixture);
+        assert_ne!(legacy.encode("e\u{301}"), legacy.encode("é"));
+        assert_eq!(legacy.decode(&legacy.encode("e\u{301}"), false), "e\u{301}");
     }
 
     #[test]

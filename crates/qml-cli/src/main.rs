@@ -1874,6 +1874,106 @@ struct GenerateOutput {
     tokens_per_second: f64,
     elapsed_ms: f64,
     fidelity: Option<qml_runtime::InferenceComparison>,
+    #[serde(flatten)]
+    telemetry: GenerateTelemetry,
+}
+
+/// Additive observations copied from the actual generation result. Token arrays
+/// include emitted EOS/control IDs, even when text decoding hides special tokens.
+#[derive(Serialize)]
+struct GenerateTelemetry {
+    prompt_token_ids: Vec<usize>,
+    generated_token_ids: Vec<usize>,
+    prefill_ms: f64,
+    time_to_first_token_ms: Option<f64>,
+    decode_ms: f64,
+    decode_tokens_per_second: f64,
+    end_to_end_tokens_per_second: f64,
+    finish_reason: qml_runtime::GenerationFinishReason,
+}
+
+impl From<&qml_runtime::GenerationResult> for GenerateTelemetry {
+    fn from(generation: &qml_runtime::GenerationResult) -> Self {
+        Self {
+            prompt_token_ids: generation.prompt_tokens.clone(),
+            generated_token_ids: generation.generated_tokens.clone(),
+            prefill_ms: generation.prefill_micros as f64 / 1000.0,
+            time_to_first_token_ms: generation
+                .time_to_first_token_micros
+                .map(|micros| micros as f64 / 1000.0),
+            decode_ms: generation.decode_micros as f64 / 1000.0,
+            decode_tokens_per_second: generation.decode_tokens_per_second,
+            end_to_end_tokens_per_second: generation.tokens_per_second,
+            finish_reason: generation.finish_reason,
+        }
+    }
+}
+
+#[test]
+fn generate_telemetry_preserves_actual_ids_and_distinct_rates() {
+    let generation = qml_runtime::GenerationResult {
+        prompt_tokens: vec![151646, 12, 151648],
+        generated_tokens: vec![31, 32, 151649, 42, 151643],
+        elapsed_micros: 500_000,
+        tokens_per_second: 10.0,
+        prefill_micros: 250_000,
+        time_to_first_token_micros: Some(250_500),
+        decode_micros: 250_000,
+        decode_tokens_per_second: 20.0,
+        finish_reason: qml_runtime::GenerationFinishReason::EosToken,
+    };
+    let telemetry = GenerateTelemetry::from(&generation);
+    let output = GenerateOutput {
+        qmf_path: "model.qmf".into(),
+        prompt: "prompt".into(),
+        formatted_prompt: "formatted prompt".into(),
+        prompt_tokens: generation.prompt_tokens.len(),
+        generated_tokens: generation.generated_tokens.len(),
+        generated_text: "decoded text hides EOS".into(),
+        tokens_per_second: generation.tokens_per_second,
+        elapsed_ms: generation.elapsed_micros as f64 / 1000.0,
+        fidelity: None,
+        telemetry,
+    };
+    let json = serde_json::to_value(output).unwrap();
+    assert_eq!(json["prompt_tokens"], 3);
+    assert_eq!(json["generated_tokens"], 5);
+    assert_eq!(
+        json["prompt_token_ids"],
+        serde_json::json!([151646, 12, 151648])
+    );
+    assert_eq!(
+        json["generated_token_ids"],
+        serde_json::json!([31, 32, 151649, 42, 151643])
+    );
+    assert_eq!(json["prefill_ms"], 250.0);
+    assert_eq!(json["time_to_first_token_ms"], 250.5);
+    assert_eq!(json["decode_ms"], 250.0);
+    assert_eq!(json["elapsed_ms"], 500.0);
+    assert_eq!(json["tokens_per_second"], 10.0);
+    assert_eq!(json["end_to_end_tokens_per_second"], 10.0);
+    assert_eq!(json["decode_tokens_per_second"], 20.0);
+    assert_eq!(json["finish_reason"], "eos_token");
+}
+
+#[test]
+fn generate_telemetry_keeps_missing_first_token_time_and_empty_ids() {
+    let generation = qml_runtime::GenerationResult {
+        prompt_tokens: vec![10],
+        generated_tokens: vec![],
+        elapsed_micros: 0,
+        tokens_per_second: 0.0,
+        prefill_micros: 0,
+        time_to_first_token_micros: None,
+        decode_micros: 0,
+        decode_tokens_per_second: 0.0,
+        finish_reason: qml_runtime::GenerationFinishReason::ContextLimit,
+    };
+    let json = serde_json::to_value(GenerateTelemetry::from(&generation)).unwrap();
+    assert_eq!(json["generated_token_ids"], serde_json::json!([]));
+    assert!(json["time_to_first_token_ms"].is_null());
+    assert_eq!(json["decode_ms"], 0.0);
+    assert_eq!(json["finish_reason"], "context_limit");
 }
 
 fn run_generate(args: Vec<String>) -> ExitCode {
@@ -2218,6 +2318,7 @@ fn run_generate(args: Vec<String>) -> ExitCode {
         tokens_per_second: generation.tokens_per_second,
         elapsed_ms: generation.elapsed_micros as f64 / 1000.0,
         fidelity,
+        telemetry: GenerateTelemetry::from(&generation),
     };
 
     if json {

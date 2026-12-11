@@ -7,3 +7,6 @@ experiments/genesis/coder15/** -text
 
 # Preserve independently verified Hugging Face publication snapshots byte-for-byte.
 experiments/genesis/publication/** -text
+
+# Wave II fixtures and raw publication evidence have exact UTF-8 identities.
+experiments/genesis-wave2/** -text

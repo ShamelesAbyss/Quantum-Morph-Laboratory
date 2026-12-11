@@ -2762,6 +2762,8 @@ dependencies = [
 name = "qml-tokenizer"
 version = "0.11.0"
 dependencies = [
+ "icu_normalizer",
+ "icu_properties",
  "serde",
  "serde_json",
 ]

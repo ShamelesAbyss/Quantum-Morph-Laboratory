@@ -1,3 +1,23 @@
+## WAVE II compatibility and measurement checkpoint
+
+DeepSeek native conversation admission and official marker/BOS/EOS formatting,
+declared NFC normalization and exact recognized Qwen2 Split boundaries are implemented.
+ICU normalizer/properties2.4 are existing locked pure-Rust dependencies; direct
+compiled-data-only dependencies add no new package/version. Legacy tokenizer paths
+are preserved. DeepSeek distill is dense Qwen2, not MLA/MoE. No live DeepSeek
+weights or model-parity result exists yet. Untied output projection stays required.
+Native generate JSON now adds actual prompt/generated IDs, prefill/TTFT/decode
+metrics, explicit end-to-end rate and finish reason; generation and rate formulas
+are unchanged. The dedicated 12-task reasoning study counts actual reasoning IDs,
+checks strict terminal final answers and preserves incomplete reasoning separately.
+Validation: runtime44passed; service24passed/2existingopt-inignored;
+tokenizer8passed/1existingopt-inignored; CLI telemetry2passed. Strict all-target
+Clippy passed for all four changed crates. PowerShell19answer+5token-accounting
+checks and suite/oracle checks passed. No existing test was weakened.
+Smol135 primary native evaluation continues on its immutable recorded baseline
+binary; original source/QMF comparisons are zero error. Read-only telemetry and
+limited independent CPU compilation were present, so timing remains exploratory.
+
 # Current assignment: GENESIS WAVE II DIVERGENCE — active
 
 Owner authorization resumes GENESIS for sequential SmolLM2-135M/360M/1.7B and

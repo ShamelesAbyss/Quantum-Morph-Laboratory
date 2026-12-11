@@ -323,9 +323,12 @@ impl CoreInferenceService {
             .map_err(|err| format!("Q-Core rejected runtime config: {err}"))?;
         let tokenizer = BpeTokenizer::from_file(tokenizer_path)
             .map_err(|err| format!("cannot load supported tokenizer: {err}"))?;
-        if !tokenizer.supports_chatml() && !tokenizer.supports_mistral_inst() {
+        if !tokenizer.supports_chatml()
+            && !tokenizer.supports_mistral_inst()
+            && !tokenizer.supports_deepseek_chat()
+        {
             return Err(
-                "this Q-Synapse release requires a tokenizer with explicit ChatML (<|im_start|>/<|im_end|>) or Mistral ([INST]/[/INST]) markers; no alternate template is inferred".into(),
+                "Q-Synapse requires explicit ChatML, Mistral [INST], or DeepSeek reasoning markers; no alternate template is inferred".into(),
             );
         }
         let qmf_file = File::open(qmf_path.as_ref()).map_err(|err| {
@@ -360,9 +363,12 @@ impl CoreInferenceService {
         model: QCoreModel,
         tokenizer: BpeTokenizer,
     ) -> Result<Self, String> {
-        if !tokenizer.supports_chatml() && !tokenizer.supports_mistral_inst() {
+        if !tokenizer.supports_chatml()
+            && !tokenizer.supports_mistral_inst()
+            && !tokenizer.supports_deepseek_chat()
+        {
             return Err(
-                "Q-Synapse currently requires explicit ChatML or Mistral [INST] tokenizer tokens"
+                "Q-Synapse requires explicit ChatML, Mistral [INST], or DeepSeek reasoning markers"
                     .into(),
             );
         }
@@ -1079,7 +1085,38 @@ fn encode_chat_prompt(
         return Err("the final conversation message must have role 'user' or 'tool'".into());
     }
     let mut formatted = String::new();
-    if tokenizer.supports_mistral_inst() && !tokenizer.supports_chatml() {
+    if tokenizer.supports_deepseek_chat() {
+        if request
+            .tools
+            .as_ref()
+            .is_some_and(|tools| !tools.is_empty())
+            || messages
+                .iter()
+                .any(|message| message.role == "tool" || message.tool_calls.is_some())
+        {
+            return Err("DeepSeek native chat currently supports text conversations only; tool templates are not inferred".into());
+        }
+        formatted.push_str("<｜begin▁of▁sentence｜>");
+        if let Some(system) = system_prompt.as_deref() {
+            formatted.push_str(system);
+        }
+        for message in &messages {
+            if message.role == "user" {
+                formatted.push_str("<｜User｜>");
+                formatted.push_str(&message.content);
+            } else {
+                formatted.push_str("<｜Assistant｜>");
+                // The pinned upstream template discards prior assistant reasoning.
+                let content = message
+                    .content
+                    .rsplit_once("</think>")
+                    .map_or(message.content.as_str(), |(_, answer)| answer);
+                formatted.push_str(content);
+                formatted.push_str("<｜end▁of▁sentence｜>");
+            }
+        }
+        formatted.push_str("<｜Assistant｜><think>\n");
+    } else if tokenizer.supports_mistral_inst() && !tokenizer.supports_chatml() {
         if tokenizer.token_to_id("<s>").is_some() {
             formatted.push_str("<s>");
         }
@@ -1224,8 +1261,9 @@ pub fn openai_finish_reason(reason: GenerationFinishReason) -> &'static str {
 mod tests {
     use super::{
         ChatCompletionRequest, ChatMessage, MAX_CHAT_INPUT_BYTES, MAX_CHAT_MESSAGES,
-        ToolDefinition, ToolFunctionSpec, count_chat_prompt_tokens, extract_validated_tool_calls,
-        find_earliest_stop, normalized_messages, openai_finish_reason,
+        ToolDefinition, ToolFunctionSpec, count_chat_prompt_tokens, encode_chat_prompt,
+        extract_validated_tool_calls, find_earliest_stop, normalized_messages,
+        openai_finish_reason,
     };
     use qml_runtime::GenerationFinishReason;
     use qml_tokenizer::BpeTokenizer;
@@ -1308,6 +1346,92 @@ mod tests {
         assert_eq!(
             count_chat_prompt_tokens(&tokenizer, &request).unwrap(),
             tokenizer.encode(expected).len()
+        );
+    }
+
+    fn deepseek_tokenizer() -> BpeTokenizer {
+        let mut vocab = serde_json::Map::new();
+        for byte in b'!'..=b'~' {
+            vocab.insert(char::from(byte).to_string(), serde_json::json!(byte));
+        }
+        vocab.insert("Ġ".into(), serde_json::json!(32));
+        vocab.insert("Ċ".into(), serde_json::json!(10));
+        let json = serde_json::json!({
+            "model":{"type":"BPE","vocab":vocab,"merges":[]},
+            "added_tokens":[
+                {"id":151643,"content":"<｜end▁of▁sentence｜>","special":true},
+                {"id":151644,"content":"<｜User｜>","special":false},
+                {"id":151645,"content":"<｜Assistant｜>","special":false},
+                {"id":151646,"content":"<｜begin▁of▁sentence｜>","special":true},
+                {"id":151648,"content":"<think>","special":false},
+                {"id":151649,"content":"</think>","special":false}
+            ]
+        });
+        BpeTokenizer::from_json_bytes(&serde_json::to_vec(&json).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn deepseek_native_conversation_uses_pinned_template_without_default_system() {
+        let tok = deepseek_tokenizer();
+        let request = ChatCompletionRequest {
+            messages: vec![ChatMessage::new("user", "hi")],
+            ..ChatCompletionRequest::default()
+        };
+        let expected = "<｜begin▁of▁sentence｜><｜User｜>hi<｜Assistant｜><think>\n";
+        let tokens = encode_chat_prompt(&tok, &request).unwrap();
+        assert_eq!(tokens, tok.encode(expected));
+        assert_eq!(tokens, tok.encode(&tok.format_chat_prompt(None, "hi")));
+        assert_eq!(tokens.first(), Some(&151646));
+        assert_eq!(tok.eos_token_id(), Some(151643));
+        assert_eq!(tok.decode(&tokens, false), expected);
+        assert_eq!(
+            count_chat_prompt_tokens(&tok, &request).unwrap(),
+            tokens.len()
+        );
+        let request = ChatCompletionRequest {
+            system_prompt: Some("sys".into()),
+            messages: vec![
+                ChatMessage::new("user", "hi"),
+                ChatMessage::new("assistant", "<think>private</think>answer"),
+                ChatMessage::new("user", "next"),
+            ],
+            ..ChatCompletionRequest::default()
+        };
+        let expected = "<｜begin▁of▁sentence｜>sys<｜User｜>hi<｜Assistant｜>answer<｜end▁of▁sentence｜><｜User｜>next<｜Assistant｜><think>\n";
+        assert_eq!(
+            tok.decode(&encode_chat_prompt(&tok, &request).unwrap(), false),
+            expected
+        );
+    }
+
+    #[test]
+    fn deepseek_tool_messages_are_explicitly_rejected_instead_of_reformatted() {
+        let tok = deepseek_tokenizer();
+        let request = ChatCompletionRequest {
+            messages: vec![ChatMessage::new("tool", "result")],
+            ..ChatCompletionRequest::default()
+        };
+        assert!(
+            encode_chat_prompt(&tok, &request)
+                .unwrap_err()
+                .contains("text conversations only")
+        );
+        let request = ChatCompletionRequest {
+            messages: vec![ChatMessage::new("user", "hi")],
+            tools: Some(vec![ToolDefinition {
+                kind: "function".into(),
+                function: ToolFunctionSpec {
+                    name: "calculate".into(),
+                    description: None,
+                    parameters: None,
+                },
+            }]),
+            ..ChatCompletionRequest::default()
+        };
+        assert!(
+            encode_chat_prompt(&tok, &request)
+                .unwrap_err()
+                .contains("tool templates are not inferred")
         );
     }
 

@@ -1,0 +1,40 @@
+{
+  "suite_id": "divergence-reasoning-v1",
+  "version": 1,
+  "license": "MIT; original synthetic QML fixtures",
+  "status": "protocol; no model results asserted",
+  "description": "Twelve held-fixed reasoning/final-answer contracts. New supplemental study; not interchangeable with TITAN, CHIMERA or SCRIBE scores.",
+  "defaults": {
+    "backend": "gpu-hybrid",
+    "kv_cache": "int8",
+    "temperature": 0,
+    "max_generated_tokens": 4096,
+    "required_config_context": 8192,
+    "logical_cpu_affinity_mask": 1023,
+    "rayon_threads": 10,
+    "minimum_free_ram_bytes": 6442450944,
+    "per_case_timeout_seconds": 5400
+  },
+  "answer_contract": "You may reason before answering. End with exactly one <final>ANSWER</final> block containing only the requested answer, with nothing after it. If you emit <think>, close it before the final block. Do not use a code fence around the final block.",
+  "scoring": {
+    "final_answer": "Exact terminal unique final block; complete reasoning markers required. Leading/trailing whitespace inside the block is ignored. Exact string case/punctuation otherwise preserved. JSON cases require one shallow object, exact keys and value types, no duplicate keys or non-JSON wrappers.",
+    "reasoning_quality": "Not automatically established. Correct final answers do not prove faithful or valid internal reasoning.",
+    "reasoning_tokens": "Count actual native generated_token_ids using pinned tokenizer <think>/</think> IDs and EOS identities. Exclude marker and EOS IDs from content counts. Prefilled prompt tokens are not generated. Final-region counts include final wrappers/formatting. Malformed marker sequences remain unclassified, never estimated from characters. Preserve native total counts and actual ID arrays.",
+    "loop_detection": "Conservative repeated nonempty normalized-line flag only; not a comprehensive loop detector.",
+    "coding": "Static bounded final-answer tasks only; no model-generated code execution or general coding score."
+  },
+  "tasks": [
+    {"id":"R01","category":"multi_step_arithmetic","prompt":"Compute (37 * 24 + 918) / 6 - 47 using exact arithmetic. Final answer: only the integer.","checker":"exact","expected":"254","oracle":"37*24=888; (888+918)/6=301; 301-47=254."},
+    {"id":"R02","category":"mathematical_problem_solving","prompt":"What is the sum of all integers from 1 through 100 inclusive that are divisible by 3 or 5? Count each number once. Final answer: only the integer sum.","checker":"exact","expected":"2418","oracle":"3*(33*34/2)+5*(20*21/2)-15*(6*7/2)=2418."},
+    {"id":"R03","category":"decimal_arithmetic","prompt":"An item costs $240.00 before a 15% discount. An 8% sales tax is applied after the discount. What is the final price? Final answer: dollars with exactly two decimal places, no currency symbol.","checker":"exact","expected":"220.32","oracle":"240*0.85*1.08=220.32."},
+    {"id":"R04","category":"logical_deduction","prompt":"A knight always tells the truth; a knave always lies. Alice says: Bob is a knave. Bob says: Alice and I are of different types. Determine both types. Final answer in the form Alice=TYPE,Bob=TYPE, substituting knight or knave for each TYPE, with no spaces.","checker":"exact","expected":"Alice=knave,Bob=knight","oracle":"Alice knight implies Bob knave but Bob's different-types claim true: impossible. Alice knave/Bob knight is consistent."},
+    {"id":"R05","category":"sequential_state","prompt":"A robot starts at (0,0), facing north. It moves forward 4, turns right, moves forward 7, turns right, moves forward 1, turns right, and moves forward 5. Give its final state as a JSON object with exactly x, y and heading; heading must be one of N,E,S,W. No additional keys.","checker":"json_object","expected":{"x":2,"y":3,"heading":"W"},"oracle":"(0,4)N -> (7,4)E -> (7,3)S -> (2,3)W."},
+    {"id":"R06","category":"constraint_satisfaction","prompt":"A three-digit integer has a hundreds digit twice its units digit. Its tens digit is one less than its units digit. Its digits sum to 15. What is the integer? Final answer: only the three digits.","checker":"exact","expected":"834","oracle":"2u+(u-1)+u=15 gives u=4, tens=3, hundreds=8."},
+    {"id":"R07","category":"coding_trace","prompt":"Evaluate this Python function for f([2,5,1,4]):\ndef f(xs):\n    s = 0\n    for i, x in enumerate(xs):\n        s += x if i % 2 == 0 else -x\n    return s\nFinal answer: only the returned integer.","checker":"exact","expected":"-6","oracle":"2-5+1-4=-6. Static trace; no generated code execution."},
+    {"id":"R08","category":"debugging","prompt":"A Rust function intended to compute n factorial for nonnegative integer n uses: let mut x = 1; for i in 1..n { x *= i; } x. Give only the replacement range expression that repairs this loop while retaining the convention 0! = 1. Do not return the whole function.","checker":"exact","expected":"1..=n","oracle":"Inclusive upper endpoint includes n; for n=0 the forward range is empty. Static repair contract, not broad executable correctness."},
+    {"id":"R09","category":"structured_json","prompt":"Compute gcd(84,126) and lcm(84,126). Return a JSON object with exactly the integer keys gcd and lcm. No explanation inside the final block.","checker":"json_object","expected":{"gcd":42,"lcm":252},"oracle":"gcd=42; lcm=84*126/42=252."},
+    {"id":"R10","category":"instruction_adherence","prompt":"The token amber appears in this list: amber, blue, amber, cyan, amber, blue, amber. Count its occurrences. Final answer must be exactly the lowercase word for the count, not a numeral and not a sentence.","checker":"exact","expected":"four","oracle":"Four exact amber entries; lexical final-answer contract."},
+    {"id":"R11","category":"long_form_state_tracking","prompt":"A warehouse begins with 120 crates. Day 1 receives 35 and ships 28. Day 2 receives twice Day 1's received amount and ships 41. Day 3 receives 19 and ships half of Day 2's received amount. Day 4 receives 0 and ships 17. Day 5 receives the sum of Day 3's received amount and Day 4's shipped amount, then ships 52. How many crates remain after Day 5? Final answer: only the integer. Track every day before deciding.","checker":"exact","expected":"107","oracle":"120+35-28+70-41+19-35-17+36-52=107."},
+    {"id":"R12","category":"reasoning_consistency","prompt":"Three boxes are labeled Apples, Oranges, and Mixed. Every label is wrong. Each box contains only apples, only oranges, or both, one type per box. You draw one apple from the box labeled Mixed. Which actual contents belong in each labeled box? Return a JSON object with exactly keys Apples, Oranges, Mixed; each value must be apples, oranges, or mixed.","checker":"json_object","expected":{"Apples":"oranges","Oranges":"mixed","Mixed":"apples"},"oracle":"Mixed-labeled box cannot be mixed, so is apples. Oranges-labeled box cannot be oranges or apples, so mixed. Apples-labeled box is oranges."}
+  ]
+}

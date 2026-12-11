@@ -74,3 +74,19 @@ The example passed three focused tests, strict Clippy and a release build.
 The compatibility/token-evidence commit fde884e passed complete Windows/Linux CI
 and dependency-policy (run48698596839). Its primary Smol135 study continues on
 the recorded immutable binary and exact matched settings.
+
+## Recovery and protocol invariants
+
+New campaign suite records bind exact report/CSV SHA-256, artifact, configuration,
+tokenizer, engine and requested suite/generation settings. Resume validates all
+completed pairs before launching another benchmark child and executes missing or
+failed pairs only. Unverified legacy evidence is preserved with an explicit stop;
+use the retained original engine identity rather than mixing binaries mid-study.
+
+DeepSeek scientific plain-text calibration/reference inputs prepend declared
+BOS151646 exactly once. The tokenizer and generation metadata establish that
+policy despite the upstream config BOS discrepancy. The actual token sequences
+are already part of cache identities; no cache-domain rewrite or change to other
+families' existing preprocessing is needed. Chat uses the official separate
+DeepSeek conversation/reasoning markers. This does not claim universal upstream
+model parity or a new MLA/MoE implementation.

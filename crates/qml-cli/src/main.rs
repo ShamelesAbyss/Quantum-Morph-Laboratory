@@ -2753,6 +2753,58 @@ impl LadderResources {
     }
 }
 
+fn encode_scientific_sequence(tok: &BpeTokenizer, text: &str) -> Vec<usize> {
+    let mut ids: Vec<usize> = tok.encode(text).into_iter().map(|id| id as usize).collect();
+    // These declared protocols require an explicit BOS even for plain-text
+    // calibration/reference sequences. Other families retain their existing policy.
+    if (tok.supports_liquid_chat() || tok.supports_deepseek_chat())
+        && let Some(bos) = tok.bos_token_id().map(|id| id as usize)
+        && ids.first().copied() != Some(bos)
+    {
+        ids.insert(0, bos);
+    }
+    ids
+}
+
+#[test]
+fn scientific_sequence_bos_is_protocol_specific_and_not_duplicated() {
+    let tokenizer = |tokens: &[&str]| {
+        let added: Vec<_> = tokens
+            .iter()
+            .enumerate()
+            .map(|(i, token)| serde_json::json!({"id":i+1,"content":token,"special":true}))
+            .collect();
+        BpeTokenizer::from_json_bytes(
+            &serde_json::to_vec(&serde_json::json!({
+                "model":{"type":"BPE","vocab":{"x":0},"merges":[]},"added_tokens":added
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let deepseek = tokenizer(&[
+        "<｜begin▁of▁sentence｜>",
+        "<｜end▁of▁sentence｜>",
+        "<｜User｜>",
+        "<｜Assistant｜>",
+        "<think>",
+        "</think>",
+    ]);
+    assert_eq!(encode_scientific_sequence(&deepseek, "x"), vec![1, 0]);
+    assert_eq!(
+        encode_scientific_sequence(&deepseek, "<｜begin▁of▁sentence｜>x"),
+        vec![1, 0]
+    );
+    let liquid = tokenizer(&["<|startoftext|>", "<|im_start|>", "<|im_end|>"]);
+    // Preserve the existing Liquid detected-BOS policy; this change adds
+    // DeepSeek preprocessing without redefining another family's priority.
+    assert_eq!(encode_scientific_sequence(&liquid, "x"), vec![2, 0]);
+    let chatml = tokenizer(&["<|im_start|>", "<|im_end|>"]);
+    assert_eq!(encode_scientific_sequence(&chatml, "x"), vec![0]);
+    let llama = tokenizer(&["<s>", "</s>"]);
+    assert_eq!(encode_scientific_sequence(&llama, "x"), vec![0]);
+}
+
 fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
     let mut synthetic = false;
     let mut model_path: Option<PathBuf> = None;
@@ -3157,16 +3209,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             "List three benefits of running local neural models in Rust: 1. Complete data privacy. 2. Memory safety without garbage collection pauses. 3. Direct hardware efficiency.",
         ),
     ];
-    let encode_eval_or_cal = |text: &str| -> Vec<usize> {
-        let mut ids: Vec<usize> = tok.encode(text).into_iter().map(|id| id as usize).collect();
-        if tok.supports_liquid_chat()
-            && let Some(bos) = tok.bos_token_id().map(|id| id as usize)
-            && ids.first().copied() != Some(bos)
-        {
-            ids.insert(0, bos);
-        }
-        ids
-    };
+    let encode_eval_or_cal = |text: &str| encode_scientific_sequence(&tok, text);
     let examples: Vec<qml_behavior::CapabilityExample> = raw_prompts
         .iter()
         .map(|(cat, lbl, text)| qml_behavior::CapabilityExample {

@@ -15,7 +15,7 @@ use crate::state::{
     unix_now,
 };
 use std::collections::VecDeque;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -921,7 +921,235 @@ fn finish_runtime_stage(shared: &Shared) {
     });
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct BenchmarkIdentity {
+    artifact_sha256: String,
+    config_sha256: String,
+    tokenizer_sha256: String,
+    engine_sha256: String,
+    suite: String,
+    backend: String,
+    kv_cache: String,
+    context_limit: Option<usize>,
+    max_tokens: usize,
+    temperature: u8,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct BenchmarkEvidence {
+    version: u32,
+    identity: BenchmarkIdentity,
+    report_sha256: String,
+    csv_sha256: String,
+}
+
+fn benchmark_identity(
+    config: &CampaignConfig,
+    artifact: &Path,
+    suite: &str,
+    engine: &Path,
+) -> Result<BenchmarkIdentity, String> {
+    Ok(BenchmarkIdentity {
+        artifact_sha256: crate::layout::sha256_file(artifact).map_err(|e| e.to_string())?,
+        config_sha256: crate::layout::sha256_file(&config.config_json)
+            .map_err(|e| e.to_string())?,
+        tokenizer_sha256: crate::layout::sha256_file(&config.tokenizer_json)
+            .map_err(|e| e.to_string())?,
+        engine_sha256: crate::layout::sha256_file(engine).map_err(|e| e.to_string())?,
+        suite: suite.into(),
+        backend: config.backend.clone(),
+        kv_cache: config.kv_cache.clone(),
+        context_limit: config.context_limit,
+        max_tokens: config.max_generation_tokens,
+        temperature: 0,
+    })
+}
+
+fn campaign_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    if relative.is_empty()
+        || relative.contains(['\\', ':'])
+        || !Path::new(relative)
+            .components()
+            .all(|p| matches!(p, std::path::Component::Normal(_)))
+    {
+        return Err("benchmark evidence path must be relative and confined to the campaign".into());
+    }
+    let path = root.join(relative);
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return Err("benchmark evidence must be a regular file".into());
+    }
+    if !path
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .starts_with(root.canonicalize().map_err(|e| e.to_string())?)
+    {
+        return Err("benchmark evidence resolved outside the campaign".into());
+    }
+    Ok(path)
+}
+
+fn bounded_evidence(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|e| e.to_string())?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("benchmark evidence exceeds {limit} bytes"));
+    }
+    Ok(bytes)
+}
+
+fn validate_benchmark_report(
+    root: &Path,
+    report_relative: &str,
+    artifact: &Path,
+    config: &CampaignConfig,
+    expected: &BenchmarkIdentity,
+) -> Result<(serde_json::Value, BenchmarkEvidence), String> {
+    let report_path = campaign_file(root, report_relative)?;
+    let bytes = bounded_evidence(&report_path, 64 * 1024 * 1024)?;
+    let report: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let count = match expected.suite.as_str() {
+        "titan-suite-v1" | "chimera-suite-v1" => 12,
+        "scribe-suite-v1" => 16,
+        _ => return Err("unsupported benchmark suite identity".into()),
+    };
+    let cases = report["cases"]
+        .as_array()
+        .ok_or("missing benchmark cases")?;
+    // Full-precision KV uses FP64 on CPU and FP32 on a physical GPU. This is
+    // the established native reporting convention for requested `fp64`.
+    let effective_kv =
+        if expected.kv_cache == "fp64" && report["runtime"]["gpu_adapter"].as_str().is_some() {
+            "fp32"
+        } else {
+            expected.kv_cache.as_str()
+        };
+    if report["suite"].as_str() != Some(expected.suite.as_str())
+        || report["temperature"].as_f64() != Some(0.0)
+        || report["max_tokens"].as_u64() != Some(expected.max_tokens as u64)
+        || cases.len() != count
+        || report["summary"]["total_cases"].as_u64() != Some(count as u64)
+        || !report["summary"].is_object()
+        || report["artifact"]["qmf_bytes"].as_u64()
+            != Some(
+                std::fs::metadata(artifact)
+                    .map_err(|e| e.to_string())?
+                    .len(),
+            )
+        || report["runtime"]["requested_backend"].as_str() != Some(expected.backend.as_str())
+        || report["runtime"]["kv_cache_mode"].as_str() != Some(effective_kv)
+        || report["runtime"]["context_limit"]
+            .as_u64()
+            .is_none_or(|context| context == 0)
+        || expected.context_limit.is_some_and(|context| {
+            report["runtime"]["context_limit"].as_u64() != Some(context as u64)
+        })
+    {
+        return Err(
+            "benchmark report suite, case count, artifact or generation settings mismatch".into(),
+        );
+    }
+    for (key, path) in [
+        ("qmf_path", artifact),
+        ("config_path", config.config_json.as_path()),
+        ("tokenizer_path", config.tokenizer_json.as_path()),
+    ] {
+        let recorded = report["artifact"][key]
+            .as_str()
+            .ok_or("missing benchmark input path")?;
+        if Path::new(recorded)
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+            != path.canonicalize().map_err(|e| e.to_string())?
+        {
+            return Err(format!("benchmark report {key} identity mismatch"));
+        }
+    }
+    if expected.suite == "scribe-suite-v1" {
+        for (key, digest) in [
+            ("qmf", &expected.artifact_sha256),
+            ("config", &expected.config_sha256),
+            ("tokenizer", &expected.tokenizer_sha256),
+        ] {
+            if report["scribe_protocol"]["input_sha256"][key].as_str() != Some(digest.as_str()) {
+                return Err(format!("SCRIBE {key} input digest mismatch"));
+            }
+        }
+        for case in cases {
+            let raw = case["scribe_checks"]["raw_file"]
+                .as_str()
+                .ok_or("missing SCRIBE raw output")?;
+            let candidates = if Path::new(raw).is_absolute() {
+                vec![PathBuf::from(raw)]
+            } else {
+                // Native relative campaign paths include their campaign prefix;
+                // portable exports may instead be relative to the report folder.
+                vec![
+                    PathBuf::from(raw),
+                    report_path
+                        .parent()
+                        .ok_or("missing report parent")?
+                        .join(raw),
+                ]
+            };
+            let canonical_root = root.canonicalize().map_err(|e| e.to_string())?;
+            let relative = candidates
+                .iter()
+                .find_map(|candidate| {
+                    let meta = std::fs::symlink_metadata(candidate).ok()?;
+                    if !meta.is_file() || meta.file_type().is_symlink() {
+                        return None;
+                    }
+                    let canonical = candidate.canonicalize().ok()?;
+                    canonical
+                        .strip_prefix(&canonical_root)
+                        .ok()?
+                        .to_str()
+                        .map(|relative| relative.replace('\\', "/"))
+                })
+                .ok_or("SCRIBE raw output missing or escaped campaign")?;
+            let raw = campaign_file(root, &relative)?;
+            let raw_bytes = bounded_evidence(&raw, 4 * 1024 * 1024)?;
+            if case["response"].as_str().map(str::as_bytes) != Some(raw_bytes.as_slice())
+                || case["scribe_checks"]["response_bytes"].as_u64() != Some(raw_bytes.len() as u64)
+                || case["scribe_checks"]["response_sha256"].as_str()
+                    != Some(qml_core::sha256_hex(&raw_bytes).as_str())
+            {
+                return Err("SCRIBE raw output bytes or digest mismatch".into());
+            }
+        }
+    }
+    let csv_relative = Path::new(report_relative).with_extension("csv");
+    let csv_path = campaign_file(root, csv_relative.to_str().ok_or("non-UTF8 CSV path")?)?;
+    let csv = bounded_evidence(&csv_path, 64 * 1024 * 1024)?;
+    if csv.is_empty() {
+        return Err("benchmark CSV sidecar is empty".into());
+    }
+    Ok((
+        report["summary"].clone(),
+        BenchmarkEvidence {
+            version: 1,
+            identity: expected.clone(),
+            report_sha256: qml_core::sha256_hex(&bytes),
+            csv_sha256: qml_core::sha256_hex(&csv),
+        },
+    ))
+}
+
 fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
+    run_benchmarks_with_engine(shared, layout, qml_exe, run_child_logged);
+}
+
+fn run_benchmarks_with_engine(
+    shared: &Shared,
+    layout: &CampaignLayout,
+    qml_exe: &Path,
+    mut run_engine: impl FnMut(&Shared, &Path, &[String], &Path) -> Result<(), String>,
+) {
     let stage = CampaignStage::ModelBenchmarks;
     let config = shared.with(|s| s.config.clone());
     if !config.run_benchmarks {
@@ -936,24 +1164,110 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
         return;
     }
     let runs = shared.with(|s| s.runs);
-    let todo: Vec<(String, String, String)> = shared.with(|s| {
+    let candidates = shared.with(|s| {
         s.profiles
             .iter()
             .filter(|p| p.status == ProfileStatus::Evaluated)
-            .filter_map(|p| Some((p.label.clone(), p.artifact.clone()?)))
-            .flat_map(|(label, artifact)| {
+            .filter(|p| p.artifact.is_some())
+            .flat_map(|profile| {
                 config
                     .suites()
                     .iter()
-                    .map(move |suite| (label.clone(), artifact.clone(), suite.clone()))
+                    .map(move |suite| (profile.clone(), suite.clone()))
             })
-            .collect()
+            .collect::<Vec<_>>()
     });
     shared.with(|s| s.set_stage(stage, StageStatus::Running));
     shared.persist();
+    let mut todo = Vec::new();
+    let mut reused = 0;
+    // Validate every completed pair before starting any new child. A corrupt or
+    // legacy unverified result is an explicit stop, never permission to replace it.
+    for (profile, suite) in &candidates {
+        let planned = (|| {
+            let artifact = profile.artifact.as_deref().ok_or("missing artifact")?;
+            let artifact_path = campaign_file(&layout.root, artifact)?;
+            let expected = benchmark_identity(&config, &artifact_path, suite, qml_exe)?;
+            if profile
+                .artifact_sha256
+                .as_deref()
+                .is_some_and(|digest| digest != expected.artifact_sha256)
+            {
+                return Err("benchmark artifact SHA-256 mismatch".to_string());
+            }
+            if let Some(record) = profile.suite_results.get(suite) {
+                match record["status"].as_str() {
+                    Some("completed") => {
+                        let proof: BenchmarkEvidence = serde_json::from_value(record["provenance"].clone())
+                            .map_err(|_| "completed benchmark has no verified provenance; preserve legacy evidence and start an explicit new campaign".to_string())?;
+                        if proof.version != 1 || proof.identity != expected {
+                            return Err(
+                                "completed benchmark input/settings/engine identity mismatch"
+                                    .into(),
+                            );
+                        }
+                        let report = record["report"]
+                            .as_str()
+                            .ok_or("completed benchmark report path missing")?;
+                        let (summary, actual) = validate_benchmark_report(
+                            &layout.root,
+                            report,
+                            &artifact_path,
+                            &config,
+                            &expected,
+                        )?;
+                        if actual != proof || record["summary"] != summary {
+                            return Err(
+                                "completed benchmark report/CSV SHA-256 or summary mismatch".into(),
+                            );
+                        }
+                        if config.suites().first() == Some(suite) {
+                            shared.with(|s| {
+                                if let Some(p) = s.profile_mut(&profile.label) {
+                                    p.benchmark_summary = Some(summary);
+                                    p.benchmark_report = Some(report.to_string());
+                                }
+                            });
+                        }
+                        return Ok(None);
+                    }
+                    Some("failed") => {}
+                    _ => {
+                        return Err(
+                            "unrecognized stored benchmark status; evidence preserved".into()
+                        );
+                    }
+                }
+            } else if profile.suite_results.is_empty() && profile.benchmark_report.is_some() {
+                return Err("legacy benchmark report lacks per-suite verified provenance; evidence preserved".into());
+            }
+            Ok(Some((
+                profile.label.clone(),
+                artifact.to_string(),
+                suite.clone(),
+                expected,
+            )))
+        })();
+        match planned {
+            Ok(Some(pair)) => todo.push(pair),
+            Ok(None) => reused += 1,
+            Err(error) => {
+                shared.with(|s| {
+                    s.set_stage(
+                        stage,
+                        StageStatus::Failed {
+                            error: format!("{}/{}: {error}", profile.label, suite),
+                        },
+                    )
+                });
+                shared.persist();
+                return;
+            }
+        }
+    }
     let n = todo.len().max(1);
     let mut failures = Vec::new();
-    for (i, (label, artifact, suite)) in todo.iter().enumerate() {
+    for (i, (label, artifact, suite, expected)) in todo.iter().enumerate() {
         if shared.cancelled() {
             break;
         }
@@ -961,6 +1275,16 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
         let stem = format!("{}-{suite}-run{runs}", label.to_lowercase());
         let json_out = layout.benchmarks().join(format!("{stem}.json"));
         let csv_out = layout.benchmarks().join(format!("{stem}.csv"));
+        let log_path = layout.logs().join(format!("benchmark-{stem}.log"));
+        if [&json_out, &csv_out, &log_path]
+            .iter()
+            .any(|path| std::fs::symlink_metadata(path).is_ok())
+        {
+            failures.push(format!(
+                "{label}/{suite}: attempt paths already exist; refusing to overwrite prior evidence"
+            ));
+            continue;
+        }
         let mut args: Vec<String> = vec![
             "benchmark".into(),
             artifact_path.display().to_string(),
@@ -995,23 +1319,21 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
             qml_exe.display(),
             args.join(" ")
         ));
-        let log_path = layout.logs().join(format!("benchmark-{stem}.log"));
-        let result = run_child_logged(shared, qml_exe, &args, &log_path);
-        let summary = std::fs::read(&json_out)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .filter(|v| v.get("suite").and_then(|s| s.as_str()) == Some(suite.as_str()))
-            .and_then(|v| v.get("summary").cloned());
-        match (result, summary) {
-            (Ok(()), Some(sum)) => shared.with(|s| {
+        let report = format!("benchmarks/{stem}.json");
+        let result = run_engine(shared, qml_exe, &args, &log_path).and_then(|()| {
+            if benchmark_identity(&config, &artifact_path, suite, qml_exe)? != *expected {
+                return Err("benchmark inputs changed while the child was running".into());
+            }
+            validate_benchmark_report(&layout.root, &report, &artifact_path, &config, expected)
+        });
+        match result {
+            Ok((sum, proof)) => shared.with(|s| {
                 if let Some(p) = s.profile_mut(label) {
-                    let report = format!("benchmarks/{stem}.json");
                     if Some(suite) == config.suites().first() {p.benchmark_summary = Some(sum.clone());p.benchmark_report = Some(report.clone());}
-                    p.suite_results.insert(suite.clone(),serde_json::json!({"summary":sum,"report":report,"run":runs,"status":"completed"}));
+                    p.suite_results.insert(suite.clone(),serde_json::json!({"summary":sum,"report":report,"run":runs,"status":"completed","provenance":proof}));
                 }
             }),
-            other => {
-                let error=other.0.err().unwrap_or_else(||"benchmark did not produce the requested suite summary".into());
+            Err(error) => {
                 failures.push(format!("{label}/{suite}: {error}"));
                 shared.with(|s|if let Some(p)=s.profile_mut(label) {
                     if Some(suite)==config.suites().first() {p.benchmark_summary=None;p.benchmark_report=None;}
@@ -1026,21 +1348,17 @@ fn run_benchmarks(shared: &Shared, layout: &CampaignLayout, qml_exe: &Path) {
         s.live.current_operation = None;
         let status = if cancelled {
             StageStatus::Cancelled
-        } else if todo.is_empty() {
+        } else if candidates.is_empty() {
             StageStatus::Failed {
                 error: "No evaluated artifact is available for selected benchmarks".into(),
             }
         } else if failures.is_empty() {
             StageStatus::Completed {
-                detail: if todo.is_empty() {
-                    "no new artifacts to benchmark".into()
-                } else {
-                    format!(
-                        "{} profile/suite pairs benchmarked: {}",
-                        todo.len(),
-                        config.suites().join(", ")
-                    )
-                },
+                detail: format!(
+                    "{} profile/suite pairs benchmarked, {reused} verified pairs reused: {}",
+                    todo.len(),
+                    config.suites().join(", ")
+                ),
             }
         } else if failures.len() < todo.len() {
             for f in &failures {
@@ -1070,6 +1388,16 @@ fn run_child_logged(
     args: &[String],
     log_path: &Path,
 ) -> Result<(), String> {
+    let mut log = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(log_path)
+        .map_err(|e| {
+            format!(
+                "cannot create a fresh child log {}: {e}",
+                log_path.display()
+            )
+        })?;
     let mut child = Command::new(exe)
         .args(args)
         .stdin(Stdio::null())
@@ -1102,14 +1430,11 @@ fn run_child_logged(
         }));
     }
     drop(tx);
-    let mut log = std::fs::File::create(log_path).ok();
     let mut killed = false;
     loop {
         match rx.recv_timeout(Duration::from_millis(250)) {
             Ok(line) => {
-                if let Some(f) = log.as_mut() {
-                    let _ = writeln!(f, "{line}");
-                }
+                let _ = writeln!(log, "{line}");
                 shared.log(line);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -1148,6 +1473,275 @@ mod tests {
         CampaignLayout::new(&dir).create().unwrap();
         let s = CampaignState::new(cfg, "c".into(), dir);
         (tmp, s)
+    }
+
+    fn benchmark_fixture() -> (tempfile::TempDir, Shared, CampaignLayout, PathBuf) {
+        let (tmp, mut s) = state();
+        std::fs::write(&s.config.config_json, b"fixture configuration").unwrap();
+        std::fs::write(&s.config.tokenizer_json, b"fixture tokenizer").unwrap();
+        let exe = tmp.path().join("fake-engine");
+        std::fs::write(&exe, b"fixture engine identity").unwrap();
+        s.config.run_benchmarks = true;
+        s.config.benchmark_suites = vec!["titan-suite-v1".into(), "chimera-suite-v1".into()];
+        s.config.context_limit = Some(8);
+        s.profiles.truncate(1);
+        s.profiles[0].status = ProfileStatus::Evaluated;
+        let artifact = "profiles/fixture.qmf";
+        std::fs::write(s.directory.join(artifact), b"fixture artifact").unwrap();
+        s.profiles[0].artifact = Some(artifact.into());
+        s.profiles[0].artifact_sha256 = Some(qml_core::sha256_hex(b"fixture artifact"));
+        s.runs = 1;
+        let layout = CampaignLayout::new(&s.directory);
+        let shared = Shared {
+            state: Mutex::new(s),
+            cancel: AtomicBool::new(false),
+            log: Mutex::new(VecDeque::new()),
+        };
+        (tmp, shared, layout, exe)
+    }
+
+    /// Deterministic fake CLI engine exercising the same arguments and persisted
+    /// JSON/CSV/log boundaries as the real child, without inference or a shell.
+    fn fake_benchmark_engine(args: &[String], log: &Path) -> Result<(), String> {
+        let arg = |key: &str| {
+            args.windows(2)
+                .find(|pair| pair[0] == key)
+                .map(|pair| pair[1].clone())
+                .ok_or_else(|| format!("missing {key}"))
+        };
+        let artifact = Path::new(&args[1]);
+        let suite = arg("--suite")?;
+        let report = serde_json::json!({
+            "suite":suite,"temperature":0.0,"max_tokens":arg("--max-tokens")?.parse::<usize>().unwrap(),
+            "artifact":{"qmf_path":artifact,"qmf_bytes":std::fs::metadata(artifact).unwrap().len(),"config_path":arg("--config")?,"tokenizer_path":arg("--tokenizer")?},
+            "runtime":{"requested_backend":arg("--backend")?,"kv_cache_mode":arg("--kv-cache")?,"context_limit":arg("--context-limit")?.parse::<usize>().unwrap()},
+            "summary":{"total_cases":12,"passed_cases":0},
+            "cases":(0..12).map(|i|serde_json::json!({"id":format!("case-{i}"),"response":"fixture"})).collect::<Vec<_>>()
+        });
+        std::fs::write(arg("--json-out")?, serde_json::to_vec(&report).unwrap()).unwrap();
+        std::fs::write(arg("--csv-out")?, b"id,result\nfixture,failed\n").unwrap();
+        std::fs::write(log, format!("fixture {suite}\n")).unwrap();
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_two_suite_resume_runs_only_missing_pair_and_preserves_prior_attempts() {
+        let (_tmp, shared, layout, exe) = benchmark_fixture();
+        let mut first = Vec::new();
+        run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, args, log| {
+            let suite = args.windows(2).find(|pair| pair[0] == "--suite").unwrap()[1].clone();
+            first.push(suite.clone());
+            if suite == "chimera-suite-v1" {
+                std::fs::write(log, b"interrupted fixture\n").unwrap();
+                return Err("interrupted fixture".into());
+            }
+            fake_benchmark_engine(args, log)
+        });
+        assert_eq!(first, vec!["titan-suite-v1", "chimera-suite-v1"]);
+        let before = shared.with(|s| s.profiles[0].suite_results["titan-suite-v1"].clone());
+        let report = layout.root.join(before["report"].as_str().unwrap());
+        let bytes = std::fs::read(&report).unwrap();
+        let logs = std::fs::read_dir(layout.logs())
+            .unwrap()
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                let bytes = std::fs::read(&path).unwrap();
+                (path, bytes)
+            })
+            .collect::<Vec<_>>();
+        shared.with(|s| {
+            s.prepare_resume();
+            s.runs += 1;
+        });
+        let mut resumed = Vec::new();
+        run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, args, log| {
+            resumed.push(args.windows(2).find(|pair| pair[0] == "--suite").unwrap()[1].clone());
+            fake_benchmark_engine(args, log)
+        });
+        assert_eq!(resumed, vec!["chimera-suite-v1"]);
+        assert_eq!(std::fs::read(report).unwrap(), bytes);
+        assert_eq!(
+            shared.with(|s| s.profiles[0].suite_results["titan-suite-v1"].clone()),
+            before
+        );
+        for (path, bytes) in logs {
+            assert_eq!(std::fs::read(path).unwrap(), bytes)
+        }
+        assert!(shared.with(|s| {
+            s.stage(CampaignStage::ModelBenchmarks)
+                .status
+                .is_satisfied()
+        }));
+        shared.with(|s| {
+            s.prepare_resume();
+            s.runs += 1;
+        });
+        run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, _, _| {
+            panic!("completed pairs must not rerun")
+        });
+        assert!(shared.with(|s| {
+            s.stage(CampaignStage::ModelBenchmarks)
+                .status
+                .is_satisfied()
+        }));
+    }
+
+    #[test]
+    fn completed_benchmark_rejects_corrupt_or_changed_evidence_without_launching_children() {
+        for mutation in [
+            "report",
+            "csv",
+            "artifact",
+            "config",
+            "tokenizer",
+            "settings",
+            "engine",
+            "legacy",
+        ] {
+            let (_tmp, shared, layout, exe) = benchmark_fixture();
+            run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, args, log| {
+                fake_benchmark_engine(args, log)
+            });
+            assert!(shared.with(|s| {
+                s.stage(CampaignStage::ModelBenchmarks)
+                    .status
+                    .is_satisfied()
+            }));
+            let proof = shared.with(|s| s.profiles[0].suite_results["titan-suite-v1"].clone());
+            let report = layout.root.join(proof["report"].as_str().unwrap());
+            match mutation {
+                "report" => {
+                    let mut bytes = std::fs::read(&report).unwrap();
+                    bytes.push(b'\n');
+                    std::fs::write(&report, bytes).unwrap()
+                }
+                "csv" => std::fs::write(report.with_extension("csv"), b"corrupt csv").unwrap(),
+                "artifact" => std::fs::write(
+                    layout.root.join("profiles/fixture.qmf"),
+                    b"changed artifact",
+                )
+                .unwrap(),
+                "config" => shared.with(|s| {
+                    std::fs::write(&s.config.config_json, b"changed configuration").unwrap()
+                }),
+                "tokenizer" => shared.with(|s| {
+                    std::fs::write(&s.config.tokenizer_json, b"changed tokenizer").unwrap()
+                }),
+                "settings" => shared.with(|s| s.config.max_generation_tokens += 1),
+                "engine" => std::fs::write(&exe, b"changed engine").unwrap(),
+                "legacy" => shared.with(|s| {
+                    s.profiles[0]
+                        .suite_results
+                        .get_mut("titan-suite-v1")
+                        .unwrap()
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("provenance");
+                }),
+                _ => unreachable!(),
+            }
+            let prior = std::fs::read(&report).unwrap();
+            shared.with(|s| {
+                s.prepare_resume();
+                s.runs += 1;
+            });
+            run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, _, _| {
+                panic!("must reject {mutation} before any child")
+            });
+            assert!(
+                shared.with(|s| matches!(
+                    s.stage(CampaignStage::ModelBenchmarks).status,
+                    StageStatus::Failed { .. }
+                )),
+                "{mutation}"
+            );
+            assert_eq!(std::fs::read(&report).unwrap(), prior);
+        }
+    }
+
+    #[test]
+    fn adding_a_requested_suite_reuses_existing_provenance_without_treating_it_as_legacy() {
+        let (_tmp, shared, layout, exe) = benchmark_fixture();
+        shared.with(|s| s.config.benchmark_suites = vec!["titan-suite-v1".into()]);
+        run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, args, log| {
+            fake_benchmark_engine(args, log)
+        });
+        assert!(shared.with(|s| {
+            s.stage(CampaignStage::ModelBenchmarks)
+                .status
+                .is_satisfied()
+        }));
+        shared.with(|s| {
+            s.config.benchmark_suites = vec!["chimera-suite-v1".into(), "titan-suite-v1".into()];
+            s.prepare_resume();
+            s.runs += 1;
+        });
+        let mut calls = Vec::new();
+        run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, args, log| {
+            calls.push(args.windows(2).find(|pair| pair[0] == "--suite").unwrap()[1].clone());
+            fake_benchmark_engine(args, log)
+        });
+        assert_eq!(calls, vec!["chimera-suite-v1"]);
+        assert!(shared.with(|s| {
+            s.stage(CampaignStage::ModelBenchmarks)
+                .status
+                .is_satisfied()
+        }));
+        assert!(shared.with(|s| {
+            s.profiles[0]
+                .benchmark_report
+                .as_ref()
+                .unwrap()
+                .contains("chimera-suite-v1-run2")
+        }));
+    }
+
+    #[test]
+    fn benchmark_provenance_preserves_full_precision_cpu_and_gpu_kv_conventions() {
+        for backend in ["cpu", "gpu", "gpu-hybrid"] {
+            let (_tmp, shared, layout, exe) = benchmark_fixture();
+            shared.with(|s| {
+                s.config.backend = backend.into();
+                s.config.kv_cache = "fp64".into();
+            });
+            run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, args, log| {
+                fake_benchmark_engine(args, log)?;
+                if backend != "cpu" {
+                    let path = args
+                        .windows(2)
+                        .find(|pair| pair[0] == "--json-out")
+                        .unwrap()[1]
+                        .clone();
+                    let mut report: serde_json::Value =
+                        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                    report["runtime"]["gpu_adapter"] = serde_json::json!("fixture GPU");
+                    report["runtime"]["kv_cache_mode"] = serde_json::json!("fp32");
+                    std::fs::write(path, serde_json::to_vec(&report).unwrap()).unwrap();
+                }
+                Ok(())
+            });
+            assert!(
+                shared.with(|s| s
+                    .stage(CampaignStage::ModelBenchmarks)
+                    .status
+                    .is_satisfied()),
+                "{backend}"
+            );
+            shared.with(|s| {
+                s.prepare_resume();
+                s.runs += 1;
+            });
+            run_benchmarks_with_engine(&shared, &layout, &exe, |_, _, _, _| {
+                panic!("verified {backend} pairs must be reused")
+            });
+            assert!(
+                shared.with(|s| s
+                    .stage(CampaignStage::ModelBenchmarks)
+                    .status
+                    .is_satisfied()),
+                "{backend}"
+            );
+        }
     }
 
     #[test]

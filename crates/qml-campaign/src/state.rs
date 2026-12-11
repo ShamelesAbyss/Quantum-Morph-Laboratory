@@ -297,6 +297,9 @@ pub struct ProfileRecord {
     /// Benchmark summary (`BenchmarkSummaryStats`) when benchmarks ran.
     pub benchmark_summary: Option<serde_json::Value>,
     #[serde(default)]
+    /// Per-suite status/report plus cryptographic report/input provenance for
+    /// verified reuse. Legacy completed entries without provenance remain
+    /// preserved but are not silently trusted or overwritten on resume.
     pub suite_results: std::collections::BTreeMap<String, serde_json::Value>,
     pub benchmark_report: Option<String>,
     pub error: Option<String>,
@@ -497,9 +500,11 @@ impl CampaignState {
                 s.progress = None;
             }
         }
-        // Aggregate stages are always regenerated so reports include the resumed results.
+        // Reconcile benchmark pairs on resume: the runner validates and reuses
+        // completed provenance-bound reports, running only missing/failed pairs.
+        self.stage_mut(CampaignStage::ModelBenchmarks).status = StageStatus::Pending;
+        // Aggregate documents are regenerated to include the resumed results.
         for stage in [
-            CampaignStage::ModelBenchmarks,
             CampaignStage::ReportGeneration,
             CampaignStage::RecoveryBundle,
             CampaignStage::ResearchArchival,

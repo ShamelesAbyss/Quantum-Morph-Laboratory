@@ -1,3 +1,26 @@
+## WAVE II verified recovery checkpoint
+
+Native campaign resume now revalidates completed profile/suite report, CSV,
+artifact, configuration, tokenizer, engine and generation-setting identities;
+only missing/failed pairs execute. Altered or legacy-unverified completed data
+fails explicitly and remains preserved. The original engine capsule is required
+for strict compatible resume. New attempt logs use exclusive creation.
+Validation:22campaign unit tests passed, including4new recovery tests/eight
+mutation subcases;3CLI research-campaign integration tests passed; strict
+all-target Clippy passed for campaign/CLI. No existing tests were weakened.
+DeepSeek plain-text calibration/reference sequences now receive its declared
+BOS151646 without duplication. Other families preserve existing preprocessing.
+The new protocol-specific BOS regression passed. No DeepSeek weights or previous
+campaign data were used/reprocessed. Runtime/tokenizer changes remain separate
+from compression algorithms. Legacy Liquid detected-BOS priority was preserved;
+its metadata/protocol consistency is a separate future investigation, not a
+WAVE II finding or a reason to reopen old experiments.
+Smol135 general artifacts are verified: INT3=55,232,732bytes;QMR300=50,442,044;
+QMR275=46,238,373. Numerical PPL ratios1.68285/2.27858/3.58475 respectively.
+INT3 primarybehavior0/12TITAN,0/12CHIMERA,1/16SCRIBE with repetition/cap failures;
+QMR300 primarybehavior is active. Full experiment findings remain provisional
+until allfive representations and the additional diagnostic review are complete.
+
 WAVE II checkpoint: fde884e full Windows/Linux/dependency CI48698596839 passed. Bounded native sampled-diagnostics example added, three tests/strict Clippy/release build passed. Smol135 controller survived the usage interruption and is still in general-profile behavioral evaluation; do not start duplicates. Independent hidden continuation watcher waits for the original wrapper to finish, then uses verified stage recovery and approved diagnostics. No additional model weights acquired.
 
 ## WAVE II compatibility and measurement checkpoint

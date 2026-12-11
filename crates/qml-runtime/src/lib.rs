@@ -10,6 +10,8 @@
 //! rigorous reference-vs-transformed logit KL divergence & perplexity evaluation.
 
 mod admission;
+#[cfg(test)]
+mod bf16_memory_tests;
 mod bias;
 pub mod moe;
 #[cfg(test)]
@@ -26,7 +28,10 @@ pub use vision::{
 };
 
 use qml_core::{DeterministicRng, MatrixError};
-use qml_format::{QmfArchiveV1, QmfError, QmfFileReader, QmfLatentCache, QmfOperator};
+use qml_format::{
+    QmfArchiveV1, QmfError, QmfFileReader, QmfLatentCache, QmfManifest, QmfOperator,
+    QmfRepresentation,
+};
 use qml_hardware::{
     GPU_PREFILL_CHUNK_SIZE, GpuFullConfig, GpuFullLayerSpec, GpuFullModel, GpuFullOperator,
     GpuKvCache, GpuKvMode, PersistentGpuMatrix, WgpuMatvecEngine,
@@ -48,6 +53,86 @@ pub struct QCoreLoadOptions {
     pub context_limit_override: Option<usize>,
     /// Optional explicit VRAM budget in bytes (`None` = automatic budget heuristic).
     pub vram_budget_bytes: Option<u64>,
+}
+
+/// Opt-in headroom for native BF16 operator reads. It does not constrain memory
+/// already allocated by the caller, other formats, WGPU drivers or KV caches.
+#[derive(Clone, Copy)]
+struct RuntimeHostFloor(u64);
+
+impl RuntimeHostFloor {
+    fn parse(value: Option<&str>) -> Result<Self, RuntimeError> {
+        let Some(value) = value else {
+            return Ok(Self(0));
+        };
+        if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(RuntimeError::InvalidConfig(
+                "QML_RUNTIME_MIN_FREE_RAM_BYTES must be an unsigned decimal byte count".into(),
+            ));
+        }
+        value.parse().map(Self).map_err(|_| {
+            RuntimeError::InvalidConfig("QML_RUNTIME_MIN_FREE_RAM_BYTES exceeds u64".into())
+        })
+    }
+    fn from_environment() -> Result<Self, RuntimeError> {
+        let value = std::env::var_os("QML_RUNTIME_MIN_FREE_RAM_BYTES")
+            .map(|value| {
+                value.into_string().map_err(|_| {
+                    RuntimeError::InvalidConfig(
+                        "QML_RUNTIME_MIN_FREE_RAM_BYTES is not UTF-8".into(),
+                    )
+                })
+            })
+            .transpose()?;
+        Self::parse(value.as_deref())
+    }
+    fn required(self, blob_bytes: u64, factor: u64) -> Result<u64, QmfError> {
+        blob_bytes
+            .checked_mul(factor)
+            .and_then(|bytes| bytes.checked_add(self.0))
+            .ok_or(QmfError::PayloadTooLarge)
+    }
+    fn check_available(self, blob_bytes: u64, factor: u64, available: u64) -> Result<(), QmfError> {
+        if self.0 == 0 {
+            return Ok(());
+        }
+        let required = self.required(blob_bytes, factor)?;
+        if required > available {
+            return Err(QmfError::ResourceLimit {
+                resource: "runtime BF16 free RAM preflight (temporary bytes plus reserved floor)",
+                required,
+                limit: available,
+            });
+        }
+        Ok(())
+    }
+    fn preflight(self, manifest: &QmfManifest, name: &str) -> Result<(), QmfError> {
+        if self.0 == 0 {
+            return Ok(());
+        }
+        if let Some(entry) = manifest.tensors.iter().find(|entry| entry.name == name)
+            && let QmfRepresentation::DenseBf16 { data } = &entry.representation
+        {
+            // Matrix read/decode/upload packing: conservative three blob sizes.
+            // Vector conversion additionally expands BF16 scalars into f64.
+            let factor = if entry.shape.len() == 1 { 6 } else { 3 };
+            self.check_available(
+                data.len,
+                factor,
+                qml_hardware::sample_system_memory().available_ram_bytes,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Logical CPU backing of BF16 matrices only, not process RAM or VRAM usage.
+/// Excludes norms/bias vectors, other representations, allocator overhead and
+/// driver staging. Tied embedding/output storage is counted once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct QCoreHostWeightMemory {
+    pub bf16_cpu_payload_bytes_retained: u64,
+    pub bf16_cpu_payload_bytes_released_after_gpu_upload: u64,
 }
 
 fn default_unit_scale() -> f64 {
@@ -809,25 +894,89 @@ impl GpuOperator {
 }
 
 struct RuntimeOperator {
-    cpu: QmfOperator,
+    cpu: Option<QmfOperator>,
     gpu: Option<GpuOperator>,
+    rows: usize,
+    cols: usize,
+    bf16_payload_bytes: u64,
 }
 
 impl RuntimeOperator {
     fn cpu_only(cpu: QmfOperator) -> Self {
-        Self { cpu, gpu: None }
+        Self::with_gpu(cpu, None, true)
     }
-
-    fn matvec(&self, x: &[f64]) -> Result<Vec<f64>, MatrixError> {
+    fn with_gpu(cpu: QmfOperator, gpu: Option<GpuOperator>, keep_cpu_rows: bool) -> Self {
+        let rows = cpu.rows();
+        let cols = cpu.cols();
+        let bf16_payload_bytes = bf16_payload_bytes(&cpu);
+        let keep = keep_cpu_backing(&cpu, gpu.is_some(), keep_cpu_rows);
+        Self {
+            cpu: if keep { Some(cpu) } else { None },
+            gpu,
+            rows,
+            cols,
+            bf16_payload_bytes,
+        }
+    }
+    fn parameter_count(&self) -> u64 {
+        (self.rows * self.cols) as u64
+    }
+    fn matvec(&self, x: &[f64]) -> Result<Vec<f64>, RuntimeError> {
         if let Some(gpu) = &self.gpu {
-            gpu.matvec(x)
+            Ok(gpu.matvec(x)?)
         } else {
-            self.cpu.matvec(x)
+            let cpu = self.cpu.as_ref().ok_or_else(|| {
+                RuntimeError::InvalidConfig(
+                    "operator has neither retained CPU backing nor a GPU operator".into(),
+                )
+            })?;
+            Ok(cpu.matvec(x)?)
         }
     }
 
-    fn decode_row(&self, row: usize) -> Result<Vec<f64>, MatrixError> {
-        self.cpu.decode_row(row)
+    fn decode_row(&self, row: usize) -> Result<Vec<f64>, RuntimeError> {
+        let cpu = self.cpu.as_ref().ok_or_else(|| {
+            RuntimeError::InvalidConfig(
+                "CPU row decoding is unavailable for a GPU-only BF16 operator".into(),
+            )
+        })?;
+        Ok(cpu.decode_row(row)?)
+    }
+}
+
+fn bf16_payload_bytes(cpu: &QmfOperator) -> u64 {
+    match cpu {
+        QmfOperator::DenseBf16(matrix) => (matrix.raw_bits().len() as u64) * 2,
+        _ => 0,
+    }
+}
+fn keep_cpu_backing(cpu: &QmfOperator, gpu_admitted: bool, keep_cpu_rows: bool) -> bool {
+    keep_cpu_rows || !gpu_admitted || !matches!(cpu, QmfOperator::DenseBf16(_))
+}
+fn checked_gpu_weight_total(current: u64, added: u64, budget: u64) -> Option<u64> {
+    current.checked_add(added).filter(|&total| total <= budget)
+}
+fn gpu_upload_upper_bound(cpu: &QmfOperator) -> Option<u64> {
+    match cpu {
+        QmfOperator::DenseBf16(matrix) => (matrix.raw_bits().len() as u64)
+            .checked_add(1)?
+            .checked_div(2)?
+            .checked_mul(4)?
+            .checked_add(16),
+        QmfOperator::DenseF16(matrix) => (matrix.raw_bits().len() as u64)
+            .checked_add(1)?
+            .checked_div(2)?
+            .checked_mul(4)?
+            .checked_add(16),
+        QmfOperator::DenseF32(matrix) => (matrix.rows() as u64)
+            .checked_mul(matrix.cols() as u64)?
+            .checked_mul(4)?
+            .checked_add(16),
+        // Existing encoded-storage estimates overbound GPU factor precision;
+        // allow uniform/padding overhead and do not assume latent cache hits.
+        _ => u64::try_from(cpu.storage_breakdown().total_bytes())
+            .ok()?
+            .checked_add(256),
     }
 }
 
@@ -869,25 +1018,52 @@ impl GpuUploadContext {
         total.saturating_sub(kv_est.saturating_add(runtime_pad))
     }
 
-    fn wrap(&mut self, cpu: QmfOperator) -> RuntimeOperator {
-        if self.vram_weight_bytes >= self.vram_weight_budget_bytes {
+    fn wrap(&mut self, cpu: QmfOperator, keep_cpu_rows: bool) -> RuntimeOperator {
+        if gpu_upload_upper_bound(&cpu)
+            .and_then(|added| {
+                checked_gpu_weight_total(
+                    self.vram_weight_bytes,
+                    added,
+                    self.vram_weight_budget_bytes,
+                )
+            })
+            .is_none()
+        {
             self.cpu_fallback_operators += 1;
             return RuntimeOperator::cpu_only(cpu);
         }
+        let prior_latents = self
+            .latent_gpu_cache
+            .keys()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
         let mut cache_opt = Some(&mut self.latent_gpu_cache);
         let uploaded = upload_operator_stateless(&self.engine, &cpu, &mut cache_opt);
         let gpu_op = match uploaded {
             Some((op, added_bytes)) => {
-                self.vram_weight_bytes += added_bytes;
-                self.gpu_resident_operators += 1;
-                Some(op)
+                if let Some(total) = checked_gpu_weight_total(
+                    self.vram_weight_bytes,
+                    added_bytes,
+                    self.vram_weight_budget_bytes,
+                ) {
+                    self.vram_weight_bytes = total;
+                    self.gpu_resident_operators += 1;
+                    Some(op)
+                } else {
+                    self.cpu_fallback_operators += 1;
+                    None
+                }
             }
             None => {
                 self.cpu_fallback_operators += 1;
                 None
             }
         };
-        RuntimeOperator { cpu, gpu: gpu_op }
+        if gpu_op.is_none() {
+            self.latent_gpu_cache
+                .retain(|key, _| prior_latents.contains(key));
+        }
+        RuntimeOperator::with_gpu(cpu, gpu_op, keep_cpu_rows)
     }
 }
 
@@ -1374,13 +1550,21 @@ impl QCoreModel {
         backend: QCoreBackend,
         options: QCoreLoadOptions,
     ) -> Result<Self, RuntimeError> {
+        let host_floor = RuntimeHostFloor::from_environment()?;
         Self::build_model(
             config,
             backend,
             options,
-            |name, cache| archive.load_operator_cached(name, cache),
-            |name| archive.load_vector_f64(name),
+            |name, cache| {
+                host_floor.preflight(archive.manifest(), name)?;
+                archive.load_operator_cached(name, cache)
+            },
+            |name| {
+                host_floor.preflight(archive.manifest(), name)?;
+                archive.load_vector_f64(name)
+            },
             |name, expected| {
+                host_floor.preflight(archive.manifest(), name)?;
                 let entry = archive
                     .manifest()
                     .tensors
@@ -1418,15 +1602,25 @@ impl QCoreModel {
         backend: QCoreBackend,
         options: QCoreLoadOptions,
     ) -> Result<Self, RuntimeError> {
+        let host_floor = RuntimeHostFloor::from_environment()?;
         let cell = std::cell::RefCell::new(reader);
         Self::build_model(
             config,
             backend,
             options,
-            |name, cache| cell.borrow_mut().load_operator_cached(name, cache),
-            |name| cell.borrow_mut().load_vector_f64(name),
+            |name, cache| {
+                let mut reader = cell.borrow_mut();
+                host_floor.preflight(reader.manifest(), name)?;
+                reader.load_operator_cached(name, cache)
+            },
+            |name| {
+                let mut reader = cell.borrow_mut();
+                host_floor.preflight(reader.manifest(), name)?;
+                reader.load_vector_f64(name)
+            },
             |name, expected| {
                 let mut r = cell.borrow_mut();
+                host_floor.preflight(r.manifest(), name)?;
                 bias::from_reader(&mut r, name, expected)
             },
         )
@@ -1471,9 +1665,9 @@ impl QCoreModel {
                 }
             }
         };
-        let mut wrap_op = |op: QmfOperator| -> RuntimeOperator {
+        let mut wrap_op = |op: QmfOperator, keep_cpu_rows: bool| -> RuntimeOperator {
             if let Some(ctx) = gpu_ctx.as_mut() {
-                ctx.wrap(op)
+                ctx.wrap(op, keep_cpu_rows)
             } else {
                 RuntimeOperator::cpu_only(op)
             }
@@ -1494,7 +1688,7 @@ impl QCoreModel {
             )));
         }
         let embed_op = if config.tie_word_embeddings {
-            Arc::new(wrap_op(embed_raw))
+            Arc::new(wrap_op(embed_raw, true))
         } else {
             Arc::new(RuntimeOperator::cpu_only(embed_raw))
         };
@@ -1522,10 +1716,10 @@ impl QCoreModel {
                 LayerKind::Conv => {
                     let k = hyb_cfg.map_or(3, |h| h.conv_l_cache);
                     let has_conv_bias = hyb_cfg.is_some_and(|h| h.conv_bias);
-                    let in_proj = wrap_op(load_op(
-                        &format!("{p}.conv.in_proj.weight"),
-                        &mut latent_cache,
-                    )?);
+                    let in_proj = wrap_op(
+                        load_op(&format!("{p}.conv.in_proj.weight"), &mut latent_cache)?,
+                        false,
+                    );
                     let in_proj_bias = if has_conv_bias {
                         load_bias(&format!("{p}.conv.in_proj.bias"), 3 * config.hidden_size)?
                     } else {
@@ -1544,10 +1738,10 @@ impl QCoreModel {
                     } else {
                         None
                     };
-                    let out_proj = wrap_op(load_op(
-                        &format!("{p}.conv.out_proj.weight"),
-                        &mut latent_cache,
-                    )?);
+                    let out_proj = wrap_op(
+                        load_op(&format!("{p}.conv.out_proj.weight"), &mut latent_cache)?,
+                        false,
+                    );
                     let out_proj_bias = if has_conv_bias {
                         load_bias(&format!("{p}.conv.out_proj.bias"), config.hidden_size)?
                     } else {
@@ -1564,10 +1758,10 @@ impl QCoreModel {
                     }
                 }
                 LayerKind::FullAttention | LayerKind::SlidingAttention => {
-                    let q_proj = wrap_op(load_op(
-                        &format!("{p}.self_attn.q_proj.weight"),
-                        &mut latent_cache,
-                    )?);
+                    let q_proj = wrap_op(
+                        load_op(&format!("{p}.self_attn.q_proj.weight"), &mut latent_cache)?,
+                        false,
+                    );
                     let q_bias = load_bias(&format!("{p}.self_attn.q_proj.bias"), config.q_dim())?;
                     let q_norm = if matches!(
                         config.family(),
@@ -1580,10 +1774,10 @@ impl QCoreModel {
                     } else {
                         load_bias(&format!("{p}.self_attn.q_norm.weight"), config.head_dim())?
                     };
-                    let k_proj = wrap_op(load_op(
-                        &format!("{p}.self_attn.k_proj.weight"),
-                        &mut latent_cache,
-                    )?);
+                    let k_proj = wrap_op(
+                        load_op(&format!("{p}.self_attn.k_proj.weight"), &mut latent_cache)?,
+                        false,
+                    );
                     let k_bias = load_bias(
                         &format!("{p}.self_attn.k_proj.bias"),
                         config.num_kv_heads * config.head_dim(),
@@ -1599,10 +1793,10 @@ impl QCoreModel {
                     } else {
                         load_bias(&format!("{p}.self_attn.k_norm.weight"), config.head_dim())?
                     };
-                    let v_proj = wrap_op(load_op(
-                        &format!("{p}.self_attn.v_proj.weight"),
-                        &mut latent_cache,
-                    )?);
+                    let v_proj = wrap_op(
+                        load_op(&format!("{p}.self_attn.v_proj.weight"), &mut latent_cache)?,
+                        false,
+                    );
                     let v_bias = load_bias(
                         &format!("{p}.self_attn.v_proj.bias"),
                         config.num_kv_heads * config.head_dim(),
@@ -1615,12 +1809,15 @@ impl QCoreModel {
                     } else {
                         format!("{p}.self_attn.o_proj.weight")
                     };
-                    let o_proj = wrap_op(load_op(&o_name, &mut latent_cache)?);
+                    let o_proj = wrap_op(load_op(&o_name, &mut latent_cache)?, false);
                     let gate_proj = if is_lfm3 {
-                        Some(wrap_op(load_op(
-                            &format!("{p}.self_attn.gate_proj.weight"),
-                            &mut latent_cache,
-                        )?))
+                        Some(wrap_op(
+                            load_op(
+                                &format!("{p}.self_attn.gate_proj.weight"),
+                                &mut latent_cache,
+                            )?,
+                            false,
+                        ))
                     } else {
                         None
                     };
@@ -1670,10 +1867,10 @@ impl QCoreModel {
                 && hm.family == ArchitectureFamily::Lfm2Moe
                 && l >= hm.num_dense_layers
             {
-                let gate = wrap_op(load_op(
-                    &format!("{p}.feed_forward.gate.weight"),
-                    &mut latent_cache,
-                )?);
+                let gate = wrap_op(
+                    load_op(&format!("{p}.feed_forward.gate.weight"), &mut latent_cache)?,
+                    false,
+                );
                 let expert_bias = if hm.use_expert_bias {
                     load_bias(&format!("{p}.feed_forward.expert_bias"), hm.num_experts)?
                 } else {
@@ -1706,33 +1903,33 @@ impl QCoreModel {
                 }
             } else if is_liquid {
                 LayerFfn::Dense {
-                    gate_proj: wrap_op(load_op(
-                        &format!("{p}.feed_forward.w1.weight"),
-                        &mut latent_cache,
-                    )?),
-                    up_proj: Box::new(wrap_op(load_op(
-                        &format!("{p}.feed_forward.w3.weight"),
-                        &mut latent_cache,
-                    )?)),
-                    down_proj: Box::new(wrap_op(load_op(
-                        &format!("{p}.feed_forward.w2.weight"),
-                        &mut latent_cache,
-                    )?)),
+                    gate_proj: wrap_op(
+                        load_op(&format!("{p}.feed_forward.w1.weight"), &mut latent_cache)?,
+                        false,
+                    ),
+                    up_proj: Box::new(wrap_op(
+                        load_op(&format!("{p}.feed_forward.w3.weight"), &mut latent_cache)?,
+                        false,
+                    )),
+                    down_proj: Box::new(wrap_op(
+                        load_op(&format!("{p}.feed_forward.w2.weight"), &mut latent_cache)?,
+                        false,
+                    )),
                 }
             } else {
                 LayerFfn::Dense {
-                    gate_proj: wrap_op(load_op(
-                        &format!("{p}.mlp.gate_proj.weight"),
-                        &mut latent_cache,
-                    )?),
-                    up_proj: Box::new(wrap_op(load_op(
-                        &format!("{p}.mlp.up_proj.weight"),
-                        &mut latent_cache,
-                    )?)),
-                    down_proj: Box::new(wrap_op(load_op(
-                        &format!("{p}.mlp.down_proj.weight"),
-                        &mut latent_cache,
-                    )?)),
+                    gate_proj: wrap_op(
+                        load_op(&format!("{p}.mlp.gate_proj.weight"), &mut latent_cache)?,
+                        false,
+                    ),
+                    up_proj: Box::new(wrap_op(
+                        load_op(&format!("{p}.mlp.up_proj.weight"), &mut latent_cache)?,
+                        false,
+                    )),
+                    down_proj: Box::new(wrap_op(
+                        load_op(&format!("{p}.mlp.down_proj.weight"), &mut latent_cache)?,
+                        false,
+                    )),
                 }
             };
             layers.push(TransformerBlock {
@@ -1753,7 +1950,10 @@ impl QCoreModel {
         let lm_head = if config.tie_word_embeddings {
             Arc::clone(&embed_op)
         } else {
-            Arc::new(wrap_op(load_op("lm_head.weight", &mut latent_cache)?))
+            Arc::new(wrap_op(
+                load_op("lm_head.weight", &mut latent_cache)?,
+                false,
+            ))
         };
         let vision_tower = if let Some(vcfg) = config.vision() {
             Some(VisionTower::load_from(
@@ -1815,9 +2015,9 @@ impl QCoreModel {
         let sparse_telemetry = Arc::new(SparseMoeTelemetry::default());
         {
             let op_params = |op: &QmfOperator| (op.rows() * op.cols()) as u64;
-            let mut total_p = op_params(&embed_op.cpu) + final_norm.len() as u64;
+            let mut total_p = embed_op.parameter_count() + final_norm.len() as u64;
             if !config.tie_word_embeddings {
-                total_p += op_params(&lm_head.cpu);
+                total_p += lm_head.parameter_count();
             }
             let mut active_p = total_p;
             for blk in &layers {
@@ -1835,11 +2035,11 @@ impl QCoreModel {
                         gate_proj,
                         ..
                     } => {
-                        op_params(&q_proj.cpu)
-                            + op_params(&k_proj.cpu)
-                            + op_params(&v_proj.cpu)
-                            + op_params(&o_proj.cpu)
-                            + gate_proj.as_ref().map_or(0, |g| op_params(&g.cpu))
+                        q_proj.parameter_count()
+                            + k_proj.parameter_count()
+                            + v_proj.parameter_count()
+                            + o_proj.parameter_count()
+                            + gate_proj.as_ref().map_or(0, |g| g.parameter_count())
                     }
                     LayerOperator::ShortConv {
                         in_proj,
@@ -1847,9 +2047,9 @@ impl QCoreModel {
                         out_proj,
                         ..
                     } => {
-                        op_params(&in_proj.cpu)
+                        in_proj.parameter_count()
                             + conv_kernel.len() as u64
-                            + op_params(&out_proj.cpu)
+                            + out_proj.parameter_count()
                     }
                 };
                 total_p += norm_p + op_p;
@@ -1860,9 +2060,9 @@ impl QCoreModel {
                         up_proj,
                         down_proj,
                     } => {
-                        let ffn_p = op_params(&gate_proj.cpu)
-                            + op_params(&up_proj.cpu)
-                            + op_params(&down_proj.cpu);
+                        let ffn_p = gate_proj.parameter_count()
+                            + up_proj.parameter_count()
+                            + down_proj.parameter_count();
                         total_p += ffn_p;
                         active_p += ffn_p;
                     }
@@ -1873,8 +2073,8 @@ impl QCoreModel {
                         num_experts_per_tok,
                         ..
                     } => {
-                        let router_p =
-                            op_params(&gate.cpu) + expert_bias.as_ref().map_or(0, Vec::len) as u64;
+                        let router_p = gate.parameter_count()
+                            + expert_bias.as_ref().map_or(0, Vec::len) as u64;
                         let one_expert_p = experts.first().map_or(0, |ex| {
                             op_params(&ex.w1) + op_params(&ex.w2) + op_params(&ex.w3)
                         });
@@ -1938,6 +2138,72 @@ impl QCoreModel {
             sparse_telemetry,
             vision_tower,
         })
+    }
+
+    /// BF16 logical CPU matrix backing retained and released after successful uploads.
+    pub fn host_weight_memory(&self) -> QCoreHostWeightMemory {
+        let mut stats = QCoreHostWeightMemory::default();
+        let mut add = |op: &RuntimeOperator| {
+            let counter = if op.cpu.is_some() {
+                &mut stats.bf16_cpu_payload_bytes_retained
+            } else {
+                &mut stats.bf16_cpu_payload_bytes_released_after_gpu_upload
+            };
+            *counter = counter.saturating_add(op.bf16_payload_bytes);
+        };
+        add(&self.embed_tokens);
+        if !Arc::ptr_eq(&self.embed_tokens, &self.lm_head) {
+            add(&self.lm_head);
+        }
+        for block in &self.layers {
+            match &block.operator {
+                LayerOperator::Attention {
+                    q_proj,
+                    k_proj,
+                    v_proj,
+                    o_proj,
+                    gate_proj,
+                    ..
+                } => {
+                    for op in [q_proj, k_proj.as_ref(), v_proj.as_ref(), o_proj.as_ref()] {
+                        add(op);
+                    }
+                    if let Some(op) = gate_proj {
+                        add(op);
+                    }
+                }
+                LayerOperator::ShortConv {
+                    in_proj, out_proj, ..
+                } => {
+                    add(in_proj);
+                    add(out_proj);
+                }
+            }
+            match &block.ffn {
+                LayerFfn::Dense {
+                    gate_proj,
+                    up_proj,
+                    down_proj,
+                } => {
+                    add(gate_proj);
+                    add(up_proj);
+                    add(down_proj);
+                }
+                LayerFfn::Moe { gate, .. } => add(gate),
+            }
+        }
+        for block in &self.layers {
+            if let LayerFfn::Moe { experts, .. } = &block.ffn {
+                for expert in experts {
+                    for op in [&expert.w1, &expert.w2, &expert.w3] {
+                        stats.bf16_cpu_payload_bytes_retained = stats
+                            .bf16_cpu_payload_bytes_retained
+                            .saturating_add(bf16_payload_bytes(op));
+                    }
+                }
+            }
+        }
+        stats
     }
 
     pub fn backend_stats(&self) -> &QCoreBackendStats {
@@ -2066,7 +2332,7 @@ impl QCoreModel {
                 vocab_size: self.config.vocab_size,
             });
         }
-        Ok(self.embed_tokens.decode_row(token_id)?)
+        self.embed_tokens.decode_row(token_id)
     }
 
     pub fn forward_embedding(
@@ -2933,7 +3199,7 @@ impl QCoreModel {
 
         if compute_logits {
             let final_hidden = rms_norm(&hidden, &self.final_norm, self.config.rms_norm_eps);
-            Ok(self.lm_head.matvec(&final_hidden)?)
+            self.lm_head.matvec(&final_hidden)
         } else {
             Ok(Vec::new())
         }

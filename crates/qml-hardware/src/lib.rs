@@ -229,6 +229,7 @@ pub fn probe_hardware() -> HardwareReport {
 #[derive(Debug)]
 pub enum GpuComputeError {
     NoAdapterAvailable,
+    InvalidStorageBufferSize { bytes: u64, limit: u64 },
     DeviceRequestFailed(String),
     Matrix(MatrixError),
     BufferMapFailed(String),
@@ -238,6 +239,10 @@ pub enum GpuComputeError {
 impl fmt::Display for GpuComputeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidStorageBufferSize { bytes, limit } => write!(
+                f,
+                "GPU storage buffer size {bytes} exceeds usable device limit {limit}, or is zero/overflowed"
+            ),
             Self::NoAdapterAvailable => write!(f, "no WGPU compute adapter available on this host"),
             Self::DeviceRequestFailed(msg) => write!(f, "WGPU device request failed: {msg}"),
             Self::Matrix(err) => write!(f, "matrix error: {err}"),
@@ -247,6 +252,21 @@ impl fmt::Display for GpuComputeError {
                 "dimension {dim} exceeds preallocated GPU scratch capacity {max_dim}"
             ),
         }
+    }
+}
+
+fn validate_storage_buffer_bytes(
+    bytes: Option<u64>,
+    binding_limit: u64,
+    buffer_limit: u64,
+) -> Result<(), GpuComputeError> {
+    let limit = binding_limit.min(buffer_limit);
+    match bytes {
+        Some(bytes) if bytes > 0 && bytes <= limit => Ok(()),
+        bytes => Err(GpuComputeError::InvalidStorageBufferSize {
+            bytes: bytes.unwrap_or(u64::MAX),
+            limit,
+        }),
     }
 }
 
@@ -1971,6 +1991,15 @@ impl WgpuMatvecEngine {
         Ok(())
     }
 
+    fn check_storage_bytes(&self, bytes: Option<u64>) -> Result<(), GpuComputeError> {
+        let limits = self.device.limits();
+        validate_storage_buffer_bytes(
+            bytes,
+            u64::from(limits.max_storage_buffer_binding_size),
+            limits.max_buffer_size,
+        )
+    }
+
     /// Upload a dense `f32` matrix persistently to GPU VRAM with a pre-bound compute bind group.
     pub fn upload_f32(
         self: &Arc<Self>,
@@ -1984,6 +2013,7 @@ impl WgpuMatvecEngine {
             group_size: 1,
             group_shift: 0,
         };
+        self.check_storage_bytes((matrix.as_slice().len() as u64).checked_mul(4))?;
         let mat_f32: Vec<f32> = matrix.as_slice().iter().map(|&v| v as f32).collect();
         let bytes = bytemuck::cast_slice::<f32, u8>(&mat_f32);
         let uniform_buf = self
@@ -2075,6 +2105,12 @@ impl WgpuMatvecEngine {
             group_size: 1,
             group_shift: 0,
         };
+        self.check_storage_bytes(
+            (raw_bits.len() as u64)
+                .checked_add(1)
+                .map(|n| n / 2)
+                .and_then(|n| n.checked_mul(4)),
+        )?;
         let packed = pack_u16_u32(raw_bits);
         let bytes = bytemuck::cast_slice::<u32, u8>(&packed);
         let uniform_buf = self
@@ -2178,6 +2214,8 @@ impl WgpuMatvecEngine {
             group_size: group_size as u32,
             group_shift: group_shift_for(group_size as u32),
         };
+        self.check_storage_bytes((packed_weights.len() as u64).checked_mul(4))?;
+        self.check_storage_bytes((packed_scales.len() as u64).checked_mul(4))?;
         let w_bytes = bytemuck::cast_slice::<u32, u8>(packed_weights);
         let s_bytes = bytemuck::cast_slice::<u32, u8>(packed_scales);
         let uniform_buf = self
@@ -2360,6 +2398,9 @@ impl WgpuMatvecEngine {
         let cb_bytes = bytemuck::cast_slice::<u32, u8>(&packed_cb);
         let s_bytes = bytemuck::cast_slice::<u32, u8>(&packed_scales);
         let c_bytes = bytemuck::cast_slice::<u32, u8>(&packed_codes);
+        for bytes in [cb_bytes, s_bytes, c_bytes] {
+            self.check_storage_bytes(Some(bytes.len() as u64))?;
+        }
 
         let uniform_buf = self
             .device
@@ -2684,5 +2725,18 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod storage_admission_tests {
+    use super::*;
+    #[test]
+    fn storage_limits_checked_before_allocation() {
+        assert!(validate_storage_buffer_bytes(Some(128), 128, 256).is_ok());
+        assert!(validate_storage_buffer_bytes(Some(129), 128, 256).is_err());
+        assert!(validate_storage_buffer_bytes(Some(129), 256, 128).is_err());
+        assert!(validate_storage_buffer_bytes(Some(0), 256, 256).is_err());
+        assert!(validate_storage_buffer_bytes(None, 256, 256).is_err());
     }
 }

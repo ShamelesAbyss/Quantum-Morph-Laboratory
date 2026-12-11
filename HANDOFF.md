@@ -1,3 +1,30 @@
+## WAVE II BF16 resource admission checkpoint — December 11, 2026
+
+Native BF16 matrices now release redundant CPU backing only after successful GPU
+upload; embeddings retain row access, CPU/upload/budget fallbacks retain their
+backing, and non-BF16 operators preserve existing retention. Checked pre-admission
+and post-upload GPU budgets prevent overshoot and discard newly unused shared
+latents on failure. Persistent GPU buffers are checked against device limits.
+The optional QML_RUNTIME_MIN_FREE_RAM_BYTES floor reserves checked BF16 loader
+headroom; default-disabled behavior preserves existing low-memory/CPU CI use.
+Logical BF16 retained/released payload counters are explicitly not process or
+physical GPU memory measurements. Required untied output projection stays required.
+
+Validation: five pure runtime memory regressions and one hardware limit regression
+passed;22SENTINEL architecture/optional-tensor regressions passed; strict all-target
+runtime/hardware Clippy passed. The new live-GPU test is explicitly opt-in and has
+not run while the primary campaign remains active. No7B memory-fit claim exists.
+The bounded precision verifier independently compared all272Smol135 tensors:
+134,515,008parameters, exact BF16 matrix bits and lossless FP32 vector expansion.
+
+CI48816009001 exposed an upstream-yanked owned_ttf_parser0.25.1 transitive package.
+Only that lock entry was updated to0.25.3, Apache-2.0, with no dependency graph or
+graphical implementation change. Local cargo-deny passes advisories/bans/licenses/
+sources with existing duplicate-version warnings. Repository policy6tests and
+release contract11tests passed; both memorial tails match saved baseline SHA256
+336b2791fbb66561e39deda4e571f3c50b1cc5feda8f599f25c52ba5cb4cbbde.
+Full remote validation of this source checkpoint remains pending at commit time.
+
 ## WAVE II durable continuation — December 11, 2026
 
 Smol135 canonical general campaign is complete: INT3 TITAN0/12, CHIMERA0/12,

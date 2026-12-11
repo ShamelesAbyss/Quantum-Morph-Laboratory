@@ -1,0 +1,59 @@
+# PROJECT GENESIS WAVE II: DIVERGENCE
+
+Owner authorization: 2026-12-10. Baseline main
+`8d04d8302ecc8bc71ed5997715e9bbd101b481f8`; previous GENESIS campaign remains
+complete and independently verified. This campaign does not reopen it or the
+unresolved Liquid 24B incident. Work uses the independent GENESIS clone exclusively.
+
+## Frozen primary methodology
+
+The completed GENESIS study used **five representations**, including the original
+precision control, rather than five additional compressed artifacts:
+
+1. Original-precision QMF control from the original Safetensors.
+2. Calibrated GPTQ/INT3 Hadamard, general corpus.
+3. Calibrated GPTQ/QMR-300, general corpus.
+4. Calibrated GPTQ/QMR-275, general corpus.
+5. Calibrated GPTQ/QMR-275, LaTeX corpus.
+
+Reuse the exact built-in corpora, streaming reference, MAP-B allocation and frozen
+TITAN/CHIMERA/SCRIBE v1 suites. Primary within-model conditions remain greedy,
+context 2048, maximum 1024 generated tokens, GPU-hybrid, INT8 KV, ten logical CPU
+affinity and ten workers; preserve six GiB free RAM. The original config is
+immutable; a derived runtime config changes only the context ceiling. Calibration
+token counts are tokenizer-dependent and must be measured, not copied from Qwen.
+General/LaTeX budget mismatch remains a confound. Do not call calibration training.
+
+DeepSeek receives an additional frozen reasoning study with an explicitly larger
+matched context/output budget and official prompt markers. Report it separately
+from the primary historical-compatible suite conditions. Reasoning text is not a
+correctness score; require a correct final answer and preserve wrong answers,
+reasoning loops, incomplete traces and actual token-budget use.
+
+Numerical fidelity, executable correctness, heuristic/structural checks and human
+semantic review remain distinct. No benchmark automatically measures retained
+intelligence. Q-Scope spectra must state coverage and truncation; skipped matrices
+do not establish full-model rank. Timing and whole-device telemetry are not
+isolated process memory or repeated performance superiority measurements.
+
+## Sequential model lifecycle
+
+SmolLM2-135M, SmolLM2-360M, SmolLM2-1.7B, then
+DeepSeek-R1-Distill-Qwen-7B. Pin revisions and source digests, admit architecture and
+tokenizer, verify resource headroom, run one heavy workload at a time, validate
+QMFs, benchmark, publish useful verified representations, independently verify
+remote digests/sidecars and collection membership, then perform only scoped,
+verified campaign-owned cleanup. Preserve evidence before any cleanup.
+
+Smol135 source revision: `12fd25f77366fa6b3b4b768ec3050bf629380bac`, Apache-2.0,
+original `model.safetensors` 269,060,552 bytes, SHA-256
+`5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c`.
+The original and sidecars were verified against upstream LFS/Git identities and
+made read-only. The source has harmless exporter metadata rejected by the old
+admission parser; focused corrections retain active-feature rejection.
+
+Campaign registry: [machine-readable claims](../../experiments/genesis-wave2/campaign-registry.json).
+Detailed progress and private machine paths live in the dedicated audit handoff.
+No model weights, private paths or credentials belong in Git. The permanent
+memorial and distribution policy remain unchanged. Run the existing local
+repository compliance checker before every documentation/inventory commit.

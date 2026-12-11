@@ -1,0 +1,16 @@
+{
+  "campaign": "GENESIS WAVE II DIVERGENCE",
+  "baseline_commit": "8d04d8302ecc8bc71ed5997715e9bbd101b481f8",
+  "status": "authorized_in_progress",
+  "heavy_workloads": "strictly sequential; ten workers, six GiB free RAM floor",
+  "representations": ["original precision", "INT3 general", "QMR-300 general", "QMR-275 general", "QMR-275 LaTeX"],
+  "claims": [{
+    "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "license": "Apache-2.0",
+    "status": "metadata_admitted; source_acquisition_next; harmless_metadata_parser_fix_in_progress",
+    "namespace": "wave2/smol135"
+  }],
+  "queued_models": ["HuggingFaceTB/SmolLM2-360M-Instruct", "HuggingFaceTB/SmolLM2-1.7B-Instruct", "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"],
+  "additional_model_weights_acquired": false
+}

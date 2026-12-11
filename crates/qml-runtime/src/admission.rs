@@ -212,6 +212,25 @@ fn validate_extra(extra: &BTreeMap<String, Value>, family: &str) -> Result<(), R
             | "_attn_implementation"
             | "_attn_implementation_internal"
             | "_attn_implementation_autoset" => {}
+            // Exporter hints, not alternative native execution controls. Keep
+            // architecture identity authoritative and require the documented types.
+            "is_llama_config" => {
+                if value
+                    .as_bool()
+                    .is_none_or(|is_llama| is_llama != (family == "llama"))
+                {
+                    return Err(invalid(
+                        "is_llama_config must be a boolean matching the architecture",
+                    ));
+                }
+            }
+            "transformers.js_config" => {
+                if !value.is_object() {
+                    return Err(invalid(
+                        "transformers.js_config must be an exporter metadata object",
+                    ));
+                }
+            }
             "block_mlp_init_scale"
             | "block_out_init_scale"
             | "block_use_xavier_init"
@@ -249,6 +268,7 @@ fn validate_extra(extra: &BTreeMap<String, Value>, family: &str) -> Result<(), R
             | "qk_norm"
             | "use_alibi"
             | "alibi"
+            | "use_mrope"
             | "use_logn_attn" => {
                 if !value.is_null() && value != &Value::Bool(false) {
                     return Err(invalid(format!("unsupported active feature {name}")));

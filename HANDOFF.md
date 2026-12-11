@@ -1,3 +1,21 @@
+# Current assignment: GENESIS WAVE II DIVERGENCE — active
+
+Owner authorization resumes GENESIS for sequential SmolLM2-135M/360M/1.7B and
+DeepSeek-R1-Distill-Qwen-7B campaigns. The previous completed campaign and pause
+records below are historical, not a cancellation of this new authorization.
+See docs/research/PROJECT_GENESIS_WAVE2.md and the wave2 campaign registry.
+Smol135 originals were downloaded, upstream-hash verified and made read-only.
+Three new bounded synthetic GPU runs passed; original BF16 QMF is verified:
+269,145,551 bytes, SHA3578a15246142c44d1047ee7a9b2cd3a5622dd242a856d467b21ea24f91171e6.
+Harmless exporter metadata admission is corrected with two focused tests;
+44 runtime unit tests passed, including AEGIS required output projection guards.
+Initial tokenizer/service compatibility tests also passed; further exact DeepSeek
+pretokenizer work and additive token-level telemetry remain in progress separately.
+No new weights beyond Smol135 were acquired. No old campaign was restarted.
+Local compliance checker must pass before every documentation/inventory commit.
+
+## Preserved completed GENESIS campaign and CI history
+
 Verified pre-push baseline: b80bb95, [CI run 48689485569](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/runs/48689485569), all successful: Windows/Linux formatting, policy, workspace tests, workspace builds, strict Clippy and dependency-policy. The permanent local-check requirement is documentation only; final commit receives the same remote gates.
 
 Final reproduction/continuation instructions: [GENESIS reproduction](docs/research/GENESIS_REPRODUCTION.md). No jobs are running; telemetry has stopped.

@@ -92,6 +92,49 @@ fn sentinel_preserves_llama_and_qwen2_identity_and_architecture_defaults() {
 }
 
 #[test]
+fn divergence_admits_exporter_metadata_without_changing_native_execution() {
+    let base = parse(&hf()).unwrap();
+    let mut smol = hf();
+    smol["is_llama_config"] = json!(true);
+    smol["transformers.js_config"] = json!({
+        "dtype":"q4",
+        "kv_cache_dtype":{"q4f16":"float16","fp16":"float16"},
+        "use_external_data_format":{"model.onnx":true,"model_fp16.onnx":true}
+    });
+    assert_eq!(parse(&smol).unwrap(), base);
+    for value in [json!(false), json!("true"), Value::Null, json!(1)] {
+        smol["is_llama_config"] = value;
+        assert!(parse(&smol).is_err());
+    }
+    for value in [Value::Null, json!([]), json!(true), json!("q4")] {
+        let mut invalid = hf();
+        invalid["transformers.js_config"] = value;
+        assert!(parse(&invalid).is_err());
+    }
+    let mut conflicting = hf();
+    conflicting["model_type"] = json!("qwen2");
+    conflicting["architectures"] = json!(["Qwen2ForCausalLM"]);
+    conflicting["is_llama_config"] = json!(true);
+    assert!(parse(&conflicting).is_err());
+}
+
+#[test]
+fn divergence_inactive_multimodal_rope_metadata_is_not_active_support() {
+    let mut qwen = hf();
+    qwen["model_type"] = json!("qwen2");
+    qwen["architectures"] = json!(["Qwen2ForCausalLM"]);
+    let base = parse(&qwen).unwrap();
+    for inactive in [json!(false), Value::Null] {
+        qwen["use_mrope"] = inactive;
+        assert_eq!(parse(&qwen).unwrap(), base);
+    }
+    for active_or_malformed in [json!(true), json!(0), json!("false"), json!({})] {
+        qwen["use_mrope"] = active_or_malformed;
+        assert!(parse(&qwen).is_err());
+    }
+}
+
+#[test]
 fn sentinel_admits_representative_existing_family_metadata_without_weight_allocation() {
     for input in [
         json!({"model_type":"llama","architectures":["LlamaForCausalLM"],

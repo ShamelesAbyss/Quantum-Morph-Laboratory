@@ -1015,6 +1015,7 @@ fn validate_benchmark_report(
     let count = match expected.suite.as_str() {
         "titan-suite-v1" | "chimera-suite-v1" => 12,
         "scribe-suite-v1" => 16,
+        "convergence-suite-v1" => 24,
         _ => return Err("unsupported benchmark suite identity".into()),
     };
     let cases = report["cases"]

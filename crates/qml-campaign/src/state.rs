@@ -231,7 +231,7 @@ impl CampaignConfig {
         for suite in self.suites() {
             if !matches!(
                 suite.as_str(),
-                "titan-suite-v1" | "chimera-suite-v1" | "scribe-suite-v1"
+                "titan-suite-v1" | "chimera-suite-v1" | "scribe-suite-v1" | "convergence-suite-v1"
             ) || !seen.insert(suite)
             {
                 return Err(format!("unknown or duplicate benchmark suite {suite}"));

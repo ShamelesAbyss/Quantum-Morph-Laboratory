@@ -1,5 +1,6 @@
 mod benchmark_cli;
 mod calibration_corpus;
+mod convergence_benchmark;
 mod scribe_benchmark;
 mod serve_cli;
 

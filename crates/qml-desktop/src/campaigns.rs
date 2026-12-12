@@ -74,7 +74,12 @@ pub struct CampaignUi {
 
 const BACKENDS: &[&str] = &["gpu-hybrid", "gpu", "cpu"];
 const KV_CACHES: &[&str] = &["int8", "fp64"];
-const SUITES: &[&str] = &["titan-suite-v1", "chimera-suite-v1", "scribe-suite-v1"];
+const SUITES: &[&str] = &[
+    "titan-suite-v1",
+    "chimera-suite-v1",
+    "scribe-suite-v1",
+    "convergence-suite-v1",
+];
 
 fn default_output_root() -> String {
     if cfg!(windows) && Path::new("D:\\").exists() {

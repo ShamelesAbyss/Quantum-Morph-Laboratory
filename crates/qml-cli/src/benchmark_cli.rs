@@ -19,7 +19,7 @@ Run deterministic native Q-Core benchmarks and accuracy suites without external 
 Options:
   --config PATH        Path to Hugging Face config.json (inferred when registered or sibling)
   --tokenizer PATH     Path to tokenizer.json (inferred when registered or sibling)
-  --suite NAME         titan-suite-v1 (default), chimera-suite-v1, or scribe-suite-v1
+  --suite NAME         titan-suite-v1 (default), chimera-suite-v1, scribe-suite-v1, or convergence-suite-v1
   --backend MODE       auto | gpu | gpu-hybrid | cpu (default: auto)
   --kv-cache MODE      int8 | fp32 (default: int8 for gpu, fp64 for cpu)
   --context-limit N    Override context length (e.g. 2048, 4096, 8192, or auto)
@@ -83,6 +83,8 @@ pub struct BenchmarkPromptResult {
     pub generated_token_ids: Option<Vec<usize>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scribe_checks: Option<crate::scribe_benchmark::Score>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convergence_checks: Option<crate::convergence_benchmark::Score>,
     pub id: String,
     pub category: BenchmarkCategory,
     pub prompt: String,
@@ -153,6 +155,8 @@ pub struct BenchmarkSummaryStats {
 pub struct BenchmarkReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scribe_protocol: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convergence_protocol: Option<Value>,
     pub suite: String,
     pub timestamp_unix: u64,
     pub temperature: f64,
@@ -1093,7 +1097,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
 
     if !matches!(
         suite_name.as_str(),
-        "titan-suite-v1" | "chimera-suite-v1" | "scribe-suite-v1"
+        "titan-suite-v1" | "chimera-suite-v1" | "scribe-suite-v1" | "convergence-suite-v1"
     ) {
         eprintln!("unknown benchmark suite '{suite_name}'");
         return ExitCode::from(2);
@@ -1109,6 +1113,28 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
         };
         if temperature != suite.defaults.temperature {
             eprintln!("SCRIBE requires greedy decoding (temperature 0)");
+            return ExitCode::from(2);
+        }
+        if !args.iter().any(|a| a == "--max-tokens") {
+            max_tokens = suite.defaults.max_new_tokens;
+        }
+        if !args.iter().any(|a| a == "--context-limit") {
+            context_limit = Some(suite.defaults.context_limit_tokens);
+        }
+        Some(suite)
+    } else {
+        None
+    };
+    let convergence = if suite_name == crate::convergence_benchmark::NAME {
+        let suite = match crate::convergence_benchmark::load() {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        if temperature != suite.defaults.temperature {
+            eprintln!("CONVERGENCE requires greedy decoding (temperature 0)");
             return ExitCode::from(2);
         }
         if !args.iter().any(|a| a == "--max-tokens") {
@@ -1178,7 +1204,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     };
     let cold_load_ms = load_start.elapsed().as_secs_f64() * 1000.0;
     let mut identities = BTreeMap::new();
-    if scribe.is_some() {
+    if scribe.is_some() || convergence.is_some() {
         for (key, path) in [
             ("qmf", &qmf_path),
             ("config", &config_path),
@@ -1212,7 +1238,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     }
     let warmup_ms = warmup_start.elapsed().as_secs_f64() * 1000.0;
 
-    let raw = if scribe.is_some() {
+    let raw = if scribe.is_some() || convergence.is_some() {
         let parent = json_out
             .as_ref()
             .and_then(|p| p.parent())
@@ -1222,24 +1248,28 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let dir = parent.join(format!("scribe-raw-{stamp}-{}", std::process::id()));
+        let dir_prefix = if convergence.is_some() {
+            "convergence-raw"
+        } else {
+            "scribe-raw"
+        };
+        let dir = parent.join(format!("{dir_prefix}-{stamp}-{}", std::process::id()));
         if let Err(e) = fs::create_dir_all(parent).and_then(|()| fs::create_dir(&dir)) {
             eprintln!("cannot reserve evidence directory: {e}");
             return ExitCode::FAILURE;
         }
-        eprintln!("SCRIBE raw response directory: {}", dir.display());
+        eprintln!("Raw response directory: {}", dir.display());
         Some(dir)
     } else {
         None
     };
     let standard = match suite_name.as_str() {
-        "scribe-suite-v1" => Vec::new(),
+        "scribe-suite-v1" | "convergence-suite-v1" => Vec::new(),
         "chimera-suite-v1" => chimera_suite_v1(),
         _ => titan_suite_v1(),
     };
-    let suite: Vec<_> = match &scribe {
-        Some(s) => s
-            .tasks
+    let suite: Vec<_> = if let Some(s) = &scribe {
+        s.tasks
             .iter()
             .map(|t| {
                 (
@@ -1249,11 +1279,30 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
                     None,
                 )
             })
-            .collect(),
-        None => standard
+            .collect()
+    } else if let Some(c) = &convergence {
+        c.tasks
+            .iter()
+            .map(|t| {
+                let cat = match t.category.as_str() {
+                    "multi_stage_math_reasoning" => BenchmarkCategory::Arithmetic,
+                    "algorithmic_problem_solving" => BenchmarkCategory::Coding,
+                    "cross_domain_integration" => BenchmarkCategory::Knowledge,
+                    "contextual_memory_retrieval" => BenchmarkCategory::Comprehension,
+                    "error_detection_self_correction" => BenchmarkCategory::Logic,
+                    "scientific_reasoning_docs" | "complex_instruction_adherence" => {
+                        BenchmarkCategory::Formatting
+                    }
+                    _ => BenchmarkCategory::Reasoning,
+                };
+                (t.id.as_str(), cat, t.prompt.as_str(), None)
+            })
+            .collect()
+    } else {
+        standard
             .iter()
             .map(|c| (c.id, c.category, c.prompt, Some(c.validator)))
-            .collect(),
+            .collect()
     };
     let mut results = Vec::with_capacity(suite.len());
     let mut category_scores: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -1264,14 +1313,44 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
         let req = ChatCompletionRequest {
             model: Some(model_id.clone()),
             messages: vec![ChatMessage::new("user", prompt)],
-            system_prompt: scribe.as_ref().map(|s| s.defaults.system_prompt.clone()),
-            top_p: scribe.as_ref().map(|s| s.defaults.top_p),
-            top_k: scribe.as_ref().and_then(|s| s.defaults.top_k),
-            stop: scribe.as_ref().map(|s| s.defaults.stop_sequences.clone()),
-            repeat_penalty: scribe.as_ref().map(|s| s.defaults.repetition_penalty),
+            system_prompt: scribe
+                .as_ref()
+                .map(|s| s.defaults.system_prompt.clone())
+                .or_else(|| {
+                    convergence
+                        .as_ref()
+                        .map(|c| c.defaults.system_prompt.clone())
+                }),
+            top_p: scribe
+                .as_ref()
+                .map(|s| s.defaults.top_p)
+                .or_else(|| convergence.as_ref().map(|c| c.defaults.top_p)),
+            top_k: scribe
+                .as_ref()
+                .and_then(|s| s.defaults.top_k)
+                .or_else(|| convergence.as_ref().and_then(|c| c.defaults.top_k)),
+            stop: scribe
+                .as_ref()
+                .map(|s| s.defaults.stop_sequences.clone())
+                .or_else(|| {
+                    convergence
+                        .as_ref()
+                        .map(|c| c.defaults.stop_sequences.clone())
+                }),
+            repeat_penalty: scribe
+                .as_ref()
+                .map(|s| s.defaults.repetition_penalty)
+                .or_else(|| convergence.as_ref().map(|c| c.defaults.repetition_penalty)),
             max_tokens: Some(max_tokens),
             temperature: Some(temperature),
-            seed: Some(scribe.as_ref().map_or(42 + idx as u64, |s| s.defaults.seed)),
+            seed: Some(scribe.as_ref().map_or_else(
+                || {
+                    convergence
+                        .as_ref()
+                        .map_or(42 + idx as u64, |c| c.defaults.seed)
+                },
+                |s| s.defaults.seed,
+            )),
             ..Default::default()
         };
         let resp = match service.generate_chat(&req, |_| true) {
@@ -1299,9 +1378,38 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
             },
             _ => None,
         };
-        let validation = match (validator, &scribe_checks) {
-            (Some(v), _) => validate_response(v, &text),
-            (None, Some(c)) if c.all_checks_passed == Some(true) => Ok(()),
+        let hit_cap = resp.qml_metrics.finish_reason == GenerationFinishReason::MaxTokens;
+        let convergence_checks = match (&convergence, &raw) {
+            (Some(c), Some(dir)) => match c.tasks[idx].persist_then_score(dir, &text, hit_cap) {
+                Ok(score) => Some(score),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
+            },
+            _ => None,
+        };
+        let validation = match (validator, &scribe_checks, &convergence_checks) {
+            (Some(v), _, _) => validate_response(v, &text),
+            (None, Some(c), _) if c.all_checks_passed == Some(true) => Ok(()),
+            (None, _, Some(c)) if c.complete_pass => Ok(()),
+            (None, _, Some(c)) => {
+                let first_err = c
+                    .checks
+                    .iter()
+                    .find(|chk| !chk.passed)
+                    .and_then(|chk| chk.detail.clone())
+                    .unwrap_or_else(|| {
+                        if c.repetition_failure {
+                            "repetition loop detected".into()
+                        } else if c.truncated {
+                            "truncated or unclosed reasoning trace".into()
+                        } else {
+                            "automatic check failed".into()
+                        }
+                    });
+                Err(first_err)
+            }
             _ => Err(
                 "one or more automatic checks failed or are unsupported (see per-check results)"
                     .into(),
@@ -1312,10 +1420,13 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
             Err(reason) => (false, Some(reason)),
         };
 
-        let cat_key = scribe.as_ref().map_or_else(
-            || format!("{category:?}").to_ascii_lowercase(),
-            |s| s.tasks[idx].category.clone(),
-        );
+        let cat_key = if let Some(s) = &scribe {
+            s.tasks[idx].category.clone()
+        } else if let Some(c) = &convergence {
+            c.tasks[idx].category.clone()
+        } else {
+            format!("{category:?}").to_ascii_lowercase()
+        };
         let entry = category_scores.entry(cat_key).or_insert((0, 0));
         entry.1 += 1;
         if passed {
@@ -1337,8 +1448,10 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
         }
 
         results.push(BenchmarkPromptResult {
-            generated_token_ids: scribe.as_ref().map(|_| resp.generated_token_ids),
+            generated_token_ids: (scribe.is_some() || convergence.is_some())
+                .then_some(resp.generated_token_ids),
             scribe_checks,
+            convergence_checks,
             id: id.to_owned(),
             category,
             prompt: prompt.to_owned(),
@@ -1423,6 +1536,20 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
 
     let report = BenchmarkReport {
         scribe_protocol: scribe.as_ref().map(|s|serde_json::json!({"input_sha256":identities,"software_version":qml_core::release::VERSION,"host_os":std::env::consts::OS,"host_arch":std::env::consts::ARCH,"peak_process_memory":"not measured","generated_token_ids":"recorded per case","spec_sha256":qml_core::sha256_hex(crate::scribe_benchmark::SPEC.as_bytes()),"defaults":s.defaults,"actual_max_tokens":max_tokens,"actual_context":service.context_limit(),"by_check":crate::scribe_benchmark::by_check(results.iter().filter_map(|r|r.scribe_checks.as_ref())),"compilation":"not measured","mathematical_correctness":"not measured","content_preservation_semantics":"not measured","score_scope":"literal structural and instruction proxies only"})),
+        convergence_protocol: convergence.as_ref().map(|c| {
+            serde_json::json!({
+                "input_sha256": identities,
+                "software_version": qml_core::release::VERSION,
+                "host_os": std::env::consts::OS,
+                "host_arch": std::env::consts::ARCH,
+                "spec_sha256": crate::convergence_benchmark::spec_sha256(),
+                "defaults": c.defaults,
+                "actual_max_tokens": max_tokens,
+                "actual_context": service.context_limit(),
+                "by_check": crate::convergence_benchmark::by_check(results.iter().filter_map(|r| r.convergence_checks.as_ref())),
+                "structural_vs_semantic": "Deterministic exact numeric, tolerance, JSON schema, logical, and LaTeX AST checks on final answer; untrusted code execution disabled."
+            })
+        }),
         suite: suite_name,
         timestamp_unix,
         temperature,

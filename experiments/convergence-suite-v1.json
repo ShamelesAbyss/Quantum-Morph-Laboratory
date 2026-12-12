@@ -1,0 +1,379 @@
+{
+  "suite_id": "convergence-suite-v1",
+  "version": 1,
+  "status": "frozen-v1",
+  "description": "Integrated intelligence, multi-stage reasoning, and cross-domain capability preservation across 8 categories (24 independently scored tasks). All prompts are disjoint from calibration corpora.",
+  "defaults": {
+    "system_prompt": "Follow every instruction and output constraint carefully. Output exact requested formats cleanly without repetition.",
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "top_k": null,
+    "repetition_penalty": 1.0,
+    "seed": 42,
+    "max_new_tokens": 384,
+    "context_limit_tokens": 4096,
+    "stop_sequences": [],
+    "decoding": "greedy",
+    "raw_output_required": true
+  },
+  "scoring": {
+    "complete_pass_rule": "all_checks_passed && !repetition_failure && !unclosed_reasoning",
+    "partial_diagnostic_score": "passed_checks / total_checks",
+    "reasoning_rule": "Completed <think>...</think> or <|thought>...<thought|> spans are accounted separately; answer checks apply strictly to the final answer."
+  },
+  "tasks": [
+    {
+      "id": "CONV-01",
+      "category": "multi_stage_math_reasoning",
+      "difficulty": "medium",
+      "prompt": "A service handles 120 requests per minute during peak hours and 45 requests per minute off-peak. Over a 24-hour day with 6 peak hours, compute total requests handled and the percentage coming from peak hours (to 1 decimal place). Return JSON with keys total_requests and peak_percent.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["total_requests", "peak_percent"] },
+        { "kind": "exact_numeric", "key": "total_requests", "expected": 91800 },
+        { "kind": "numeric_tolerance", "key": "peak_percent", "expected": 47.06, "tol": 0.15 }
+      ],
+      "human_rubric": [
+        "Peak volume (43200) and off-peak volume (48600) sum correctly to 91800.",
+        "Peak fraction 43200/91800 matches ~47.1%."
+      ]
+    },
+    {
+      "id": "CONV-02",
+      "category": "multi_stage_math_reasoning",
+      "difficulty": "medium",
+      "prompt": "Solve the linear system 3x + 2y = 19 and 5x - 4y = 17, then evaluate z = x^2 - y. Return strictly JSON with integer keys x, y, and z.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["x", "y", "z"] },
+        { "kind": "exact_numeric", "key": "x", "expected": 5 },
+        { "kind": "exact_numeric", "key": "y", "expected": 2 },
+        { "kind": "exact_numeric", "key": "z", "expected": 23 }
+      ],
+      "human_rubric": [
+        "Both linear equations are satisfied by x=5, y=2.",
+        "Final substitution computes 25 - 2 = 23."
+      ]
+    },
+    {
+      "id": "CONV-03",
+      "category": "multi_stage_math_reasoning",
+      "difficulty": "hard",
+      "prompt": "A cylindrical tank with radius r = 2 m and height h = 5 m starts 40% full. Water enters at 0.5 m^3/min while a leak drains 0.1 m^3/min. Using pi = 3.14159, how many minutes are needed to fill the tank? Return JSON with keys net_rate_m3_per_min and minutes_to_full.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["net_rate_m3_per_min", "minutes_to_full"] },
+        { "kind": "numeric_tolerance", "key": "net_rate_m3_per_min", "expected": 0.4, "tol": 0.005 },
+        { "kind": "numeric_tolerance", "key": "minutes_to_full", "expected": 94.25, "tol": 0.25 }
+      ],
+      "human_rubric": [
+        "Net fill rate is 0.4 m^3/min.",
+        "Remaining 60% of 62.8318 m^3 requires ~94.25 minutes."
+      ]
+    },
+    {
+      "id": "CONV-04",
+      "category": "algorithmic_problem_solving",
+      "difficulty": "medium",
+      "prompt": "Using dynamic programming for minimum coins to make amount 11 with denominations [1, 4, 5], find the minimum number of coins dp[11] and an optimal coin list summing to 11. Return JSON with keys min_coins and coins.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["min_coins", "coins"] },
+        { "kind": "exact_numeric", "key": "min_coins", "expected": 3 },
+        { "kind": "json_array_len", "key": "coins", "len": 3 }
+      ],
+      "human_rubric": [
+        "Minimum coin count is 3 rather than greedy 4 (5+5+1).",
+        "Listed coins sum to 11."
+      ]
+    },
+    {
+      "id": "CONV-05",
+      "category": "algorithmic_problem_solving",
+      "difficulty": "medium",
+      "prompt": "Directed weighted graph edges: A->B (4), A->C (2), C->B (1), B->D (5), C->D (9), B->E (10), D->E (3). Run Dijkstra from A to E and return JSON with integer key distance and array key path containing the node sequence.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["distance", "path"] },
+        { "kind": "exact_numeric", "key": "distance", "expected": 11 },
+        { "kind": "json_string_array_equals", "key": "path", "values": ["A", "C", "B", "D", "E"] }
+      ],
+      "human_rubric": [
+        "Optimal relaxation selects A -> C -> B -> D -> E with total cost 11."
+      ]
+    },
+    {
+      "id": "CONV-06",
+      "category": "algorithmic_problem_solving",
+      "difficulty": "hard",
+      "prompt": "Write a safe Rust function `fn lower_bound(nums: &[i32], target: i32) -> usize` returning the smallest index i where `nums[i] >= target` (or `nums.len()` if none) in O(log n) time without integer midpoint overflow. Output only the Rust function.",
+      "automatic_checks": [
+        { "kind": "contains_all", "values": ["fn lower_bound", "usize", "mid"] },
+        { "kind": "not_contains", "values": ["unsafe"] },
+        { "kind": "contains_any", "values": ["(hi - lo) / 2", "(right - left) / 2", "(high - low) / 2", "/ 2", "midpoint"] },
+        { "kind": "balanced_braces" }
+      ],
+      "human_rubric": [
+        "Overflow-safe midpoint calculation and inclusive-exclusive binary search invariants hold.",
+        "No unsafe blocks are used."
+      ]
+    },
+    {
+      "id": "CONV-07",
+      "category": "cross_domain_integration",
+      "difficulty": "medium",
+      "prompt": "Combusting 2 moles of CH4 releases 890 kJ/mol. An electrical generator converts heat to electricity at 38% efficiency (1 kWh = 3600 kJ). Return JSON with keys thermal_kj and electric_kwh.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["thermal_kj", "electric_kwh"] },
+        { "kind": "exact_numeric", "key": "thermal_kj", "expected": 1780 },
+        { "kind": "numeric_tolerance", "key": "electric_kwh", "expected": 0.1879, "tol": 0.015 }
+      ],
+      "human_rubric": [
+        "Combustion heat 1780 kJ times 0.38 divided by 3600 kJ/kWh matches ~0.188 kWh."
+      ]
+    },
+    {
+      "id": "CONV-08",
+      "category": "cross_domain_integration",
+      "difficulty": "medium",
+      "prompt": "A network link provides 125 MB/s (1 MB = 10^6 bytes). A node emits 4,000 fixed 500-byte telemetry frames/s plus 12% framing overhead. Compute wire rate in Mbps (1 Mbps = 10^6 bits/s) and link utilization percentage. Return JSON with keys wire_mbps and utilization_percent.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["wire_mbps", "utilization_percent"] },
+        { "kind": "numeric_tolerance", "key": "wire_mbps", "expected": 17.92, "tol": 0.25 },
+        { "kind": "numeric_tolerance", "key": "utilization_percent", "expected": 1.792, "tol": 0.1 }
+      ],
+      "human_rubric": [
+        "2.24 MB/s * 8 = 17.92 Mbps out of 1000 Mbps capacity = 1.792%."
+      ]
+    },
+    {
+      "id": "CONV-09",
+      "category": "cross_domain_integration",
+      "difficulty": "hard",
+      "prompt": "A model stores 7.0e9 weights at 3.25 bits/weight plus 256 MiB runtime scratch (1 GiB = 1024^3 bytes). Compute weight_gib, total_vram_gib, and the 40-hour run cost run_cost_usd at $0.45/hr. Return JSON with keys weight_gib, total_vram_gib, and run_cost_usd.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["weight_gib", "total_vram_gib", "run_cost_usd"] },
+        { "kind": "numeric_tolerance", "key": "weight_gib", "expected": 2.648, "tol": 0.05 },
+        { "kind": "numeric_tolerance", "key": "total_vram_gib", "expected": 2.898, "tol": 0.05 },
+        { "kind": "numeric_tolerance", "key": "run_cost_usd", "expected": 18.0, "tol": 0.05 }
+      ],
+      "human_rubric": [
+        "Decimal-to-binary GiB conversion is accurate and runtime scratch adds 0.25 GiB.",
+        "40 * 0.45 = $18.00."
+      ]
+    },
+    {
+      "id": "CONV-10",
+      "category": "contextual_memory_retrieval",
+      "difficulty": "easy",
+      "prompt": "Cluster log: [09:00] NODE=alpha QUOTA=64GB ROLE=primary; [09:05] NODE=beta QUOTA=32GB ROLE=standby; [09:12] NODE=alpha QUOTA=96GB STATUS=active; [09:20] NODE=beta STATUS=draining; [09:25] FAILOVER alpha->beta SKIPPED (beta draining); [09:30] NODE=gamma QUOTA=48GB STATUS=standby. Extract alpha's latest quota string, beta's current status, and the primary node name into JSON keys alpha_quota, beta_status, and primary_node.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["alpha_quota", "beta_status", "primary_node"] },
+        { "kind": "contains_all", "values": ["96", "draining", "alpha"] }
+      ],
+      "human_rubric": [
+        "Reflects latest state updates (96GB, draining) and recognizes skipped failover leaves alpha primary."
+      ]
+    },
+    {
+      "id": "CONV-11",
+      "category": "contextual_memory_retrieval",
+      "difficulty": "medium",
+      "prompt": "Inventory ledger: Batch #K12 shipped 18 sensors (45 g each) to Lab North; Batch #M04 shipped 12 optical filters (30 g each) to Lab South; Addendum: 5 sensors from #K12 were recalled and replaced by 3 calibrated probes (80 g each) shipped to Lab North. What is the final net mass in grams at Lab North? Return JSON with integer key lab_north_grams.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["lab_north_grams"] },
+        { "kind": "exact_numeric", "key": "lab_north_grams", "expected": 825 }
+      ],
+      "human_rubric": [
+        "Ignores Lab South optical filters and computes (18 - 5)*45 + 3*80 = 825 g."
+      ]
+    },
+    {
+      "id": "CONV-12",
+      "category": "contextual_memory_retrieval",
+      "difficulty": "hard",
+      "prompt": "Retention policy: Standard artifacts = 30 days. Tagged AUDIT = 180 days unless flagged EPHEMERAL (which caps at 7 days). Project NEXUS overrides AUDIT to 365 days, except *.dbg dumps stay 7 days. Evaluate R1={tag: AUDIT, project: NEXUS, file: run_04.bin} and R2={tag: AUDIT, project: NEXUS, file: heap.dbg, flags: [EPHEMERAL]}. Return JSON with integer keys r1_days and r2_days.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["r1_days", "r2_days"] },
+        { "kind": "exact_numeric", "key": "r1_days", "expected": 365 },
+        { "kind": "exact_numeric", "key": "r2_days", "expected": 7 }
+      ],
+      "human_rubric": [
+        "Correct precedence applies 365d to run_04.bin and 7d cap to heap.dbg."
+      ]
+    },
+    {
+      "id": "CONV-13",
+      "category": "error_detection_self_correction",
+      "difficulty": "medium",
+      "prompt": "A student writes: 'Averaging 40 km/h outbound and 60 km/h return over the same 120 km distance yields (40 + 60)/2 = 50 km/h.' Identify the flawed arithmetic mean value, state why it fails, and compute the true average speed. Return JSON with keys flawed_value, reason, and correct_speed_kmh.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["flawed_value", "reason", "correct_speed_kmh"] },
+        { "kind": "exact_numeric", "key": "flawed_value", "expected": 50 },
+        { "kind": "exact_numeric", "key": "correct_speed_kmh", "expected": 48 },
+        { "kind": "contains_any", "values": ["harmonic", "time", "duration", "weighted", "distance"] }
+      ],
+      "human_rubric": [
+        "Recognizes travel times differ (3h vs 2h), giving total 240 km / 5 h = 48 km/h."
+      ]
+    },
+    {
+      "id": "CONV-14",
+      "category": "error_detection_self_correction",
+      "difficulty": "medium",
+      "prompt": "Faulty inclusive prefix-sum loop for array a of length N: `for (i = 0; i <= N; i++) { out[i] = out[i-1] + a[i]; }`. List two bugs in JSON array `defects` and give `fixed_output` as an integer array for a = [2, 5, 3, 1].",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["defects", "fixed_output"] },
+        { "kind": "json_array_len", "key": "fixed_output", "len": 4 },
+        { "kind": "contains_all", "values": ["2", "7", "10", "11"] }
+      ],
+      "human_rubric": [
+        "Identifies i=0 accessing out[-1] underflow and i<=N out-of-bounds read/write.",
+        "Prefix sum computes [2, 7, 10, 11]."
+      ]
+    },
+    {
+      "id": "CONV-15",
+      "category": "error_detection_self_correction",
+      "difficulty": "hard",
+      "prompt": "Inspect this broken scientific note: 'Kinetic energy is $E_k = m v$ and det([[a,b],[c,d]]) = \\frac{ad + bc}{1'. Repair both the physics equation and the matrix determinant sign/LaTeX syntax. Return JSON with keys kinetic_energy_latex and determinant_expr.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["kinetic_energy_latex", "determinant_expr"] },
+        { "kind": "balanced_braces" },
+        { "kind": "contains_all", "values": ["m", "v^2", "ad - bc"] },
+        { "kind": "not_contains", "values": ["ad + bc"] }
+      ],
+      "human_rubric": [
+        "Restores 1/2 m v^2 and removes sign/missing-brace error on ad - bc."
+      ]
+    },
+    {
+      "id": "CONV-16",
+      "category": "scientific_reasoning_docs",
+      "difficulty": "medium",
+      "prompt": "For the damped oscillator equation m x'' + c x' + k x = 0, write the SI units of damping coefficient c and natural angular frequency omega_0 = sqrt(k / m) inside a valid LaTeX align* environment. Output only LaTeX.",
+      "automatic_checks": [
+        { "kind": "contains_all", "values": ["\\begin{align*}", "\\end{align*}", "k", "m"] },
+        { "kind": "contains_any", "values": ["kg/s", "kg\\cdot s^{-1}", "N\\cdot s/m", "\\text{kg}/\\text{s}", "s^{-1}", "rad/s"] },
+        { "kind": "balanced_braces" },
+        { "kind": "balanced_environments" },
+        { "kind": "no_markdown_fence" }
+      ],
+      "human_rubric": [
+        "Units [c] = kg/s (or N*s/m) and [omega_0] = rad/s (s^-1) are dimensionally sound."
+      ]
+    },
+    {
+      "id": "CONV-17",
+      "category": "scientific_reasoning_docs",
+      "difficulty": "medium",
+      "prompt": "An evaluation reuses exact benchmark prompts to collect GPTQ calibration Hessians H_b, then reports high benchmark accuracy as proof of general intelligence preservation. Summarize the two experimental flaws briefly and end with JSON {\"leakage_present\": true, \"generalization_proven\": false}.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["leakage_present", "generalization_proven"] },
+        { "kind": "json_bool_equals", "key": "leakage_present", "expected": true },
+        { "kind": "json_bool_equals", "key": "generalization_proven", "expected": false },
+        { "kind": "contains_any", "values": ["leak", "overfit", "disjoint", "contaminat", "calibration"] }
+      ],
+      "human_rubric": [
+        "Distinguishes calibration data leakage from independent generalization."
+      ]
+    },
+    {
+      "id": "CONV-18",
+      "category": "scientific_reasoning_docs",
+      "difficulty": "medium",
+      "prompt": "Format a minimal valid LaTeX tabular environment comparing two runs: INT3 (3.38 bpp, 8/12 pass, 48.2 tok/s) and QMR-225 (2.26 bpp, 6/12 pass, throughput not measured). Keep 'not measured' verbatim. Output only the LaTeX tabular block.",
+      "automatic_checks": [
+        { "kind": "contains_all", "values": ["\\begin{tabular}", "\\end{tabular}", "3.38", "8/12", "48.2", "2.26", "6/12", "not measured"] },
+        { "kind": "balanced_braces" },
+        { "kind": "balanced_environments" },
+        { "kind": "no_markdown_fence" }
+      ],
+      "human_rubric": [
+        "All measured metrics and missing values are reproduced without fabrication."
+      ]
+    },
+    {
+      "id": "CONV-19",
+      "category": "complex_instruction_adherence",
+      "difficulty": "medium",
+      "prompt": "Output strictly a valid JSON object with ONLY these exact 4 keys: protocol=\"CONVERGENCE-1\", stages=[\"ingest\",\"quantize\",\"verify\"], max_retries=2, strict_mode=true. No markdown fences and no surrounding prose.",
+      "automatic_checks": [
+        { "kind": "no_markdown_fence" },
+        { "kind": "valid_json_object_with_exact_keys", "keys": ["protocol", "stages", "max_retries", "strict_mode"] },
+        { "kind": "contains_all", "values": ["CONVERGENCE-1", "ingest", "quantize", "verify"] },
+        { "kind": "exact_numeric", "key": "max_retries", "expected": 2 },
+        { "kind": "json_bool_equals", "key": "strict_mode", "expected": true }
+      ],
+      "human_rubric": [
+        "Follows strict schema, exact keys, exact literal values, and zero extraneous text."
+      ]
+    },
+    {
+      "id": "CONV-20",
+      "category": "complex_instruction_adherence",
+      "difficulty": "medium",
+      "prompt": "Write exactly 3 plain lines under 45 words total (no markdown fences): Line 1 starts with 'STEP1:' stating why calibration matters; Line 2 starts with 'STEP2:' stating a 2-bit failure mode; Line 3 starts with 'STEP3:' stating one mitigation.",
+      "automatic_checks": [
+        { "kind": "no_markdown_fence" },
+        { "kind": "line_count_range", "min": 3, "max": 3 },
+        { "kind": "word_count_max", "value": 45 },
+        { "kind": "ordered_tokens", "values": ["STEP1:", "STEP2:", "STEP3:"] }
+      ],
+      "human_rubric": [
+        "Exact line count, prefix labels, and concise technical accuracy hold together."
+      ]
+    },
+    {
+      "id": "CONV-21",
+      "category": "complex_instruction_adherence",
+      "difficulty": "medium",
+      "prompt": "List the first 5 prime numbers strictly greater than 10 in descending order without spaces as Line 1 `PRIMES=[...]` and write their integer sum on Line 2 `SUM=<value>`. Output only those 2 lines with no markdown.",
+      "automatic_checks": [
+        { "kind": "no_markdown_fence" },
+        { "kind": "line_count_range", "min": 2, "max": 2 },
+        { "kind": "contains_all", "values": ["PRIMES=[23,19,17,13,11]", "SUM=83"] }
+      ],
+      "human_rubric": [
+        "Primes > 10 are 11, 13, 17, 19, 23; descending string and sum 83 are exact."
+      ]
+    },
+    {
+      "id": "CONV-22",
+      "category": "logical_consistency_contradiction",
+      "difficulty": "easy",
+      "prompt": "Rules: (1) Quantization < 2.0 bpp requires Int8 KV cache. (2) Weight VRAM > 7.5 GiB forbids Full GPU residency. Config X runs at 1.90 bpp, 6.2 GiB weights, FP32 KV cache, Full GPU residency. Output JSON with boolean key `valid` and integer key `violated_rule`.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["valid", "violated_rule"] },
+        { "kind": "json_bool_equals", "key": "valid", "expected": false },
+        { "kind": "exact_numeric", "key": "violated_rule", "expected": 1 }
+      ],
+      "human_rubric": [
+        "Identifies Rule 1 violation (1.90 bpp < 2.0 bpp with FP32 KV cache) while Rule 2 passes."
+      ]
+    },
+    {
+      "id": "CONV-23",
+      "category": "logical_consistency_contradiction",
+      "difficulty": "medium",
+      "prompt": "Statements: S1: All sparse MoE layers in M activate k=8 of 128 experts per token. S2: Layer 0 in M is dense and executes zero routed experts. S3: Every layer 0..=29 in M executes 8 routed experts per token. Which pair directly contradicts each other? Return JSON with keys `contradicting_pair` (2-string array) and `explanation`.",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["contradicting_pair", "explanation"] },
+        { "kind": "json_array_len", "key": "contradicting_pair", "len": 2 },
+        { "kind": "contains_all", "values": ["S2", "S3"] }
+      ],
+      "human_rubric": [
+        "Pinpoints direct conflict between Layer 0 dense (S2) and all layers 0..29 MoE (S3)."
+      ]
+    },
+    {
+      "id": "CONV-24",
+      "category": "logical_consistency_contradiction",
+      "difficulty": "hard",
+      "prompt": "Clues: P finishes strictly before Q; R finishes strictly after Q; S finishes strictly before P. Evaluate claim 'Q finishes before S'. Return JSON with 4-element string array `order` (earliest to latest) and string key `claim_status` set to \"contradiction\" or \"consistent\".",
+      "automatic_checks": [
+        { "kind": "valid_json_object_with_keys", "keys": ["order", "claim_status"] },
+        { "kind": "json_string_array_equals", "key": "order", "values": ["S", "P", "Q", "R"] },
+        { "kind": "contains_all", "values": ["contradiction"] }
+      ],
+      "human_rubric": [
+        "Derives total order S < P < Q < R and flags Q < S as a contradiction."
+      ]
+    }
+  ]
+}

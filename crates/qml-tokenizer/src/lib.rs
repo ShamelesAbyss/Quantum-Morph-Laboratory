@@ -87,6 +87,8 @@ struct HfModel {
     vocab: HashMap<String, u32>,
     #[serde(default)]
     merges: Vec<MergeEntry>,
+    #[serde(default)]
+    byte_fallback: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,6 +112,8 @@ pub struct BpeTokenizer {
     split_individual_digits: bool,
     qwen2_split: bool,
     normalize_nfc: bool,
+    byte_fallback: bool,
+    metaspace_replace: bool,
     bos_token_id: Option<u32>,
     eos_token_id: Option<u32>,
 }
@@ -187,6 +191,9 @@ impl BpeTokenizer {
         let normalize_nfc = parsed.normalizer.as_ref().is_some_and(|normalizer| {
             normalizer.get("type").and_then(|kind| kind.as_str()) == Some("NFC")
         });
+        let byte_fallback = parsed.model.byte_fallback;
+        let metaspace_replace =
+            detect_metaspace_replace(parsed.normalizer.as_ref(), parsed.pre_tokenizer.as_ref());
         let (byte_to_char, char_to_byte) = gpt2_byte_unicode_tables();
 
         let bos_token_id = vocab
@@ -194,16 +201,25 @@ impl BpeTokenizer {
             .or_else(|| vocab.get("<|im_start|>"))
             .or_else(|| vocab.get("<|startoftext|>"))
             .or_else(|| vocab.get("<|begin_of_text|>"))
+            .or_else(|| vocab.get("<bos>"))
             .or_else(|| vocab.get("<s>"))
             .or_else(|| vocab.get("<|endoftext|>"))
             .copied();
-        let eos_token_id = vocab
-            .get("<｜end▁of▁sentence｜>")
-            .or_else(|| vocab.get("<|im_end|>"))
-            .or_else(|| vocab.get("<|end_of_text|>"))
-            .or_else(|| vocab.get("</s>"))
-            .or_else(|| vocab.get("<|endoftext|>"))
-            .copied();
+        let eos_token_id = if vocab.contains_key("<bos>")
+            && vocab.contains_key("<|turn>")
+            && vocab.contains_key("<turn|>")
+        {
+            vocab.get("<turn|>").or_else(|| vocab.get("<eos>")).copied()
+        } else {
+            vocab
+                .get("<｜end▁of▁sentence｜>")
+                .or_else(|| vocab.get("<|im_end|>"))
+                .or_else(|| vocab.get("<|end_of_text|>"))
+                .or_else(|| vocab.get("</s>"))
+                .or_else(|| vocab.get("<eos>"))
+                .or_else(|| vocab.get("<|endoftext|>"))
+                .copied()
+        };
 
         Ok(Self {
             vocab,
@@ -216,6 +232,8 @@ impl BpeTokenizer {
             split_individual_digits,
             qwen2_split,
             normalize_nfc,
+            byte_fallback,
+            metaspace_replace,
             bos_token_id,
             eos_token_id,
         })
@@ -281,9 +299,24 @@ impl BpeTokenizer {
         self.vocab.contains_key("[SYSTEM_PROMPT]") && self.vocab.contains_key("[/SYSTEM_PROMPT]")
     }
 
-    /// Formats a system + user prompt into ChatML, Liquid ChatML (`<|startoftext|>`), or Mistral `[INST]`.
+    /// Returns true if this tokenizer supports Gemma 4 `<bos>` / `<eos>` / `<|turn>` / `<turn|>` markers.
+    pub fn supports_gemma4_chat(&self) -> bool {
+        self.vocab.contains_key("<bos>")
+            && self.vocab.contains_key("<eos>")
+            && self.vocab.contains_key("<|turn>")
+            && self.vocab.contains_key("<turn|>")
+    }
+
+    /// Formats a system + user prompt into ChatML, Liquid ChatML (`<|startoftext|>`), Gemma 4 turns, DeepSeek R1, or Mistral `[INST]`.
     pub fn format_chat_prompt(&self, system: Option<&str>, user_prompt: &str) -> String {
-        if self.supports_deepseek_chat() {
+        if self.supports_gemma4_chat() {
+            match system.filter(|s| !s.trim().is_empty()) {
+                Some(sys) => format!(
+                    "<bos><|turn>system\n{sys}<turn|>\n<|turn>user\n{user_prompt}<turn|>\n<|turn>model\n"
+                ),
+                None => format!("<bos><|turn>user\n{user_prompt}<turn|>\n<|turn>model\n"),
+            }
+        } else if self.supports_deepseek_chat() {
             // The pinned upstream template supplies no default system message
             // and prefills the opening reasoning marker before generation.
             format!(
@@ -370,6 +403,36 @@ impl BpeTokenizer {
     }
 
     fn encode_plain_segment(&self, segment: &str, out: &mut Vec<u32>) {
+        if self.metaspace_replace {
+            let replaced = segment.replace(' ', "\u{2581}");
+            let mut symbols: Vec<String> = Vec::with_capacity(replaced.chars().count());
+            for ch in replaced.chars() {
+                let mut buf = [0u8; 4];
+                let s = ch.encode_utf8(&mut buf);
+                if self.vocab.contains_key(s) {
+                    symbols.push(s.to_owned());
+                } else if self.byte_fallback {
+                    for &b in s.as_bytes() {
+                        symbols.push(format!("<0x{b:02X}>"));
+                    }
+                } else {
+                    symbols.push(s.to_owned());
+                }
+            }
+            for bpe_tok in self.bpe_merge_symbols(symbols) {
+                if let Some(&id) = self.vocab.get(&bpe_tok) {
+                    out.push(id);
+                } else if self.byte_fallback {
+                    for &b in bpe_tok.as_bytes() {
+                        let byte_tok = format!("<0x{b:02X}>");
+                        if let Some(&id) = self.vocab.get(&byte_tok) {
+                            out.push(id);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         let pieces = if self.qwen2_split {
             pretokenize_qwen2(segment)
         } else {
@@ -398,7 +461,11 @@ impl BpeTokenizer {
     }
 
     fn bpe_merge(&self, token: &str) -> Vec<String> {
-        let mut word: Vec<String> = token.chars().map(|c| c.to_string()).collect();
+        let word: Vec<String> = token.chars().map(|c| c.to_string()).collect();
+        self.bpe_merge_symbols(word)
+    }
+
+    fn bpe_merge_symbols(&self, mut word: Vec<String>) -> Vec<String> {
         if word.len() <= 1 {
             return word;
         }
@@ -459,6 +526,20 @@ impl BpeTokenizer {
             }
 
             if let Some(tok) = self.id_to_token.get(id as usize) {
+                if self.byte_fallback
+                    && let Some(b) = parse_byte_fallback_token(tok)
+                {
+                    pending_bytes.push(b);
+                    continue;
+                }
+                if self.metaspace_replace {
+                    if !pending_bytes.is_empty() {
+                        out.push_str(&String::from_utf8_lossy(&pending_bytes));
+                        pending_bytes.clear();
+                    }
+                    out.push_str(&tok.replace('\u{2581}', " "));
+                    continue;
+                }
                 for ch in tok.chars() {
                     if let Some(&b) = self.char_to_byte.get(&ch) {
                         pending_bytes.push(b);
@@ -515,6 +596,18 @@ impl<'a> StreamingDecoder<'a> {
             return out;
         }
         if let Some(tok) = self.tokenizer.id_to_token.get(id as usize) {
+            if self.tokenizer.byte_fallback
+                && let Some(b) = parse_byte_fallback_token(tok)
+            {
+                self.pending_bytes.push(b);
+                self.drain_valid_utf8(&mut out);
+                return out;
+            }
+            if self.tokenizer.metaspace_replace {
+                out.push_str(&self.flush());
+                out.push_str(&tok.replace('\u{2581}', " "));
+                return out;
+            }
             for ch in tok.chars() {
                 if let Some(&b) = self.tokenizer.char_to_byte.get(&ch) {
                     self.pending_bytes.push(b);
@@ -567,6 +660,31 @@ impl<'a> StreamingDecoder<'a> {
             }
         }
     }
+}
+
+fn parse_byte_fallback_token(tok: &str) -> Option<u8> {
+    if tok.len() == 6 && tok.starts_with("<0x") && tok.ends_with('>') {
+        u8::from_str_radix(&tok[3..5], 16).ok()
+    } else {
+        None
+    }
+}
+
+fn detect_metaspace_replace(
+    normalizer: Option<&serde_json::Value>,
+    pre_tokenizer: Option<&serde_json::Value>,
+) -> bool {
+    let norm_replace = normalizer.is_some_and(|n| {
+        n.get("type").and_then(|v| v.as_str()) == Some("Replace")
+            && n.pointer("/pattern/String").and_then(|v| v.as_str()) == Some(" ")
+            && n.get("content").and_then(|v| v.as_str()) == Some("\u{2581}")
+    });
+    let pre_split = pre_tokenizer.is_some_and(|p| {
+        p.get("type").and_then(|v| v.as_str()) == Some("Split")
+            && p.pointer("/pattern/String").and_then(|v| v.as_str()) == Some(" ")
+            && p.get("behavior").and_then(|v| v.as_str()) == Some("MergedWithPrevious")
+    });
+    norm_replace || pre_split
 }
 
 fn detect_individual_digits(pre_tokenizer: Option<&serde_json::Value>) -> bool {
@@ -1149,5 +1267,67 @@ mod tests {
         let text = "Hello world! def is_prime(n): return n > 1";
         let roundtrip = tok.decode(&tok.encode(text), true);
         assert_eq!(roundtrip, text);
+    }
+
+    #[test]
+    fn gemma4_metaspace_byte_fallback_and_turn_formatting_roundtrips() {
+        let json = r#"{
+            "version": "1.0",
+            "added_tokens": [
+                {"id": 0, "content": "<pad>", "special": true},
+                {"id": 1, "content": "<eos>", "special": true},
+                {"id": 2, "content": "<bos>", "special": true},
+                {"id": 3, "content": "<unk>", "special": true},
+                {"id": 105, "content": "<|turn>", "special": true},
+                {"id": 106, "content": "<turn|>", "special": true},
+                {"id": 107, "content": "<|thought>", "special": true},
+                {"id": 108, "content": "<thought|>", "special": true}
+            ],
+            "normalizer": {"type": "Replace", "pattern": {"String": " "}, "content": "\u2581"},
+            "pre_tokenizer": {"type": "Split", "pattern": {"String": " "}, "behavior": "MergedWithPrevious", "invert": false},
+            "decoder": {
+                "type": "Sequence",
+                "decoders": [
+                    {"type": "Replace", "pattern": {"String": "\u2581"}, "content": " "},
+                    {"type": "ByteFallback"},
+                    {"type": "Fuse"}
+                ]
+            },
+            "model": {
+                "type": "BPE",
+                "byte_fallback": true,
+                "vocab": {
+                    "<pad>": 0, "<eos>": 1, "<bos>": 2, "<unk>": 3,
+                    "H": 10, "e": 11, "l": 12, "o": 13, "ll": 14, "lo": 15,
+                    "\u2581": 16, "w": 17, "r": 18, "d": 19,
+                    "\u2581w": 20, "world": 21, "\u2581world": 22,
+                    "<0xCE>": 30, "<0xA3>": 31, "<0x21>": 32,
+                    "<|turn>": 105, "<turn|>": 106, "<|thought>": 107, "<thought|>": 108
+                },
+                "merges": [["l", "l"], ["\u2581", "w"]]
+            }
+        }"#;
+        let tok = BpeTokenizer::from_json_bytes(json.as_bytes()).unwrap();
+        assert!(tok.supports_gemma4_chat());
+        assert_eq!(tok.bos_token_id(), Some(2));
+        assert_eq!(tok.eos_token_id(), Some(106));
+
+        let text = "Hello w! Σ";
+        let ids = tok.encode(text);
+        assert_eq!(tok.decode(&ids, true), text);
+
+        // Verify streaming multi-byte UTF-8 <0xCE><0xA3> decodes without replacement glyph.
+        let mut dec = tok.streaming_decoder(true);
+        assert_eq!(dec.push(30), "");
+        assert_eq!(dec.push(31), "Σ");
+
+        let prompt = tok.format_chat_prompt(Some("Be concise."), "Hi");
+        assert_eq!(
+            prompt,
+            "<bos><|turn>system\nBe concise.<turn|>\n<|turn>user\nHi<turn|>\n<|turn>model\n"
+        );
+        let pids = tok.encode(&prompt);
+        assert_eq!(pids.first().copied(), Some(2));
+        assert_eq!(tok.token_to_id("<|turn>"), Some(105));
     }
 }

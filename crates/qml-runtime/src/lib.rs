@@ -13,11 +13,13 @@ mod admission;
 #[cfg(test)]
 mod bf16_memory_tests;
 mod bias;
+pub mod gemma4;
 pub mod moe;
 #[cfg(test)]
 mod sentinel_tests;
 pub mod streaming;
 pub mod vision;
+pub use gemma4::Gemma4Config;
 pub use moe::{
     GpuExpertSlotCache, SparseMoeTelemetry, SparseMoeTelemetrySnapshot, compute_lfm2_moe_routing,
 };
@@ -145,6 +147,7 @@ fn default_unit_scale() -> f64 {
 pub enum ArchitectureFamily {
     #[default]
     StandardTransformer,
+    Gemma4,
     Lfm2,
     Lfm2Moe,
     Lfm3,
@@ -193,6 +196,8 @@ pub struct HybridConfig {
     pub use_expert_bias: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vision: Option<VisionConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gemma4: Option<Gemma4Config>,
 }
 
 impl Default for HybridConfig {
@@ -215,6 +220,7 @@ impl Default for HybridConfig {
             routed_scaling_factor: 1.0,
             use_expert_bias: false,
             vision: None,
+            gemma4: None,
         }
     }
 }
@@ -417,6 +423,46 @@ impl TransformerConfig {
                     ));
                 }
             }
+            if let Some(g4) = &hyb.gemma4 {
+                if g4.global_head_dim == 0 || !g4.global_head_dim.is_multiple_of(2) {
+                    return Err(RuntimeError::InvalidConfig(format!(
+                        "gemma4 global_head_dim {} must be non-zero and even",
+                        g4.global_head_dim
+                    )));
+                }
+                if g4.attention_k_eq_v
+                    && let Some(gkv) = g4.num_global_kv_heads
+                    && (gkv == 0 || !self.num_heads.is_multiple_of(gkv))
+                {
+                    return Err(RuntimeError::InvalidConfig(format!(
+                        "num_heads {} not divisible by num_global_key_value_heads {gkv}",
+                        self.num_heads
+                    )));
+                }
+                gemma4::resolve_kv_sharing_sources(&hyb.layer_types, g4.num_kv_shared_layers)?;
+                if let Some(cap) = g4.final_logit_softcapping
+                    && (!cap.is_finite() || cap <= 0.0)
+                {
+                    return Err(RuntimeError::InvalidConfig(
+                        "final_logit_softcapping must be positive and finite".into(),
+                    ));
+                }
+                if g4.hidden_size_per_layer_input > 0 && g4.vocab_size_per_layer_input == 0 {
+                    return Err(RuntimeError::InvalidConfig(
+                        "vocab_size_per_layer_input must be non-zero when PLE is active".into(),
+                    ));
+                }
+                if g4.enable_moe_block
+                    && (hyb.num_experts == 0
+                        || hyb.num_experts_per_tok == 0
+                        || hyb.num_experts_per_tok > hyb.num_experts
+                        || hyb.moe_intermediate_size == 0)
+                {
+                    return Err(RuntimeError::InvalidConfig(
+                        "invalid Gemma 4 MoE expert/top-k/intermediate dimensions".into(),
+                    ));
+                }
+            }
             if let Some(vc) = &hyb.vision {
                 vc.validate()?;
             }
@@ -428,8 +474,42 @@ impl TransformerConfig {
         self.hybrid.as_ref().and_then(|h| h.vision.as_ref())
     }
 
+    pub fn gemma4(&self) -> Option<&Gemma4Config> {
+        self.hybrid.as_ref().and_then(|h| h.gemma4.as_ref())
+    }
+
+    pub fn effective_head_dim(&self, layer_idx: usize) -> usize {
+        if let Some(g4) = self.gemma4()
+            && self.effective_layer_kind(layer_idx) == LayerKind::FullAttention
+        {
+            return g4.global_head_dim;
+        }
+        self.head_dim()
+    }
+
+    pub fn effective_num_kv_heads(&self, layer_idx: usize) -> usize {
+        if let Some(g4) = self.gemma4()
+            && self.effective_layer_kind(layer_idx) == LayerKind::FullAttention
+            && g4.attention_k_eq_v
+            && let Some(gkv) = g4.num_global_kv_heads
+        {
+            return gkv;
+        }
+        self.num_kv_heads
+    }
+
+    pub fn is_kv_shared_layer(&self, layer_idx: usize) -> bool {
+        if let Some(g4) = self.gemma4()
+            && g4.num_kv_shared_layers > 0
+        {
+            let first_shared = self.num_layers.saturating_sub(g4.num_kv_shared_layers);
+            return layer_idx >= first_shared;
+        }
+        false
+    }
+
     pub fn text_model_prefix(&self) -> &'static str {
-        if self.vision().is_some() {
+        if self.vision().is_some() || self.gemma4().is_some_and(|g| g.use_multimodal_prefix) {
             "model.language_model"
         } else {
             "model"
@@ -438,6 +518,17 @@ impl TransformerConfig {
 
     pub fn is_hybrid(&self) -> bool {
         self.hybrid.is_some()
+    }
+
+    pub fn is_liquid(&self) -> bool {
+        matches!(
+            self.family(),
+            ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe | ArchitectureFamily::Lfm3
+        )
+    }
+
+    pub fn is_moe(&self) -> bool {
+        self.hybrid.as_ref().is_some_and(|hm| hm.num_experts > 0)
     }
 
     pub fn has_conv_layers(&self) -> bool {
@@ -470,6 +561,18 @@ impl TransformerConfig {
 
     /// Estimate exact INT8 GPU KV-cache bytes required per context position across all attention layers.
     pub fn int8_kv_bytes_per_token(&self) -> u64 {
+        if self.family() == ArchitectureFamily::Gemma4 {
+            let mut per_tok = 0u64;
+            for l in 0..self.num_layers {
+                if self.is_kv_shared_layer(l) {
+                    continue;
+                }
+                let kvh = self.effective_num_kv_heads(l) as u64;
+                let hd = self.effective_head_dim(l) as u64;
+                per_tok = per_tok.saturating_add(kvh.saturating_mul(hd * 2 + 8));
+            }
+            return per_tok;
+        }
         let kv_dim = self.num_kv_heads * self.head_dim();
         let data_bytes = (kv_dim as u64).saturating_mul(2);
         let scale_bytes = (self.num_kv_heads as u64).saturating_mul(8);
@@ -1247,19 +1350,25 @@ fn upload_operator_stateless(
 
 enum LayerOperator {
     Attention {
+        head_dim: usize,
+        num_kv_heads: usize,
         q_proj: RuntimeOperator,
         q_bias: Option<Vec<f64>>,
         q_norm: Option<Vec<f64>>,
-        k_proj: Box<RuntimeOperator>,
+        k_proj: Option<Box<RuntimeOperator>>,
         k_bias: Option<Vec<f64>>,
         k_norm: Option<Vec<f64>>,
-        v_proj: Box<RuntimeOperator>,
+        v_proj: Option<Box<RuntimeOperator>>,
         v_bias: Option<Vec<f64>>,
+        v_norm_no_scale: bool,
+        k_eq_v: bool,
         o_proj: Box<RuntimeOperator>,
         gate_proj: Option<RuntimeOperator>,
         sliding_window: Option<usize>,
         rope_theta: f64,
         partial_rotary_factor: Option<f64>,
+        attn_scale: Option<f64>,
+        kv_shared_from: Option<usize>,
     },
     ShortConv {
         in_proj: RuntimeOperator,
@@ -1290,6 +1399,7 @@ enum LayerFfn {
         gate_proj: RuntimeOperator,
         up_proj: Box<RuntimeOperator>,
         down_proj: Box<RuntimeOperator>,
+        use_gelu_tanh: bool,
     },
     Moe {
         gate: RuntimeOperator,
@@ -1298,6 +1408,19 @@ enum LayerFfn {
         num_experts_per_tok: usize,
         norm_topk_prob: bool,
         routed_scaling_factor: f64,
+    },
+    Gemma4DensePlusMoe {
+        dense_gate: Box<RuntimeOperator>,
+        dense_up: Box<RuntimeOperator>,
+        dense_down: Box<RuntimeOperator>,
+        post_ffn_norm_1: Vec<f64>,
+        pre_ffn_norm_2: Vec<f64>,
+        router_proj: Box<RuntimeOperator>,
+        router_scale: Vec<f64>,
+        per_expert_scale: Vec<f64>,
+        experts: Vec<MoeExpertOps>,
+        post_ffn_norm_2: Vec<f64>,
+        top_k: usize,
     },
 }
 
@@ -1308,12 +1431,19 @@ struct TransformerBlock {
     post_attn_norm: Vec<f64>,
     post_ffn_norm: Option<Vec<f64>>,
     ffn: LayerFfn,
+    ple_gate: Option<RuntimeOperator>,
+    ple_proj: Option<RuntimeOperator>,
+    post_ple_norm: Option<Vec<f64>>,
+    layer_scalar: Option<f64>,
 }
 
-/// Executable decoder-only, Liquid hybrid, or Liquid sparse-MoE model loaded directly from QMF v1.
+/// Executable decoder-only, Gemma 4, Liquid hybrid, or Liquid sparse-MoE model loaded directly from QMF v1.
 pub struct QCoreModel {
     config: TransformerConfig,
     embed_tokens: Arc<RuntimeOperator>,
+    embed_tokens_per_layer: Option<Arc<RuntimeOperator>>,
+    per_layer_model_projection: Option<Arc<RuntimeOperator>>,
+    per_layer_projection_norm: Option<Vec<f64>>,
     layers: Vec<TransformerBlock>,
     final_norm: Vec<f64>,
     lm_head: Arc<RuntimeOperator>,
@@ -1336,7 +1466,8 @@ fn try_build_gpu_full_or_split(
 ) -> Result<(Arc<GpuFullModel>, usize), String> {
     if config.is_hybrid() {
         return Err(
-            "Liquid hybrid single-submission GpuFull pending conv kernel wiring".to_owned(),
+            "Hybrid/Gemma4 single-submission GpuFull pending custom kernel wiring; running WGPU Hybrid"
+                .to_owned(),
         );
     }
     let to_spec = |idx: usize, blk: &TransformerBlock| -> Result<GpuFullLayerSpec, String> {
@@ -1350,33 +1481,37 @@ fn try_build_gpu_full_or_split(
                     )
                 })
         };
-        let (q_proj, q_bias, q_norm, k_proj, k_bias, k_norm, v_proj, v_bias, o_proj) =
-            match &blk.operator {
-                LayerOperator::Attention {
-                    q_proj,
-                    q_bias,
-                    q_norm,
-                    k_proj,
-                    k_bias,
-                    k_norm,
-                    v_proj,
-                    v_bias,
-                    o_proj,
-                    ..
-                } => (
-                    q_proj, q_bias, q_norm, k_proj, k_bias, k_norm, v_proj, v_bias, o_proj,
-                ),
-                LayerOperator::ShortConv { .. } => {
-                    return Err("ShortConv layer not eligible for standard GpuFull".to_owned());
-                }
-            };
+        let (q_proj, q_bias, q_norm, k_proj, k_bias, k_norm, v_proj, v_bias, o_proj) = match &blk
+            .operator
+        {
+            LayerOperator::Attention {
+                q_proj,
+                q_bias,
+                q_norm,
+                k_proj: Some(k_proj),
+                k_bias,
+                k_norm,
+                v_proj: Some(v_proj),
+                v_bias,
+                o_proj,
+                ..
+            } => (
+                q_proj, q_bias, q_norm, k_proj, k_bias, k_norm, v_proj, v_bias, o_proj,
+            ),
+            LayerOperator::Attention { .. } | LayerOperator::ShortConv { .. } => {
+                return Err(
+                    "Hybrid/shared-KV attention layer not eligible for standard GpuFull".to_owned(),
+                );
+            }
+        };
         let (gate_proj, up_proj, down_proj) = match &blk.ffn {
             LayerFfn::Dense {
                 gate_proj,
                 up_proj,
                 down_proj,
+                ..
             } => (gate_proj, up_proj, down_proj),
-            LayerFfn::Moe { .. } => {
+            LayerFfn::Moe { .. } | LayerFfn::Gemma4DensePlusMoe { .. } => {
                 return Err("MoE layer not eligible for standard GpuFull".to_owned());
             }
         };
@@ -1693,9 +1828,42 @@ impl QCoreModel {
             Arc::new(RuntimeOperator::cpu_only(embed_raw))
         };
 
-        let is_liquid = config.is_hybrid();
         let hyb_cfg = config.hybrid.as_ref();
+        let g4_cfg = config.gemma4();
+        let is_gemma4 = config.family() == ArchitectureFamily::Gemma4;
+        let is_liquid = matches!(
+            config.family(),
+            ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe | ArchitectureFamily::Lfm3
+        );
         let is_lfm3 = config.family() == ArchitectureFamily::Lfm3;
+        let kv_shared_sources = if let (Some(hyb), Some(g4)) = (hyb_cfg, g4_cfg) {
+            gemma4::resolve_kv_sharing_sources(&hyb.layer_types, g4.num_kv_shared_layers)?
+        } else {
+            vec![None; config.num_layers]
+        };
+        let (embed_tokens_per_layer, per_layer_model_projection, per_layer_projection_norm) =
+            if let Some(g4) = g4_cfg
+                && g4.hidden_size_per_layer_input > 0
+            {
+                let epl = wrap_op(
+                    load_op(
+                        &format!("{lang_prefix}.embed_tokens_per_layer.weight"),
+                        &mut latent_cache,
+                    )?,
+                    true,
+                );
+                let mp = wrap_op(
+                    load_op(
+                        &format!("{lang_prefix}.per_layer_model_projection.weight"),
+                        &mut latent_cache,
+                    )?,
+                    false,
+                );
+                let pn = load_vec(&format!("{lang_prefix}.per_layer_projection_norm.weight"))?;
+                (Some(Arc::new(epl)), Some(Arc::new(mp)), Some(pn))
+            } else {
+                (None, None, None)
+            };
 
         let mut layers = Vec::new();
         for l in 0..config.num_layers {
@@ -1705,13 +1873,18 @@ impl QCoreModel {
             } else {
                 load_vec(&format!("{p}.input_layernorm.weight"))?
             };
-            let post_operator_norm = if hyb_cfg.is_some_and(|h| h.use_sandwich_norm) {
+            let post_operator_norm = if is_gemma4 {
+                Some(load_vec(&format!("{p}.post_attention_layernorm.weight"))?)
+            } else if hyb_cfg.is_some_and(|h| h.use_sandwich_norm) {
                 Some(load_vec(&format!("{p}.post_operator_norm.weight"))?)
             } else {
                 None
             };
 
             let layer_kind = config.effective_layer_kind(l);
+            let layer_head_dim = config.effective_head_dim(l);
+            let layer_kv_heads = config.effective_num_kv_heads(l);
+            let kv_shared_from = kv_shared_sources.get(l).copied().flatten();
             let operator = match layer_kind {
                 LayerKind::Conv => {
                     let k = hyb_cfg.map_or(3, |h| h.conv_l_cache);
@@ -1762,45 +1935,58 @@ impl QCoreModel {
                         load_op(&format!("{p}.self_attn.q_proj.weight"), &mut latent_cache)?,
                         false,
                     );
-                    let q_bias = load_bias(&format!("{p}.self_attn.q_proj.bias"), config.q_dim())?;
+                    let q_bias = load_bias(
+                        &format!("{p}.self_attn.q_proj.bias"),
+                        config.num_heads * layer_head_dim,
+                    )?;
                     let q_norm = if matches!(
                         config.family(),
                         ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
                     ) {
-                        load_bias(
-                            &format!("{p}.self_attn.q_layernorm.weight"),
-                            config.head_dim(),
-                        )?
+                        load_bias(&format!("{p}.self_attn.q_layernorm.weight"), layer_head_dim)?
                     } else {
-                        load_bias(&format!("{p}.self_attn.q_norm.weight"), config.head_dim())?
+                        load_bias(&format!("{p}.self_attn.q_norm.weight"), layer_head_dim)?
                     };
-                    let k_proj = wrap_op(
-                        load_op(&format!("{p}.self_attn.k_proj.weight"), &mut latent_cache)?,
-                        false,
-                    );
-                    let k_bias = load_bias(
-                        &format!("{p}.self_attn.k_proj.bias"),
-                        config.num_kv_heads * config.head_dim(),
-                    )?;
-                    let k_norm = if matches!(
-                        config.family(),
-                        ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
-                    ) {
-                        load_bias(
-                            &format!("{p}.self_attn.k_layernorm.weight"),
-                            config.head_dim(),
-                        )?
+                    let k_eq_v = is_gemma4
+                        && layer_kind == LayerKind::FullAttention
+                        && g4_cfg.is_some_and(|g| g.attention_k_eq_v);
+                    let (k_proj, k_bias, k_norm, v_proj, v_bias) = if kv_shared_from.is_some() {
+                        (None, None, None, None, None)
                     } else {
-                        load_bias(&format!("{p}.self_attn.k_norm.weight"), config.head_dim())?
+                        let kp = wrap_op(
+                            load_op(&format!("{p}.self_attn.k_proj.weight"), &mut latent_cache)?,
+                            false,
+                        );
+                        let kb = load_bias(
+                            &format!("{p}.self_attn.k_proj.bias"),
+                            layer_kv_heads * layer_head_dim,
+                        )?;
+                        let kn = if matches!(
+                            config.family(),
+                            ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
+                        ) {
+                            load_bias(&format!("{p}.self_attn.k_layernorm.weight"), layer_head_dim)?
+                        } else {
+                            load_bias(&format!("{p}.self_attn.k_norm.weight"), layer_head_dim)?
+                        };
+                        let (vp, vb) = if k_eq_v {
+                            (None, None)
+                        } else {
+                            let v_op = wrap_op(
+                                load_op(
+                                    &format!("{p}.self_attn.v_proj.weight"),
+                                    &mut latent_cache,
+                                )?,
+                                false,
+                            );
+                            let v_b = load_bias(
+                                &format!("{p}.self_attn.v_proj.bias"),
+                                layer_kv_heads * layer_head_dim,
+                            )?;
+                            (Some(Box::new(v_op)), v_b)
+                        };
+                        (Some(Box::new(kp)), kb, kn, vp, vb)
                     };
-                    let v_proj = wrap_op(
-                        load_op(&format!("{p}.self_attn.v_proj.weight"), &mut latent_cache)?,
-                        false,
-                    );
-                    let v_bias = load_bias(
-                        &format!("{p}.self_attn.v_proj.bias"),
-                        config.num_kv_heads * config.head_dim(),
-                    )?;
                     let o_name = if matches!(
                         config.family(),
                         ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
@@ -1836,34 +2022,92 @@ impl QCoreModel {
                         ),
                     };
                     LayerOperator::Attention {
+                        head_dim: layer_head_dim,
+                        num_kv_heads: layer_kv_heads,
                         q_proj,
                         q_bias,
                         q_norm,
-                        k_proj: Box::new(k_proj),
+                        k_proj,
                         k_bias,
                         k_norm,
-                        v_proj: Box::new(v_proj),
+                        v_proj,
                         v_bias,
+                        v_norm_no_scale: is_gemma4,
+                        k_eq_v,
                         o_proj: Box::new(o_proj),
                         gate_proj,
                         sliding_window,
                         rope_theta,
                         partial_rotary_factor,
+                        attn_scale: is_gemma4.then_some(1.0),
+                        kv_shared_from,
                     }
                 }
             };
 
             let post_attn_norm = if is_liquid {
                 load_vec(&format!("{p}.ffn_norm.weight"))?
+            } else if is_gemma4 {
+                load_vec(&format!("{p}.pre_feedforward_layernorm.weight"))?
             } else {
                 load_vec(&format!("{p}.post_attention_layernorm.weight"))?
             };
-            let post_ffn_norm = if hyb_cfg.is_some_and(|h| h.use_sandwich_norm) {
+            let post_ffn_norm = if is_gemma4 {
+                Some(load_vec(&format!("{p}.post_feedforward_layernorm.weight"))?)
+            } else if hyb_cfg.is_some_and(|h| h.use_sandwich_norm) {
                 Some(load_vec(&format!("{p}.post_ffn_norm.weight"))?)
             } else {
                 None
             };
-            let ffn = if let Some(hm) = hyb_cfg
+            let ffn = if let (Some(hm), Some(g4)) = (hyb_cfg, g4_cfg)
+                && g4.enable_moe_block
+            {
+                let dense_gate = Box::new(wrap_op(
+                    load_op(&format!("{p}.mlp.gate_proj.weight"), &mut latent_cache)?,
+                    false,
+                ));
+                let dense_up = Box::new(wrap_op(
+                    load_op(&format!("{p}.mlp.up_proj.weight"), &mut latent_cache)?,
+                    false,
+                ));
+                let dense_down = Box::new(wrap_op(
+                    load_op(&format!("{p}.mlp.down_proj.weight"), &mut latent_cache)?,
+                    false,
+                ));
+                let post_ffn_norm_1 =
+                    load_vec(&format!("{p}.post_feedforward_layernorm_1.weight"))?;
+                let pre_ffn_norm_2 = load_vec(&format!("{p}.pre_feedforward_layernorm_2.weight"))?;
+                let post_ffn_norm_2 =
+                    load_vec(&format!("{p}.post_feedforward_layernorm_2.weight"))?;
+                let router_proj = Box::new(wrap_op(
+                    load_op(&format!("{p}.router.proj.weight"), &mut latent_cache)?,
+                    false,
+                ));
+                let router_scale = load_vec(&format!("{p}.router.scale"))?;
+                let per_expert_scale = load_vec(&format!("{p}.router.per_expert_scale"))?;
+                let gate_up_flat = load_vec(&format!("{p}.experts.gate_up_proj"))?;
+                let down_flat = load_vec(&format!("{p}.experts.down_proj"))?;
+                let experts = gemma4::build_experts_from_fused_3d(
+                    &gate_up_flat,
+                    &down_flat,
+                    hm.num_experts,
+                    config.hidden_size,
+                    hm.moe_intermediate_size,
+                )?;
+                LayerFfn::Gemma4DensePlusMoe {
+                    dense_gate,
+                    dense_up,
+                    dense_down,
+                    post_ffn_norm_1,
+                    pre_ffn_norm_2,
+                    router_proj,
+                    router_scale,
+                    per_expert_scale,
+                    experts,
+                    post_ffn_norm_2,
+                    top_k: hm.num_experts_per_tok,
+                }
+            } else if let Some(hm) = hyb_cfg
                 && hm.family == ArchitectureFamily::Lfm2Moe
                 && l >= hm.num_dense_layers
             {
@@ -1915,6 +2159,7 @@ impl QCoreModel {
                         load_op(&format!("{p}.feed_forward.w2.weight"), &mut latent_cache)?,
                         false,
                     )),
+                    use_gelu_tanh: false,
                 }
             } else {
                 LayerFfn::Dense {
@@ -1930,7 +2175,34 @@ impl QCoreModel {
                         load_op(&format!("{p}.mlp.down_proj.weight"), &mut latent_cache)?,
                         false,
                     )),
+                    use_gelu_tanh: is_gemma4,
                 }
+            };
+            let (ple_gate, ple_proj, post_ple_norm) =
+                if g4_cfg.is_some_and(|g| g.hidden_size_per_layer_input > 0) {
+                    let pg = wrap_op(
+                        load_op(
+                            &format!("{p}.per_layer_input_gate.weight"),
+                            &mut latent_cache,
+                        )?,
+                        false,
+                    );
+                    let pp = wrap_op(
+                        load_op(
+                            &format!("{p}.per_layer_projection.weight"),
+                            &mut latent_cache,
+                        )?,
+                        false,
+                    );
+                    let pn = load_vec(&format!("{p}.post_per_layer_input_norm.weight"))?;
+                    (Some(pg), Some(pp), Some(pn))
+                } else {
+                    (None, None, None)
+                };
+            let layer_scalar = if is_gemma4 {
+                load_bias(&format!("{p}.layer_scalar"), 1)?.and_then(|s| s.into_iter().next())
+            } else {
+                None
             };
             layers.push(TransformerBlock {
                 input_norm,
@@ -1939,6 +2211,10 @@ impl QCoreModel {
                 post_attn_norm,
                 post_ffn_norm,
                 ffn,
+                ple_gate,
+                ple_proj,
+                post_ple_norm,
+                layer_scalar,
             });
         }
 
@@ -2004,9 +2280,12 @@ impl QCoreModel {
         } else {
             (None, 0usize)
         };
-        let has_moe = layers
-            .iter()
-            .any(|blk| matches!(blk.ffn, LayerFfn::Moe { .. }));
+        let has_moe = layers.iter().any(|blk| {
+            matches!(
+                blk.ffn,
+                LayerFfn::Moe { .. } | LayerFfn::Gemma4DensePlusMoe { .. }
+            )
+        });
         let expert_cache = if has_moe && gpu_engine.is_some() && expert_budget_bytes > 0 {
             Some(Arc::new(GpuExpertSlotCache::new(expert_budget_bytes)))
         } else {
@@ -2016,6 +2295,12 @@ impl QCoreModel {
         {
             let op_params = |op: &QmfOperator| (op.rows() * op.cols()) as u64;
             let mut total_p = embed_op.parameter_count() + final_norm.len() as u64;
+            if let Some(epl) = &embed_tokens_per_layer {
+                total_p += epl.parameter_count();
+            }
+            if let Some(mp) = &per_layer_model_projection {
+                total_p += mp.parameter_count();
+            }
             if !config.tie_word_embeddings {
                 total_p += lm_head.parameter_count();
             }
@@ -2024,8 +2309,11 @@ impl QCoreModel {
                 let norm_p = (blk.input_norm.len()
                     + blk.post_attn_norm.len()
                     + blk.post_operator_norm.as_ref().map_or(0, Vec::len)
-                    + blk.post_ffn_norm.as_ref().map_or(0, Vec::len))
+                    + blk.post_ffn_norm.as_ref().map_or(0, Vec::len)
+                    + blk.post_ple_norm.as_ref().map_or(0, Vec::len))
                     as u64;
+                let ple_p = blk.ple_gate.as_ref().map_or(0, |o| o.parameter_count())
+                    + blk.ple_proj.as_ref().map_or(0, |o| o.parameter_count());
                 let op_p = match &blk.operator {
                     LayerOperator::Attention {
                         q_proj,
@@ -2036,8 +2324,8 @@ impl QCoreModel {
                         ..
                     } => {
                         q_proj.parameter_count()
-                            + k_proj.parameter_count()
-                            + v_proj.parameter_count()
+                            + k_proj.as_ref().map_or(0, |k| k.parameter_count())
+                            + v_proj.as_ref().map_or(0, |v| v.parameter_count())
                             + o_proj.parameter_count()
                             + gate_proj.as_ref().map_or(0, |g| g.parameter_count())
                     }
@@ -2052,13 +2340,14 @@ impl QCoreModel {
                             + out_proj.parameter_count()
                     }
                 };
-                total_p += norm_p + op_p;
-                active_p += norm_p + op_p;
+                total_p += norm_p + ple_p + op_p;
+                active_p += norm_p + ple_p + op_p;
                 match &blk.ffn {
                     LayerFfn::Dense {
                         gate_proj,
                         up_proj,
                         down_proj,
+                        ..
                     } => {
                         let ffn_p = gate_proj.parameter_count()
                             + up_proj.parameter_count()
@@ -2080,6 +2369,25 @@ impl QCoreModel {
                         });
                         total_p += router_p + one_expert_p * experts.len() as u64;
                         active_p += router_p + one_expert_p * (*num_experts_per_tok as u64);
+                    }
+                    LayerFfn::Gemma4DensePlusMoe {
+                        dense_gate,
+                        dense_up,
+                        dense_down,
+                        router_proj,
+                        experts,
+                        top_k,
+                        ..
+                    } => {
+                        let dense_p = dense_gate.parameter_count()
+                            + dense_up.parameter_count()
+                            + dense_down.parameter_count()
+                            + router_proj.parameter_count();
+                        let one_expert_p = experts.first().map_or(0, |ex| {
+                            op_params(&ex.w1) + op_params(&ex.w2) + op_params(&ex.w3)
+                        });
+                        total_p += dense_p + one_expert_p * experts.len() as u64;
+                        active_p += dense_p + one_expert_p * (*top_k as u64);
                     }
                 }
             }
@@ -2126,6 +2434,9 @@ impl QCoreModel {
         Ok(Self {
             config,
             embed_tokens: embed_op,
+            embed_tokens_per_layer,
+            per_layer_model_projection,
+            per_layer_projection_norm,
             layers,
             final_norm,
             lm_head,
@@ -2152,6 +2463,12 @@ impl QCoreModel {
             *counter = counter.saturating_add(op.bf16_payload_bytes);
         };
         add(&self.embed_tokens);
+        if let Some(op) = &self.embed_tokens_per_layer {
+            add(op);
+        }
+        if let Some(op) = &self.per_layer_model_projection {
+            add(op);
+        }
         if !Arc::ptr_eq(&self.embed_tokens, &self.lm_head) {
             add(&self.lm_head);
         }
@@ -2165,9 +2482,14 @@ impl QCoreModel {
                     gate_proj,
                     ..
                 } => {
-                    for op in [q_proj, k_proj.as_ref(), v_proj.as_ref(), o_proj.as_ref()] {
+                    add(q_proj);
+                    if let Some(op) = k_proj {
                         add(op);
                     }
+                    if let Some(op) = v_proj {
+                        add(op);
+                    }
+                    add(o_proj);
                     if let Some(op) = gate_proj {
                         add(op);
                     }
@@ -2179,21 +2501,46 @@ impl QCoreModel {
                     add(out_proj);
                 }
             }
+            if let Some(op) = &block.ple_gate {
+                add(op);
+            }
+            if let Some(op) = &block.ple_proj {
+                add(op);
+            }
             match &block.ffn {
                 LayerFfn::Dense {
                     gate_proj,
                     up_proj,
                     down_proj,
+                    ..
                 } => {
                     add(gate_proj);
                     add(up_proj);
                     add(down_proj);
                 }
                 LayerFfn::Moe { gate, .. } => add(gate),
+                LayerFfn::Gemma4DensePlusMoe {
+                    dense_gate,
+                    dense_up,
+                    dense_down,
+                    router_proj,
+                    ..
+                } => {
+                    add(dense_gate);
+                    add(dense_up);
+                    add(dense_down);
+                    add(router_proj);
+                }
             }
         }
         for block in &self.layers {
-            if let LayerFfn::Moe { experts, .. } = &block.ffn {
+            let experts_opt = match &block.ffn {
+                LayerFfn::Moe { experts, .. } | LayerFfn::Gemma4DensePlusMoe { experts, .. } => {
+                    Some(experts)
+                }
+                LayerFfn::Dense { .. } => None,
+            };
+            if let Some(experts) = experts_opt {
                 for expert in experts {
                     for op in [&expert.w1, &expert.w2, &expert.w3] {
                         stats.bf16_cpu_payload_bytes_retained = stats
@@ -2240,6 +2587,26 @@ impl QCoreModel {
             routed_scaling_factor,
         )
         .map_err(RuntimeError::InvalidConfig)?;
+        self.eval_moe_selected(
+            layer_idx,
+            &selected,
+            experts,
+            mlp_in,
+            false,
+            capture_activated,
+        )
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn eval_moe_selected(
+        &self,
+        layer_idx: usize,
+        selected: &[(usize, f64)],
+        experts: &[MoeExpertOps],
+        mlp_in: &[f64],
+        use_gelu_tanh: bool,
+        capture_activated: bool,
+    ) -> Result<(Vec<f64>, Vec<(usize, Vec<f64>)>), RuntimeError> {
         self.sparse_telemetry
             .record_routing_step(selected.len(), experts.len());
 
@@ -2250,7 +2617,7 @@ impl QCoreModel {
             Vec::new()
         };
 
-        for (expert_idx, weight) in selected {
+        for &(expert_idx, weight) in selected {
             let ex = experts.get(expert_idx).ok_or_else(|| {
                 RuntimeError::InvalidConfig(format!(
                     "routed expert index {expert_idx} >= experts.len() {}",
@@ -2296,7 +2663,17 @@ impl QCoreModel {
             } else {
                 (ex.w1.matvec(mlp_in)?, ex.w3.matvec(mlp_in)?)
             };
-            let activated: Vec<f64> = gate_v.iter().zip(up_v).map(|(&g, u)| silu(g) * u).collect();
+            let activated: Vec<f64> = gate_v
+                .iter()
+                .zip(up_v)
+                .map(|(&g, u)| {
+                    if use_gelu_tanh {
+                        gemma4::gelu_pytorch_tanh(g) * u
+                    } else {
+                        silu(g) * u
+                    }
+                })
+                .collect();
             let expert_out = if let Some(gpu) = &cached_gpu {
                 gpu.w2.matvec(&activated)?
             } else {
@@ -2348,7 +2725,11 @@ impl QCoreModel {
                 max_seq_len: self.config.max_seq_len,
             });
         }
-        if self.config.family() == ArchitectureFamily::Lfm2Moe {
+        if matches!(
+            self.config.family(),
+            ArchitectureFamily::Lfm2Moe | ArchitectureFamily::Gemma4
+        ) && self.config.is_moe()
+        {
             self.sparse_telemetry.record_token_forward();
         }
         self.forward_tail_from_hidden(
@@ -2356,6 +2737,7 @@ impl QCoreModel {
             0,
             position,
             cache,
+            None,
             None,
             None,
             compute_logits,
@@ -2460,7 +2842,11 @@ impl QCoreModel {
         position: usize,
         cache: &mut KvCache,
     ) -> Result<Vec<f64>, RuntimeError> {
-        if self.config.family() == ArchitectureFamily::Lfm2Moe {
+        if matches!(
+            self.config.family(),
+            ArchitectureFamily::Lfm2Moe | ArchitectureFamily::Gemma4
+        ) && self.config.is_moe()
+        {
             self.sparse_telemetry.record_token_forward();
         }
         if let Some(full) = &self.gpu_full {
@@ -2505,6 +2891,7 @@ impl QCoreModel {
                     cache,
                     None,
                     None,
+                    None,
                     true,
                 );
             }
@@ -2523,9 +2910,9 @@ impl QCoreModel {
     ) -> Result<ModelCalibrationProfile, RuntimeError> {
         let bs = DEFAULT_HESSIAN_BLOCK_SIZE;
         let h = self.config.hidden_size;
-        let q_dim = self.config.q_dim();
         let inter = self.config.intermediate_size;
-        let is_liquid = self.config.is_hybrid();
+        let is_liquid = self.config.is_liquid();
+        let is_gemma4 = self.config.family() == ArchitectureFamily::Gemma4;
         let lang_prefix = self.config.text_model_prefix();
         let mut op_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
             .map(|l| LayerCalibrationAccumulator::new(format!("layer.{l}.op_in"), h, bs))
@@ -2535,7 +2922,7 @@ impl QCoreModel {
             .iter()
             .enumerate()
             .map(|(l, blk)| match &blk.operator {
-                LayerOperator::Attention { .. } => {
+                LayerOperator::Attention { o_proj, .. } => {
                     let name = if matches!(
                         self.config.family(),
                         ArchitectureFamily::Lfm2 | ArchitectureFamily::Lfm2Moe
@@ -2544,7 +2931,7 @@ impl QCoreModel {
                     } else {
                         format!("{lang_prefix}.layers.{l}.self_attn.o_proj.weight")
                     };
-                    Some(LayerCalibrationAccumulator::new(name, q_dim, bs))
+                    Some(LayerCalibrationAccumulator::new(name, o_proj.cols, bs))
                 }
                 LayerOperator::ShortConv { .. } => Some(LayerCalibrationAccumulator::new(
                     format!("{lang_prefix}.layers.{l}.conv.out_proj.weight"),
@@ -2556,14 +2943,30 @@ impl QCoreModel {
         let mut mlp_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
             .map(|l| LayerCalibrationAccumulator::new(format!("layer.{l}.mlp_in"), h, bs))
             .collect();
-        let mut down_in_accs: Vec<LayerCalibrationAccumulator> = (0..self.layers.len())
-            .map(|l| {
-                let name = if is_liquid {
-                    format!("{lang_prefix}.layers.{l}.feed_forward.w2.weight")
-                } else {
-                    format!("{lang_prefix}.layers.{l}.mlp.down_proj.weight")
+        let mut down_in_accs: Vec<LayerCalibrationAccumulator> = self
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(l, blk)| {
+                let (name, down_in_dim) = match &blk.ffn {
+                    LayerFfn::Dense { down_proj, .. } => (
+                        if is_liquid {
+                            format!("{lang_prefix}.layers.{l}.feed_forward.w2.weight")
+                        } else {
+                            format!("{lang_prefix}.layers.{l}.mlp.down_proj.weight")
+                        },
+                        down_proj.cols,
+                    ),
+                    LayerFfn::Gemma4DensePlusMoe { dense_down, .. } => (
+                        format!("{lang_prefix}.layers.{l}.mlp.down_proj.weight"),
+                        dense_down.cols,
+                    ),
+                    LayerFfn::Moe { .. } => (
+                        format!("{lang_prefix}.layers.{l}.mlp.down_proj.weight"),
+                        inter,
+                    ),
                 };
-                LayerCalibrationAccumulator::new(name, inter, bs)
+                LayerCalibrationAccumulator::new(name, down_in_dim, bs)
             })
             .collect();
         let mut moe_down_accs: Vec<Vec<(LayerCalibrationAccumulator, usize)>> = self
@@ -2592,14 +2995,11 @@ impl QCoreModel {
                         })
                         .collect()
                 }
-                LayerFfn::Dense { .. } => Vec::new(),
+                LayerFfn::Dense { .. } | LayerFfn::Gemma4DensePlusMoe { .. } => Vec::new(),
             })
             .collect();
         let mut lm_head_acc = LayerCalibrationAccumulator::new("lm_head.weight", h, bs);
 
-        let head_dim = self.config.head_dim();
-        let kv_groups = self.config.num_heads / self.config.num_kv_heads;
-        let scale = 1.0 / (head_dim as f64).sqrt();
         let mut total_tokens = 0usize;
 
         for seq in sequences {
@@ -2610,6 +3010,30 @@ impl QCoreModel {
                 }
                 total_tokens += 1;
                 let mut hidden = self.embed_tokens.decode_row(tok)?;
+                if is_gemma4 {
+                    let emb_scale = (self.config.hidden_size as f64).sqrt();
+                    for v in &mut hidden {
+                        *v *= emb_scale;
+                    }
+                }
+                let ple_inputs = if let (Some(epl), Some(mp), Some(pn), Some(g4)) = (
+                    &self.embed_tokens_per_layer,
+                    &self.per_layer_model_projection,
+                    &self.per_layer_projection_norm,
+                    self.config.gemma4(),
+                ) {
+                    Some(gemma4::compute_token_ple_inputs(
+                        epl,
+                        mp,
+                        pn,
+                        tok,
+                        &hidden,
+                        &self.config,
+                        g4,
+                    )?)
+                } else {
+                    None
+                };
                 for (layer_idx, block) in self.layers.iter().enumerate() {
                     let normed = rms_norm(&hidden, &block.input_norm, self.config.rms_norm_eps);
                     op_in_accs[layer_idx].observe(&normed);
@@ -2653,10 +3077,22 @@ impl QCoreModel {
                             v_bias,
                             o_proj,
                             gate_proj,
+                            head_dim,
+                            num_kv_heads,
+                            v_norm_no_scale,
+                            k_eq_v,
+                            attn_scale,
+                            kv_shared_from,
                             sliding_window,
                             rope_theta,
                             partial_rotary_factor,
                         } => {
+                            let hd_dim = *head_dim;
+                            let n_kv = *num_kv_heads;
+                            let kv_groups = self.config.num_heads / n_kv;
+                            let scale = attn_scale.unwrap_or_else(|| 1.0 / (hd_dim as f64).sqrt());
+                            let q_out_dim = self.config.num_heads * hd_dim;
+
                             let mut q = q_proj.matvec(&normed)?;
                             if let Some(b) = q_bias {
                                 add_bias(&mut q, b);
@@ -2665,64 +3101,90 @@ impl QCoreModel {
                                 apply_head_rmsnorm(
                                     &mut q,
                                     self.config.num_heads,
-                                    head_dim,
+                                    hd_dim,
                                     qn,
                                     self.config.rms_norm_eps,
                                 );
                             }
-                            let mut k = k_proj.matvec(&normed)?;
-                            if let Some(b) = k_bias {
-                                add_bias(&mut k, b);
-                            }
-                            if let Some(kn) = k_norm {
-                                apply_head_rmsnorm(
-                                    &mut k,
-                                    self.config.num_kv_heads,
-                                    head_dim,
-                                    kn,
-                                    self.config.rms_norm_eps,
-                                );
-                            }
-                            let mut v = v_proj.matvec(&normed)?;
-                            if let Some(b) = v_bias {
-                                add_bias(&mut v, b);
-                            }
                             for hd in 0..self.config.num_heads {
                                 apply_rope_partial(
-                                    &mut q[hd * head_dim..(hd + 1) * head_dim],
+                                    &mut q[hd * hd_dim..(hd + 1) * hd_dim],
                                     pos,
                                     *rope_theta,
                                     *partial_rotary_factor,
                                 );
                             }
-                            for kh in 0..self.config.num_kv_heads {
-                                apply_rope_partial(
-                                    &mut k[kh * head_dim..(kh + 1) * head_dim],
-                                    pos,
-                                    *rope_theta,
-                                    *partial_rotary_factor,
-                                );
+
+                            let kv_layer = kv_shared_from.unwrap_or(layer_idx);
+                            if kv_shared_from.is_none() {
+                                let kp = k_proj.as_ref().ok_or_else(|| {
+                                    RuntimeError::InvalidConfig(format!(
+                                        "missing k_proj on unshared attention layer {layer_idx}"
+                                    ))
+                                })?;
+                                let mut k = kp.matvec(&normed)?;
+                                if let Some(b) = k_bias {
+                                    add_bias(&mut k, b);
+                                }
+                                let mut v = match v_proj {
+                                    Some(vp) => vp.matvec(&normed)?,
+                                    None if *k_eq_v => k.clone(),
+                                    None => {
+                                        return Err(RuntimeError::InvalidConfig(format!(
+                                            "missing v_proj on attention layer {layer_idx}"
+                                        )));
+                                    }
+                                };
+                                if let Some(b) = v_bias {
+                                    add_bias(&mut v, b);
+                                }
+                                if let Some(kn) = k_norm {
+                                    apply_head_rmsnorm(
+                                        &mut k,
+                                        n_kv,
+                                        hd_dim,
+                                        kn,
+                                        self.config.rms_norm_eps,
+                                    );
+                                }
+                                if *v_norm_no_scale {
+                                    gemma4::apply_head_rmsnorm_no_scale(
+                                        &mut v,
+                                        n_kv,
+                                        hd_dim,
+                                        self.config.rms_norm_eps,
+                                    );
+                                }
+                                for kh in 0..n_kv {
+                                    apply_rope_partial(
+                                        &mut k[kh * hd_dim..(kh + 1) * hd_dim],
+                                        pos,
+                                        *rope_theta,
+                                        *partial_rotary_factor,
+                                    );
+                                }
+                                cache.keys[layer_idx].push(k);
+                                cache.values[layer_idx].push(v);
                             }
-                            cache.keys[layer_idx].push(k);
-                            cache.values[layer_idx].push(v);
-                            let seq_len = cache.keys[layer_idx].len();
+
+                            let seq_len = cache.keys[kv_layer].len();
                             let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
-                            let mut attn_out = vec![0.0_f64; q_dim];
+                            let mut attn_out = vec![0.0_f64; q_out_dim];
                             for hd in 0..self.config.num_heads {
                                 let kv_h = hd / kv_groups;
-                                let q_head = &q[hd * head_dim..(hd + 1) * head_dim];
+                                let q_head = &q[hd * hd_dim..(hd + 1) * hd_dim];
                                 let mut scores = Vec::with_capacity(seq_len - start);
-                                for k_vec in &cache.keys[layer_idx][start..seq_len] {
-                                    let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                for k_vec in &cache.keys[kv_layer][start..seq_len] {
+                                    let k_head = &k_vec[kv_h * hd_dim..(kv_h + 1) * hd_dim];
                                     let dot: f64 =
                                         q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
                                     scores.push(dot * scale);
                                 }
                                 let probs = softmax(&scores);
-                                let out_head = &mut attn_out[hd * head_dim..(hd + 1) * head_dim];
+                                let out_head = &mut attn_out[hd * hd_dim..(hd + 1) * hd_dim];
                                 for (rel_t, &p) in probs.iter().enumerate() {
-                                    let v_head = &cache.values[layer_idx][start + rel_t]
-                                        [kv_h * head_dim..(kv_h + 1) * head_dim];
+                                    let v_head = &cache.values[kv_layer][start + rel_t]
+                                        [kv_h * hd_dim..(kv_h + 1) * hd_dim];
                                     for (o, &vv) in out_head.iter_mut().zip(v_head) {
                                         *o += p * vv;
                                     }
@@ -2732,7 +3194,7 @@ impl QCoreModel {
                                 let gates = gp.matvec(&normed)?;
                                 for (hd, &gl) in gates.iter().enumerate() {
                                     let g = sigmoid(gl);
-                                    for v in &mut attn_out[hd * head_dim..(hd + 1) * head_dim] {
+                                    for v in &mut attn_out[hd * hd_dim..(hd + 1) * hd_dim] {
                                         *v *= g;
                                     }
                                 }
@@ -2757,11 +3219,22 @@ impl QCoreModel {
                             gate_proj,
                             up_proj,
                             down_proj,
+                            use_gelu_tanh,
                         } => {
                             let gate = gate_proj.matvec(&mlp_in)?;
                             let up = up_proj.matvec(&mlp_in)?;
-                            let activated: Vec<f64> =
-                                gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
+                            let activated: Vec<f64> = gate
+                                .iter()
+                                .zip(up)
+                                .map(|(&g, u)| {
+                                    let act = if *use_gelu_tanh {
+                                        gemma4::gelu_pytorch_tanh(g)
+                                    } else {
+                                        silu(g)
+                                    };
+                                    act * u
+                                })
+                                .collect();
                             down_in_accs[layer_idx].observe(&activated);
                             down_proj.matvec(&activated)?
                         }
@@ -2792,12 +3265,78 @@ impl QCoreModel {
                             }
                             out
                         }
+                        LayerFfn::Gemma4DensePlusMoe {
+                            dense_gate,
+                            dense_up,
+                            dense_down,
+                            post_ffn_norm_1,
+                            pre_ffn_norm_2,
+                            router_proj,
+                            router_scale,
+                            per_expert_scale,
+                            experts,
+                            post_ffn_norm_2,
+                            top_k,
+                        } => {
+                            let d_gate = dense_gate.matvec(&mlp_in)?;
+                            let d_up = dense_up.matvec(&mlp_in)?;
+                            let d_act: Vec<f64> = d_gate
+                                .iter()
+                                .zip(d_up)
+                                .map(|(&g, u)| gemma4::gelu_pytorch_tanh(g) * u)
+                                .collect();
+                            down_in_accs[layer_idx].observe(&d_act);
+                            gemma4::eval_gemma4_dense_plus_moe(
+                                layer_idx,
+                                &hidden,
+                                &block.post_attn_norm,
+                                dense_gate,
+                                dense_up,
+                                dense_down,
+                                post_ffn_norm_1,
+                                pre_ffn_norm_2,
+                                router_proj,
+                                router_scale,
+                                per_expert_scale,
+                                experts,
+                                post_ffn_norm_2,
+                                *top_k,
+                                self.config.rms_norm_eps,
+                                &|routing, moe_in| {
+                                    Ok(self
+                                        .eval_moe_selected(
+                                            layer_idx, routing, experts, moe_in, true, false,
+                                        )?
+                                        .0)
+                                },
+                            )?
+                        }
                     };
                     if let Some(post_ffn) = &block.post_ffn_norm {
                         mlp_out = rms_norm(&mlp_out, post_ffn, self.config.rms_norm_eps);
                     }
                     for (hv, mv) in hidden.iter_mut().zip(mlp_out) {
                         *hv += mv;
+                    }
+                    if let (Some(ple_list), Some(pg), Some(pp), Some(pn)) = (
+                        ple_inputs.as_deref(),
+                        &block.ple_gate,
+                        &block.ple_proj,
+                        &block.post_ple_norm,
+                    ) {
+                        gemma4::apply_ple_gate_injection(
+                            &mut hidden,
+                            &ple_list[layer_idx],
+                            pg,
+                            pp,
+                            pn,
+                            self.config.rms_norm_eps,
+                        )?;
+                    }
+                    if let Some(ls) = block.layer_scalar {
+                        for h_val in &mut hidden {
+                            *h_val *= ls;
+                        }
                     }
                 }
                 let final_hidden = rms_norm(&hidden, &self.final_norm, self.config.rms_norm_eps);
@@ -2814,12 +3353,22 @@ impl QCoreModel {
         {
             let a_stats = a_acc.finalize();
             match &self.layers[l].operator {
-                LayerOperator::Attention { .. } => {
-                    for proj in ["q_proj", "k_proj", "v_proj"] {
-                        let name = format!("{lang_prefix}.layers.{l}.self_attn.{proj}.weight");
-                        let mut s = a_stats.clone();
-                        s.tensor_name = name.clone();
-                        layers_map.insert(name, s);
+                LayerOperator::Attention { k_proj, v_proj, .. } => {
+                    let q_name = format!("{lang_prefix}.layers.{l}.self_attn.q_proj.weight");
+                    let mut qs = a_stats.clone();
+                    qs.tensor_name = q_name.clone();
+                    layers_map.insert(q_name, qs);
+                    if k_proj.is_some() {
+                        let k_name = format!("{lang_prefix}.layers.{l}.self_attn.k_proj.weight");
+                        let mut ks = a_stats.clone();
+                        ks.tensor_name = k_name.clone();
+                        layers_map.insert(k_name, ks);
+                    }
+                    if v_proj.is_some() {
+                        let v_name = format!("{lang_prefix}.layers.{l}.self_attn.v_proj.weight");
+                        let mut vs = a_stats.clone();
+                        vs.tensor_name = v_name.clone();
+                        layers_map.insert(v_name, vs);
                     }
                     if is_liquid && matches!(self.config.family(), ArchitectureFamily::Lfm3) {
                         let name = format!("{lang_prefix}.layers.{l}.self_attn.gate_proj.weight");
@@ -2849,6 +3398,16 @@ impl QCoreModel {
                         ["mlp.gate_proj", "mlp.up_proj"]
                     };
                     for proj in ffn_projs {
+                        let name = format!("{lang_prefix}.layers.{l}.{proj}.weight");
+                        let mut s = m_stats.clone();
+                        s.tensor_name = name.clone();
+                        layers_map.insert(name, s);
+                    }
+                    let d_stats = d_acc.finalize();
+                    layers_map.insert(d_stats.tensor_name.clone(), d_stats);
+                }
+                LayerFfn::Gemma4DensePlusMoe { .. } => {
+                    for proj in ["mlp.gate_proj", "mlp.up_proj"] {
                         let name = format!("{lang_prefix}.layers.{l}.{proj}.weight");
                         let mut s = m_stats.clone();
                         s.tensor_name = name.clone();
@@ -2924,13 +3483,38 @@ impl QCoreModel {
             });
         }
 
-        let hidden = self.embed_tokens.decode_row(token_id)?;
+        let mut hidden = self.embed_tokens.decode_row(token_id)?;
+        if self.config.family() == ArchitectureFamily::Gemma4 {
+            let emb_scale = (self.config.hidden_size as f64).sqrt();
+            for v in &mut hidden {
+                *v *= emb_scale;
+            }
+        }
+        let ple_inputs = if let (Some(epl), Some(mp), Some(pn), Some(g4)) = (
+            &self.embed_tokens_per_layer,
+            &self.per_layer_model_projection,
+            &self.per_layer_projection_norm,
+            self.config.gemma4(),
+        ) {
+            Some(gemma4::compute_token_ple_inputs(
+                epl,
+                mp,
+                pn,
+                token_id,
+                &hidden,
+                &self.config,
+                g4,
+            )?)
+        } else {
+            None
+        };
         let mut layer_hidden = Vec::with_capacity(self.layers.len());
         let logits = self.forward_tail_from_hidden(
             hidden,
             0,
             position,
             cache,
+            ple_inputs.as_deref(),
             Some(&mut layer_hidden),
             intervention,
             true,
@@ -2948,15 +3532,11 @@ impl QCoreModel {
         start_layer: usize,
         position: usize,
         cache: &mut KvCache,
+        ple_inputs: Option<&[Vec<f64>]>,
         mut layer_hidden: Option<&mut Vec<Vec<f64>>>,
         intervention: Option<LayerIntervention>,
         compute_logits: bool,
     ) -> Result<Vec<f64>, RuntimeError> {
-        let head_dim = self.config.head_dim();
-        let q_dim = self.config.q_dim();
-        let kv_groups = self.config.num_heads / self.config.num_kv_heads;
-        let scale = 1.0 / (head_dim as f64).sqrt();
-
         for (layer_idx, block) in self.layers.iter().enumerate().skip(start_layer) {
             let normed = rms_norm(&hidden, &block.input_norm, self.config.rms_norm_eps);
 
@@ -3001,10 +3581,22 @@ impl QCoreModel {
                         v_bias,
                         o_proj,
                         gate_proj,
+                        head_dim,
+                        num_kv_heads,
+                        v_norm_no_scale,
+                        k_eq_v,
+                        attn_scale,
+                        kv_shared_from,
                         sliding_window,
                         rope_theta,
                         partial_rotary_factor,
                     } => {
+                        let hd_dim = *head_dim;
+                        let n_kv = *num_kv_heads;
+                        let kv_groups = self.config.num_heads / n_kv;
+                        let scale = attn_scale.unwrap_or_else(|| 1.0 / (hd_dim as f64).sqrt());
+                        let q_out_dim = self.config.num_heads * hd_dim;
+
                         let mut q = q_proj.matvec(&normed)?;
                         if let Some(b) = q_bias {
                             add_bias(&mut q, b);
@@ -3013,68 +3605,97 @@ impl QCoreModel {
                             apply_head_rmsnorm(
                                 &mut q,
                                 self.config.num_heads,
-                                head_dim,
+                                hd_dim,
                                 qn,
                                 self.config.rms_norm_eps,
                             );
                         }
-                        let mut k = k_proj.matvec(&normed)?;
-                        if let Some(b) = k_bias {
-                            add_bias(&mut k, b);
-                        }
-                        if let Some(kn) = k_norm {
-                            apply_head_rmsnorm(
-                                &mut k,
-                                self.config.num_kv_heads,
-                                head_dim,
-                                kn,
-                                self.config.rms_norm_eps,
-                            );
-                        }
-                        let mut v = v_proj.matvec(&normed)?;
-                        if let Some(b) = v_bias {
-                            add_bias(&mut v, b);
-                        }
-
                         for h in 0..self.config.num_heads {
                             apply_rope_partial(
-                                &mut q[h * head_dim..(h + 1) * head_dim],
-                                position,
-                                *rope_theta,
-                                *partial_rotary_factor,
-                            );
-                        }
-                        for kh in 0..self.config.num_kv_heads {
-                            apply_rope_partial(
-                                &mut k[kh * head_dim..(kh + 1) * head_dim],
+                                &mut q[h * hd_dim..(h + 1) * hd_dim],
                                 position,
                                 *rope_theta,
                                 *partial_rotary_factor,
                             );
                         }
 
-                        let mut attn_out = vec![0.0_f64; q_dim];
+                        let kv_layer = kv_shared_from.unwrap_or(layer_idx);
+                        let mut k_v_new = if kv_shared_from.is_none() {
+                            let kp = k_proj.as_ref().ok_or_else(|| {
+                                RuntimeError::InvalidConfig(format!(
+                                    "missing k_proj on unshared attention layer {layer_idx}"
+                                ))
+                            })?;
+                            let mut k = kp.matvec(&normed)?;
+                            if let Some(b) = k_bias {
+                                add_bias(&mut k, b);
+                            }
+                            let mut v = match v_proj {
+                                Some(vp) => vp.matvec(&normed)?,
+                                None if *k_eq_v => k.clone(),
+                                None => {
+                                    return Err(RuntimeError::InvalidConfig(format!(
+                                        "missing v_proj on attention layer {layer_idx}"
+                                    )));
+                                }
+                            };
+                            if let Some(b) = v_bias {
+                                add_bias(&mut v, b);
+                            }
+                            if let Some(kn) = k_norm {
+                                apply_head_rmsnorm(
+                                    &mut k,
+                                    n_kv,
+                                    hd_dim,
+                                    kn,
+                                    self.config.rms_norm_eps,
+                                );
+                            }
+                            if *v_norm_no_scale {
+                                gemma4::apply_head_rmsnorm_no_scale(
+                                    &mut v,
+                                    n_kv,
+                                    hd_dim,
+                                    self.config.rms_norm_eps,
+                                );
+                            }
+                            for kh in 0..n_kv {
+                                apply_rope_partial(
+                                    &mut k[kh * hd_dim..(kh + 1) * hd_dim],
+                                    position,
+                                    *rope_theta,
+                                    *partial_rotary_factor,
+                                );
+                            }
+                            Some((k, v))
+                        } else {
+                            None
+                        };
+
+                        let mut attn_out = vec![0.0_f64; q_out_dim];
                         match cache.mode {
                             KvCacheMode::Fp64 => {
-                                cache.keys[layer_idx].push(k);
-                                cache.values[layer_idx].push(v);
-                                let seq_len = cache.keys[layer_idx].len();
+                                if let Some((k, v)) = k_v_new.take() {
+                                    cache.keys[layer_idx].push(k);
+                                    cache.values[layer_idx].push(v);
+                                }
+                                let seq_len = cache.keys[kv_layer].len();
                                 let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
                                 for h in 0..self.config.num_heads {
                                     let kv_h = h / kv_groups;
-                                    let q_head = &q[h * head_dim..(h + 1) * head_dim];
+                                    let q_head = &q[h * hd_dim..(h + 1) * hd_dim];
                                     let mut scores = Vec::with_capacity(seq_len - start);
-                                    for k_vec in &cache.keys[layer_idx][start..seq_len] {
-                                        let k_head = &k_vec[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                    for k_vec in &cache.keys[kv_layer][start..seq_len] {
+                                        let k_head = &k_vec[kv_h * hd_dim..(kv_h + 1) * hd_dim];
                                         let dot: f64 =
                                             q_head.iter().zip(k_head).map(|(a, b)| a * b).sum();
                                         scores.push(dot * scale);
                                     }
                                     let probs = softmax(&scores);
-                                    let out_head = &mut attn_out[h * head_dim..(h + 1) * head_dim];
+                                    let out_head = &mut attn_out[h * hd_dim..(h + 1) * hd_dim];
                                     for (rel_t, &p) in probs.iter().enumerate() {
-                                        let v_head = &cache.values[layer_idx][start + rel_t]
-                                            [kv_h * head_dim..(kv_h + 1) * head_dim];
+                                        let v_head = &cache.values[kv_layer][start + rel_t]
+                                            [kv_h * hd_dim..(kv_h + 1) * hd_dim];
                                         for (o, &vv) in out_head.iter_mut().zip(v_head) {
                                             *o += p * vv;
                                         }
@@ -3082,18 +3703,20 @@ impl QCoreModel {
                                 }
                             }
                             KvCacheMode::Int8 => {
-                                cache.keys_i8[layer_idx].push(Int8KvEntry::encode(&k));
-                                cache.values_i8[layer_idx].push(Int8KvEntry::encode(&v));
-                                let seq_len = cache.keys_i8[layer_idx].len();
+                                if let Some((k, v)) = k_v_new.take() {
+                                    cache.keys_i8[layer_idx].push(Int8KvEntry::encode(&k));
+                                    cache.values_i8[layer_idx].push(Int8KvEntry::encode(&v));
+                                }
+                                let seq_len = cache.keys_i8[kv_layer].len();
                                 let start = sliding_window.map_or(0, |w| seq_len.saturating_sub(w));
                                 for h in 0..self.config.num_heads {
                                     let kv_h = h / kv_groups;
-                                    let q_head = &q[h * head_dim..(h + 1) * head_dim];
+                                    let q_head = &q[h * hd_dim..(h + 1) * hd_dim];
                                     let mut scores = Vec::with_capacity(seq_len - start);
-                                    for k_entry in &cache.keys_i8[layer_idx][start..seq_len] {
+                                    for k_entry in &cache.keys_i8[kv_layer][start..seq_len] {
                                         let ks = k_entry.scale();
                                         let k_codes =
-                                            &k_entry.codes[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                            &k_entry.codes[kv_h * hd_dim..(kv_h + 1) * hd_dim];
                                         let dot: f64 = q_head
                                             .iter()
                                             .zip(k_codes)
@@ -3102,12 +3725,12 @@ impl QCoreModel {
                                         scores.push(dot * scale);
                                     }
                                     let probs = softmax(&scores);
-                                    let out_head = &mut attn_out[h * head_dim..(h + 1) * head_dim];
+                                    let out_head = &mut attn_out[h * hd_dim..(h + 1) * hd_dim];
                                     for (rel_t, &p) in probs.iter().enumerate() {
-                                        let v_entry = &cache.values_i8[layer_idx][start + rel_t];
+                                        let v_entry = &cache.values_i8[kv_layer][start + rel_t];
                                         let vs = v_entry.scale();
                                         let v_codes =
-                                            &v_entry.codes[kv_h * head_dim..(kv_h + 1) * head_dim];
+                                            &v_entry.codes[kv_h * hd_dim..(kv_h + 1) * hd_dim];
                                         for (o, &vc) in out_head.iter_mut().zip(v_codes) {
                                             *o += p * (f64::from(vc) * vs);
                                         }
@@ -3120,7 +3743,7 @@ impl QCoreModel {
                             let gates = gp.matvec(&normed)?;
                             for (h, &gl) in gates.iter().enumerate() {
                                 let g = sigmoid(gl);
-                                for v in &mut attn_out[h * head_dim..(h + 1) * head_dim] {
+                                for v in &mut attn_out[h * hd_dim..(h + 1) * hd_dim] {
                                     *v *= g;
                                 }
                             }
@@ -3147,11 +3770,22 @@ impl QCoreModel {
                         gate_proj,
                         up_proj,
                         down_proj,
+                        use_gelu_tanh,
                     } => {
                         let gate = gate_proj.matvec(&mlp_in)?;
                         let up = up_proj.matvec(&mlp_in)?;
-                        let activated: Vec<f64> =
-                            gate.iter().zip(up).map(|(&g, u)| silu(g) * u).collect();
+                        let activated: Vec<f64> = gate
+                            .iter()
+                            .zip(up)
+                            .map(|(&g, u)| {
+                                let act = if *use_gelu_tanh {
+                                    gemma4::gelu_pytorch_tanh(g)
+                                } else {
+                                    silu(g)
+                                };
+                                act * u
+                            })
+                            .collect();
                         down_proj.matvec(&activated)?
                     }
                     LayerFfn::Moe {
@@ -3175,12 +3809,69 @@ impl QCoreModel {
                         )?
                         .0
                     }
+                    LayerFfn::Gemma4DensePlusMoe {
+                        dense_gate,
+                        dense_up,
+                        dense_down,
+                        post_ffn_norm_1,
+                        pre_ffn_norm_2,
+                        router_proj,
+                        router_scale,
+                        per_expert_scale,
+                        experts,
+                        post_ffn_norm_2,
+                        top_k,
+                    } => gemma4::eval_gemma4_dense_plus_moe(
+                        layer_idx,
+                        &hidden,
+                        &block.post_attn_norm,
+                        dense_gate,
+                        dense_up,
+                        dense_down,
+                        post_ffn_norm_1,
+                        pre_ffn_norm_2,
+                        router_proj,
+                        router_scale,
+                        per_expert_scale,
+                        experts,
+                        post_ffn_norm_2,
+                        *top_k,
+                        self.config.rms_norm_eps,
+                        &|routing, moe_in| {
+                            Ok(self
+                                .eval_moe_selected(
+                                    layer_idx, routing, experts, moe_in, true, false,
+                                )?
+                                .0)
+                        },
+                    )?,
                 };
                 if let Some(post_ffn) = &block.post_ffn_norm {
                     mlp_out = rms_norm(&mlp_out, post_ffn, self.config.rms_norm_eps);
                 }
                 for (h_val, m_val) in hidden.iter_mut().zip(mlp_out) {
                     *h_val += m_val;
+                }
+            }
+
+            if let (Some(ple_list), Some(pg), Some(pp), Some(pn)) = (
+                ple_inputs,
+                &block.ple_gate,
+                &block.ple_proj,
+                &block.post_ple_norm,
+            ) {
+                gemma4::apply_ple_gate_injection(
+                    &mut hidden,
+                    &ple_list[layer_idx],
+                    pg,
+                    pp,
+                    pn,
+                    self.config.rms_norm_eps,
+                )?;
+            }
+            if let Some(ls) = block.layer_scalar {
+                for h_val in &mut hidden {
+                    *h_val *= ls;
                 }
             }
 
@@ -3199,7 +3890,13 @@ impl QCoreModel {
 
         if compute_logits {
             let final_hidden = rms_norm(&hidden, &self.final_norm, self.config.rms_norm_eps);
-            self.lm_head.matvec(&final_hidden)
+            let mut logits = self.lm_head.matvec(&final_hidden)?;
+            if let Some(g4) = self.config.gemma4()
+                && let Some(cap) = g4.final_logit_softcapping
+            {
+                gemma4::apply_logit_softcapping(&mut logits, cap);
+            }
+            Ok(logits)
         } else {
             Ok(Vec::new())
         }
@@ -3465,6 +4162,7 @@ impl QCoreModel {
                             &mut session.cache,
                             None,
                             None,
+                            None,
                             is_final,
                         )?;
                         session.tokens.push(prompt_tokens[pos]);
@@ -3526,6 +4224,7 @@ impl QCoreModel {
                                 self.gpu_layers,
                                 pos,
                                 &mut session.cache,
+                                None,
                                 None,
                                 None,
                                 true,

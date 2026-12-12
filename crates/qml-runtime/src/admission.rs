@@ -1,7 +1,7 @@
 //! Admission for decoder and Liquid hybrid families, not a universal HF adapter.
 use crate::{
-    ArchitectureFamily, HybridConfig, LayerKind, RuntimeError, TransformerConfig, VisionConfig,
-    VisionLayerKind,
+    ArchitectureFamily, Gemma4Config, HybridConfig, LayerKind, RuntimeError, TransformerConfig,
+    VisionConfig, VisionLayerKind,
 };
 use serde::{
     Deserialize, Deserializer,
@@ -425,6 +425,28 @@ pub(super) fn parse(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         if is_vl {
             return parse_lfm3_vl(bytes);
         }
+        let is_gemma4_top = matches!(
+            peek.model_type.as_deref(),
+            Some("gemma4" | "gemma4_unified")
+        ) || peek
+            .architectures
+            .as_ref()
+            .is_some_and(|arr| arr.iter().any(|v| v == "Gemma4ForConditionalGeneration"));
+        if is_gemma4_top {
+            return parse_gemma4_top(bytes);
+        }
+        let is_gemma4_text = matches!(
+            peek.model_type.as_deref(),
+            Some("gemma4_text" | "gemma4_unified_text")
+        ) || peek
+            .architectures
+            .as_ref()
+            .is_some_and(|arr| arr.iter().any(|v| v == "Gemma4ForCausalLM"));
+        if is_gemma4_text {
+            let text_val: Value = serde_json::from_slice(bytes)
+                .map_err(|e| invalid(format!("gemma4 text config parse error: {e}")))?;
+            return parse_gemma4_text_value(text_val, false, false);
+        }
     }
     let raw: HfConfig = serde_json::from_slice(bytes)
         .map_err(|e| invalid(format!("config.json parse error: {e}")))?;
@@ -778,6 +800,7 @@ fn parse_text_hf_config(raw: HfConfig) -> Result<TransformerConfig, RuntimeError
             routed_scaling_factor: raw.routed_scaling_factor.unwrap_or(1.0),
             use_expert_bias: raw.use_expert_bias,
             vision: None,
+            gemma4: None,
         })
     } else {
         None
@@ -898,4 +921,450 @@ mod tests {
         assert_eq!(vc.image_token_id, 125030);
         assert_eq!(vc.patch_dim(), 3 * 2 * 16 * 16);
     }
+
+    #[test]
+    fn gemma4_configs_admit_e2b_12b_and_26b_moe_and_reject_unknown_controls() {
+        let e2b = r#"{
+          "architectures": ["Gemma4ForConditionalGeneration"],
+          "model_type": "gemma4",
+          "dtype": "bfloat16",
+          "tie_word_embeddings": true,
+          "audio_config": {"model_type": "gemma4_audio"},
+          "vision_config": {"model_type": "gemma4_vision"},
+          "image_token_id": 258880,
+          "audio_token_id": 258881,
+          "text_config": {
+            "model_type": "gemma4_text",
+            "vocab_size": 262144,
+            "hidden_size": 1536,
+            "intermediate_size": 6144,
+            "num_hidden_layers": 6,
+            "num_attention_heads": 8,
+            "num_key_value_heads": 1,
+            "head_dim": 256,
+            "global_head_dim": 512,
+            "num_global_key_value_heads": null,
+            "attention_k_eq_v": false,
+            "hidden_activation": "gelu_pytorch_tanh",
+            "final_logit_softcapping": 30.0,
+            "rms_norm_eps": 1e-6,
+            "max_position_embeddings": 131072,
+            "sliding_window": 512,
+            "num_kv_shared_layers": 2,
+            "use_double_wide_mlp": true,
+            "hidden_size_per_layer_input": 256,
+            "vocab_size_per_layer_input": 262144,
+            "layer_types": [
+              "sliding_attention", "sliding_attention", "sliding_attention",
+              "full_attention", "sliding_attention", "full_attention"
+            ],
+            "rope_parameters": {
+              "full_attention": {"rope_type": "proportional", "rope_theta": 1000000.0, "partial_rotary_factor": 0.25},
+              "sliding_attention": {"rope_type": "default", "rope_theta": 10000.0}
+            }
+          }
+        }"#;
+        let cfg = parse(e2b.as_bytes()).expect("gemma4 E2B config should admit");
+        assert_eq!(cfg.family(), ArchitectureFamily::Gemma4);
+        assert_eq!(cfg.text_model_prefix(), "model.language_model");
+        assert_eq!(cfg.effective_head_dim(0), 256);
+        assert_eq!(cfg.effective_head_dim(3), 512);
+        assert!(cfg.is_kv_shared_layer(4));
+        assert!(cfg.is_kv_shared_layer(5));
+        assert!(!cfg.is_kv_shared_layer(3));
+        assert_eq!(cfg.gemma4().unwrap().hidden_size_per_layer_input, 256);
+
+        let moe_26b = r#"{
+          "architectures": ["Gemma4ForConditionalGeneration"],
+          "model_type": "gemma4",
+          "tie_word_embeddings": true,
+          "text_config": {
+            "model_type": "gemma4_text",
+            "vocab_size": 262144,
+            "hidden_size": 2816,
+            "intermediate_size": 2112,
+            "moe_intermediate_size": 704,
+            "enable_moe_block": true,
+            "num_experts": 128,
+            "top_k_experts": 8,
+            "num_hidden_layers": 2,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 8,
+            "num_global_key_value_heads": 2,
+            "attention_k_eq_v": true,
+            "head_dim": 256,
+            "global_head_dim": 512,
+            "hidden_activation": "gelu_pytorch_tanh",
+            "final_logit_softcapping": 30.0,
+            "rms_norm_eps": 1e-6,
+            "max_position_embeddings": 262144,
+            "sliding_window": 1024,
+            "layer_types": ["sliding_attention", "full_attention"],
+            "rope_parameters": {
+              "full_attention": {"rope_type": "proportional", "rope_theta": 1000000.0, "partial_rotary_factor": 0.25},
+              "sliding_attention": {"rope_type": "default", "rope_theta": 10000.0}
+            }
+          }
+        }"#;
+        let mcfg = parse(moe_26b.as_bytes()).expect("gemma4 26B-A4B config should admit");
+        assert_eq!(mcfg.family(), ArchitectureFamily::Gemma4);
+        assert_eq!(mcfg.effective_num_kv_heads(0), 8);
+        assert_eq!(mcfg.effective_num_kv_heads(1), 2);
+        assert!(mcfg.gemma4().unwrap().enable_moe_block);
+
+        let bad_act = e2b.replace("gelu_pytorch_tanh", "unknown_act");
+        assert!(parse(bad_act.as_bytes()).is_err());
+
+        let bad_extra = e2b.replace(
+            "\"use_double_wide_mlp\": true",
+            "\"use_double_wide_mlp\": true, \"mystery_control\": 7",
+        );
+        assert!(parse(bad_extra.as_bytes()).is_err());
+    }
+}
+
+#[derive(Deserialize)]
+struct Gemma4TopHfConfig {
+    model_type: Option<String>,
+    architectures: Option<Vec<String>>,
+    text_config: Value,
+    #[serde(default)]
+    tie_word_embeddings: Option<bool>,
+    #[serde(flatten, deserialize_with = "unique_extra")]
+    extra: BTreeMap<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct Gemma4TextHfConfig {
+    model_type: Option<String>,
+    architectures: Option<Vec<String>>,
+    vocab_size: usize,
+    hidden_size: usize,
+    intermediate_size: usize,
+    num_hidden_layers: usize,
+    num_attention_heads: usize,
+    num_key_value_heads: usize,
+    head_dim: usize,
+    global_head_dim: usize,
+    num_global_key_value_heads: Option<usize>,
+    #[serde(default)]
+    attention_k_eq_v: bool,
+    hidden_activation: Option<String>,
+    final_logit_softcapping: Option<f64>,
+    rms_norm_eps: Option<f64>,
+    max_position_embeddings: Option<usize>,
+    sliding_window: Option<usize>,
+    layer_types: Option<Vec<String>>,
+    #[serde(default)]
+    tie_word_embeddings: Option<bool>,
+    #[serde(default)]
+    num_kv_shared_layers: usize,
+    #[serde(default)]
+    use_double_wide_mlp: bool,
+    #[serde(default)]
+    hidden_size_per_layer_input: usize,
+    #[serde(default)]
+    vocab_size_per_layer_input: usize,
+    #[serde(default)]
+    enable_moe_block: bool,
+    num_experts: Option<usize>,
+    top_k_experts: Option<usize>,
+    moe_intermediate_size: Option<usize>,
+    expert_intermediate_size: Option<usize>,
+    #[serde(default)]
+    attention_bias: bool,
+    rope_theta: Option<f64>,
+    rope_parameters: Option<RopeParametersField>,
+    #[serde(flatten, deserialize_with = "unique_extra")]
+    extra: BTreeMap<String, Value>,
+}
+
+fn parse_gemma4_top(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
+    let top: Gemma4TopHfConfig = serde_json::from_slice(bytes)
+        .map_err(|e| invalid(format!("gemma4 config parse error: {e}")))?;
+    if top
+        .model_type
+        .as_deref()
+        .is_some_and(|m| !matches!(m, "gemma4" | "gemma4_unified"))
+    {
+        return Err(invalid("conflicting gemma4 top-level model_type"));
+    }
+    if let Some(archs) = &top.architectures
+        && archs.as_slice() != ["Gemma4ForConditionalGeneration"]
+    {
+        return Err(invalid("unsupported gemma4 architectures list"));
+    }
+    for key in top.extra.keys() {
+        match key.as_str() {
+            "dtype"
+            | "torch_dtype"
+            | "initializer_range"
+            | "transformers_version"
+            | "_name_or_path"
+            | "name_or_path"
+            | "_commit_hash"
+            | "use_cache"
+            | "bos_token_id"
+            | "eos_token_id"
+            | "pad_token_id"
+            | "image_token_id"
+            | "audio_token_id"
+            | "video_token_id"
+            | "boi_token_id"
+            | "eoi_token_id"
+            | "boa_token_id"
+            | "eoa_token_id"
+            | "eoa_token_index"
+            | "vision_soft_tokens_per_image"
+            | "vision_config"
+            | "audio_config" => {}
+            _ => {
+                return Err(invalid(format!(
+                    "unrecognized gemma4 top-level config field {key:?}; execution semantics unverified"
+                )));
+            }
+        }
+    }
+    parse_gemma4_text_value(
+        top.text_config,
+        top.tie_word_embeddings.unwrap_or(true),
+        true,
+    )
+}
+
+fn validate_gemma4_rope(
+    rp: &RopeConfig,
+    name: &str,
+    allow_proportional: bool,
+) -> Result<(Option<f64>, Option<f64>), RuntimeError> {
+    if let (Some(a), Some(b)) = (&rp.legacy_type, &rp.rope_type)
+        && a != b
+    {
+        return Err(invalid(format!("conflicting {name} type and rope_type")));
+    }
+    let kind = rp
+        .rope_type
+        .as_deref()
+        .or(rp.legacy_type.as_deref())
+        .unwrap_or("default");
+    if kind != "default" && !(allow_proportional && kind == "proportional") {
+        return Err(invalid(format!(
+            "unsupported active {name} rope_type {kind:?}"
+        )));
+    }
+    for (k, v) in [
+        ("factor", rp.factor),
+        ("attention_factor", rp.attention_factor),
+    ] {
+        if let Some(val) = v {
+            require_unit(val, &format!("{name}.{k}"))?;
+        }
+    }
+    if let Some(p) = rp.partial_rotary_factor
+        && (!p.is_finite() || p <= 0.0 || p > 1.0)
+    {
+        return Err(invalid(format!(
+            "{name}.partial_rotary_factor must be in (0, 1]"
+        )));
+    }
+    if let Some(key) = rp.extra.keys().next() {
+        return Err(invalid(format!("unsupported RoPE parameter {name}.{key}")));
+    }
+    Ok((rp.rope_theta, rp.partial_rotary_factor))
+}
+
+fn parse_gemma4_text_value(
+    value: Value,
+    top_tie: bool,
+    use_multimodal_prefix: bool,
+) -> Result<TransformerConfig, RuntimeError> {
+    let raw: Gemma4TextHfConfig = serde_json::from_value(value)
+        .map_err(|e| invalid(format!("gemma4 text_config parse error: {e}")))?;
+    if let Some(mt) = raw.model_type.as_deref()
+        && !matches!(mt, "gemma4_text" | "gemma4_unified_text")
+    {
+        return Err(invalid(format!(
+            "unsupported gemma4 text model_type {mt:?}"
+        )));
+    }
+    if let Some(archs) = &raw.architectures
+        && !archs.is_empty()
+        && archs.as_slice() != ["Gemma4ForCausalLM"]
+    {
+        return Err(invalid("unsupported gemma4 text architectures list"));
+    }
+    if raw.attention_bias {
+        return Err(invalid("gemma4 attention_bias is unsupported"));
+    }
+    if raw
+        .hidden_activation
+        .as_deref()
+        .is_some_and(|act| !matches!(act, "gelu_pytorch_tanh" | "gelu"))
+    {
+        return Err(invalid(format!(
+            "unsupported gemma4 hidden_activation {:?}; expected gelu_pytorch_tanh",
+            raw.hidden_activation
+        )));
+    }
+    for (key, val) in &raw.extra {
+        match key.as_str() {
+            "dtype"
+            | "torch_dtype"
+            | "initializer_range"
+            | "transformers_version"
+            | "_name_or_path"
+            | "name_or_path"
+            | "_commit_hash"
+            | "use_cache"
+            | "bos_token_id"
+            | "eos_token_id"
+            | "pad_token_id" => {}
+            "attention_dropout" => {
+                if !val.is_null() && !(0.0..=1.0).contains(&number(val, key)?) {
+                    return Err(invalid("attention_dropout must be in [0, 1]"));
+                }
+            }
+            "use_bidirectional_attention" => {
+                if !val.is_null() && val.as_str() == Some("all") {
+                    return Err(invalid(
+                        "bidirectional full-sequence text attention is unsupported for causal decoding",
+                    ));
+                }
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "unrecognized gemma4 text_config field {key:?}; execution semantics unverified"
+                )));
+            }
+        }
+    }
+
+    let raw_types = raw
+        .layer_types
+        .as_deref()
+        .ok_or_else(|| invalid("gemma4 text_config requires explicit layer_types"))?;
+    if raw_types.len() != raw.num_hidden_layers {
+        return Err(invalid(
+            "gemma4 layer_types length must equal num_hidden_layers",
+        ));
+    }
+    let mut layer_types = Vec::with_capacity(raw_types.len());
+    for lt in raw_types {
+        match lt.as_str() {
+            "sliding_attention" => layer_types.push(LayerKind::SlidingAttention),
+            "full_attention" => layer_types.push(LayerKind::FullAttention),
+            _ => return Err(invalid(format!("unsupported gemma4 layer_type {lt:?}"))),
+        }
+    }
+
+    let mut full_theta = raw.rope_theta;
+    let mut sliding_theta = raw.rope_theta;
+    let mut full_partial = None;
+    match &raw.rope_parameters {
+        Some(RopeParametersField::Flat(rp)) => {
+            let (t, p) = validate_gemma4_rope(rp, "rope_parameters", true)?;
+            if t.is_some() {
+                full_theta = t;
+                sliding_theta = t;
+            }
+            full_partial = p;
+        }
+        Some(RopeParametersField::PerLayer(map)) => {
+            for (k, v) in map {
+                match k.as_str() {
+                    "full_attention" => {
+                        let (t, p) =
+                            validate_gemma4_rope(v, "rope_parameters.full_attention", true)?;
+                        if t.is_some() {
+                            full_theta = t;
+                        }
+                        full_partial = p;
+                    }
+                    "sliding_attention" => {
+                        let (t, _) =
+                            validate_gemma4_rope(v, "rope_parameters.sliding_attention", false)?;
+                        if t.is_some() {
+                            sliding_theta = t;
+                        }
+                    }
+                    _ => {
+                        return Err(invalid(format!(
+                            "unsupported gemma4 rope_parameters key {k:?}"
+                        )));
+                    }
+                }
+            }
+        }
+        None => {}
+    }
+
+    let full_theta = full_theta.unwrap_or(1_000_000.0);
+    let sliding_theta = sliding_theta.unwrap_or(10_000.0);
+    let moe_inter = raw
+        .moe_intermediate_size
+        .or(raw.expert_intermediate_size)
+        .unwrap_or(0);
+    let g4 = Gemma4Config {
+        global_head_dim: raw.global_head_dim,
+        num_global_kv_heads: raw.num_global_key_value_heads,
+        attention_k_eq_v: raw.attention_k_eq_v,
+        num_kv_shared_layers: raw.num_kv_shared_layers,
+        use_double_wide_mlp: raw.use_double_wide_mlp,
+        hidden_size_per_layer_input: raw.hidden_size_per_layer_input,
+        vocab_size_per_layer_input: raw.vocab_size_per_layer_input,
+        final_logit_softcapping: raw.final_logit_softcapping,
+        full_attn_rope_theta: full_theta,
+        full_attn_partial_rotary_factor: full_partial,
+        sliding_attn_rope_theta: sliding_theta,
+        enable_moe_block: raw.enable_moe_block,
+        use_multimodal_prefix,
+    };
+
+    let cfg = TransformerConfig {
+        vocab_size: raw.vocab_size,
+        hidden_size: raw.hidden_size,
+        intermediate_size: raw.intermediate_size,
+        num_layers: raw.num_hidden_layers,
+        num_heads: raw.num_attention_heads,
+        num_kv_heads: raw.num_key_value_heads,
+        head_dim: Some(raw.head_dim),
+        rms_norm_eps: raw.rms_norm_eps.unwrap_or(1e-6),
+        rope_theta: full_theta,
+        max_seq_len: raw.max_position_embeddings.unwrap_or(131_072),
+        tie_word_embeddings: raw.tie_word_embeddings.unwrap_or(top_tie),
+        hybrid: Some(HybridConfig {
+            family: ArchitectureFamily::Gemma4,
+            layer_types,
+            conv_l_cache: 0,
+            conv_bias: false,
+            sliding_window: raw.sliding_window,
+            use_sandwich_norm: false,
+            full_attn_partial_rotary_factor: full_partial,
+            sliding_attn_rope_theta: Some(sliding_theta),
+            has_attn_output_gate: false,
+            num_dense_layers: if raw.enable_moe_block {
+                0
+            } else {
+                raw.num_hidden_layers
+            },
+            num_experts: if raw.enable_moe_block {
+                raw.num_experts.unwrap_or(0)
+            } else {
+                0
+            },
+            num_experts_per_tok: if raw.enable_moe_block {
+                raw.top_k_experts.unwrap_or(0)
+            } else {
+                0
+            },
+            moe_intermediate_size: if raw.enable_moe_block { moe_inter } else { 0 },
+            norm_topk_prob: true,
+            routed_scaling_factor: 1.0,
+            use_expert_bias: false,
+            vision: None,
+            gemma4: Some(g4),
+        }),
+    };
+    cfg.validate()?;
+    Ok(cfg)
 }

@@ -713,21 +713,37 @@ impl HuggingFaceClient {
         match qml_runtime::TransformerConfig::from_hf_config_bytes(&cfg_bytes) {
             Ok(cfg) => {
                 let compatible = !shards.is_empty() && has_tokenizer;
-                let family_tag = match (cfg.family(), cfg.vision().is_some()) {
-                    (_, true) => "Multimodal Vision-Language (Lfm3Vl)",
-                    (qml_runtime::ArchitectureFamily::Lfm2Moe, false) => {
-                        "Sparse-MoE Hybrid (Lfm2Moe)"
-                    }
-                    (qml_runtime::ArchitectureFamily::Lfm3, false) => "Liquid Hybrid (Lfm3)",
-                    (qml_runtime::ArchitectureFamily::Lfm2, false) => "Liquid Hybrid (Lfm2)",
-                    (qml_runtime::ArchitectureFamily::StandardTransformer, false) => {
-                        "Decoder Transformer"
-                    }
-                };
+                let family_tag =
+                    match (cfg.family(), cfg.vision().is_some()) {
+                        (_, true) => "Multimodal Vision-Language (Lfm3Vl)",
+                        (qml_runtime::ArchitectureFamily::Gemma4, false) => {
+                            if cfg.hybrid.as_ref().is_some_and(|h| {
+                                h.gemma4.as_ref().is_some_and(|g| g.enable_moe_block)
+                            }) {
+                                "Gemma 4 Sparse MoE"
+                            } else {
+                                "Gemma 4"
+                            }
+                        }
+                        (qml_runtime::ArchitectureFamily::Lfm2Moe, false) => {
+                            "Sparse-MoE Hybrid (Lfm2Moe)"
+                        }
+                        (qml_runtime::ArchitectureFamily::Lfm3, false) => "Liquid Hybrid (Lfm3)",
+                        (qml_runtime::ArchitectureFamily::Lfm2, false) => "Liquid Hybrid (Lfm2)",
+                        (qml_runtime::ArchitectureFamily::StandardTransformer, false) => {
+                            "Decoder Transformer"
+                        }
+                    };
                 let moe_note = cfg
                     .hybrid
                     .as_ref()
-                    .filter(|h| h.family == qml_runtime::ArchitectureFamily::Lfm2Moe)
+                    .filter(|h| {
+                        matches!(
+                            h.family,
+                            qml_runtime::ArchitectureFamily::Lfm2Moe
+                                | qml_runtime::ArchitectureFamily::Gemma4
+                        ) && h.num_experts > 0
+                    })
                     .map_or_else(String::new, |h| {
                         format!(", {}x top-{} experts", h.num_experts, h.num_experts_per_tok)
                     });

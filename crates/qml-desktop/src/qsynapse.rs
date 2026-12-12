@@ -368,6 +368,7 @@ impl QSynapseState {
         let cfg = s.config();
         let family_badge = match (cfg.family(), cfg.vision().is_some()) {
             (_, true) => "LFM3-VL MULTIMODAL",
+            (qml_runtime::ArchitectureFamily::Gemma4, false) => "GEMMA 4",
             (qml_runtime::ArchitectureFamily::Lfm2Moe, false) => "SPARSE MoE HYBRID",
             (qml_runtime::ArchitectureFamily::Lfm3, false) => "LFM3 HYBRID",
             (qml_runtime::ArchitectureFamily::Lfm2, false) => "LFM2 HYBRID",
@@ -4211,29 +4212,38 @@ struct EmittedReasoning {
     answer: String,
 }
 
-/// Split only complete literal `<think>...</think>` spans from emitted text.
+/// Split only complete literal `<think>...</think>` or `<|thought>...<thought|>` spans from emitted text.
 /// The caller retains the original source string for copy, storage, and export.
 fn parse_emitted_reasoning(raw: &str) -> EmittedReasoning {
-    const OPEN: &str = "<think>";
-    const CLOSE: &str = "</think>";
-
     let mut parsed = EmittedReasoning::default();
     let mut cursor = 0;
     while cursor < raw.len() {
         let remaining = &raw[cursor..];
-        let Some(open_offset) = remaining.find(OPEN) else {
+        let next_think = remaining
+            .find("<think>")
+            .map(|pos| (pos, "<think>", "</think>"));
+        let next_thought = remaining
+            .find("<|thought>")
+            .map(|pos| (pos, "<|thought>", "<thought|>"));
+        let selected = match (next_think, next_thought) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let Some((open_offset, open_tag, close_tag)) = selected else {
             parsed.answer.push_str(remaining);
             break;
         };
         let open = cursor + open_offset;
-        let reasoning_start = open + OPEN.len();
-        let Some(close_offset) = raw[reasoning_start..].find(CLOSE) else {
+        let reasoning_start = open + open_tag.len();
+        let Some(close_offset) = raw[reasoning_start..].find(close_tag) else {
             // An incomplete or malformed marker pair is ordinary text.
             parsed.answer.push_str(&raw[cursor..]);
             break;
         };
         let close = reasoning_start + close_offset;
-        let after_close = close + CLOSE.len();
+        let after_close = close + close_tag.len();
         parsed.answer.push_str(&raw[cursor..open]);
         if parsed.detected && !parsed.reasoning.ends_with('\n') {
             parsed.reasoning.push('\n');

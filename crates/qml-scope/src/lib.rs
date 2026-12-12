@@ -63,6 +63,10 @@ pub enum LayerRole {
     ConvKernel,
     ConvOutProj,
     MoeRouter,
+    MoeExperts,
+    PerLayerGate,
+    PerLayerProj,
+    LayerScalar,
     GateProj,
     UpProj,
     DownProj,
@@ -86,6 +90,10 @@ impl LayerRole {
             Self::ConvKernel => "conv_kernel",
             Self::ConvOutProj => "conv_out_proj",
             Self::MoeRouter => "moe_router",
+            Self::MoeExperts => "moe_experts",
+            Self::PerLayerGate => "per_layer_gate",
+            Self::PerLayerProj => "per_layer_proj",
+            Self::LayerScalar => "layer_scalar",
             Self::GateProj => "gate_proj",
             Self::UpProj => "up_proj",
             Self::DownProj => "down_proj",
@@ -98,11 +106,16 @@ impl LayerRole {
     }
 
     /// Returns true if low-bit quantization of this tensor is unsafe for routing,
-    /// depthwise convolution kernels, or per-head attention gating.
+    /// depthwise convolution kernels, layer scalars, or per-head attention gating.
     pub fn is_protected_control_weight(self) -> bool {
         matches!(
             self,
-            Self::Norm | Self::Bias | Self::ConvKernel | Self::AttnGateProj | Self::MoeRouter
+            Self::Norm
+                | Self::Bias
+                | Self::ConvKernel
+                | Self::AttnGateProj
+                | Self::MoeRouter
+                | Self::LayerScalar
         )
     }
 }
@@ -125,6 +138,9 @@ pub fn classify_tensor_name(name: &str) -> (Option<usize>, LayerRole) {
     if lower.contains("lm_head") || lower.contains("output.weight") {
         return (layer_index, LayerRole::LmHead);
     }
+    if lower.ends_with("layer_scalar") || lower.ends_with("layer_scalar.weight") {
+        return (layer_index, LayerRole::LayerScalar);
+    }
     if lower.contains("norm") || lower.contains("ln_") || lower.contains("ln_f") {
         return (layer_index, LayerRole::Norm);
     }
@@ -140,8 +156,20 @@ pub fn classify_tensor_name(name: &str) -> (Option<usize>, LayerRole) {
     if lower.contains("self_attn.gate_proj") {
         return (layer_index, LayerRole::AttnGateProj);
     }
-    if lower.contains("feed_forward.gate.") || lower.ends_with(".gate.weight") {
+    if lower.contains("per_layer_input_gate") {
+        return (layer_index, LayerRole::PerLayerGate);
+    }
+    if lower.contains("per_layer_projection") || lower.contains("per_layer_model_projection") {
+        return (layer_index, LayerRole::PerLayerProj);
+    }
+    if lower.contains(".router.")
+        || lower.contains("feed_forward.gate.")
+        || lower.ends_with(".gate.weight")
+    {
         return (layer_index, LayerRole::MoeRouter);
+    }
+    if lower.contains(".experts.") {
+        return (layer_index, LayerRole::MoeExperts);
     }
     if lower.contains("qkv") || lower.contains("c_attn") {
         return (layer_index, LayerRole::QkvProj);
@@ -821,6 +849,32 @@ mod tests {
             classify_tensor_name("model.layers.0.input_layernorm.weight"),
             (Some(0), LayerRole::Norm)
         );
+        assert_eq!(
+            classify_tensor_name("model.language_model.embed_tokens_per_layer.weight"),
+            (None, LayerRole::Embedding)
+        );
+        assert_eq!(
+            classify_tensor_name("model.language_model.layers.0.per_layer_input_gate.weight"),
+            (Some(0), LayerRole::PerLayerGate)
+        );
+        assert_eq!(
+            classify_tensor_name("model.language_model.layers.0.per_layer_projection.weight"),
+            (Some(0), LayerRole::PerLayerProj)
+        );
+        assert_eq!(
+            classify_tensor_name("model.language_model.layers.0.layer_scalar"),
+            (Some(0), LayerRole::LayerScalar)
+        );
+        assert_eq!(
+            classify_tensor_name("model.language_model.layers.0.router.proj.weight"),
+            (Some(0), LayerRole::MoeRouter)
+        );
+        assert_eq!(
+            classify_tensor_name("model.language_model.layers.0.experts.gate_up_proj"),
+            (Some(0), LayerRole::MoeExperts)
+        );
+        assert!(LayerRole::LayerScalar.is_protected_control_weight());
+        assert!(LayerRole::MoeRouter.is_protected_control_weight());
     }
 
     #[test]

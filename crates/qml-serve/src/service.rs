@@ -326,9 +326,10 @@ impl CoreInferenceService {
         if !tokenizer.supports_chatml()
             && !tokenizer.supports_mistral_inst()
             && !tokenizer.supports_deepseek_chat()
+            && !tokenizer.supports_gemma4_chat()
         {
             return Err(
-                "Q-Synapse requires explicit ChatML, Mistral [INST], or DeepSeek reasoning markers; no alternate template is inferred".into(),
+                "Q-Synapse requires explicit ChatML, Gemma 4 turn, Mistral [INST], or DeepSeek reasoning markers; no alternate template is inferred".into(),
             );
         }
         let qmf_file = File::open(qmf_path.as_ref()).map_err(|err| {
@@ -366,9 +367,10 @@ impl CoreInferenceService {
         if !tokenizer.supports_chatml()
             && !tokenizer.supports_mistral_inst()
             && !tokenizer.supports_deepseek_chat()
+            && !tokenizer.supports_gemma4_chat()
         {
             return Err(
-                "Q-Synapse requires explicit ChatML, Mistral [INST], or DeepSeek reasoning markers"
+                "Q-Synapse requires explicit ChatML, Gemma 4 turn, Mistral [INST], or DeepSeek reasoning markers"
                     .into(),
             );
         }
@@ -401,7 +403,13 @@ impl CoreInferenceService {
     }
 
     pub fn sparse_telemetry(&self) -> Option<qml_runtime::SparseMoeTelemetrySnapshot> {
-        if self.config.family() == qml_runtime::ArchitectureFamily::Lfm2Moe {
+        if self.config.family() == qml_runtime::ArchitectureFamily::Lfm2Moe
+            || self
+                .config
+                .hybrid
+                .as_ref()
+                .is_some_and(|h| h.gemma4.as_ref().is_some_and(|g| g.enable_moe_block))
+        {
             Some(self.model.sparse_telemetry())
         } else {
             None
@@ -1085,7 +1093,43 @@ fn encode_chat_prompt(
         return Err("the final conversation message must have role 'user' or 'tool'".into());
     }
     let mut formatted = String::new();
-    if tokenizer.supports_deepseek_chat() {
+    if tokenizer.supports_gemma4_chat() {
+        formatted.push_str("<bos>");
+        if let Some(system) = system_prompt.as_deref().filter(|text| !text.is_empty()) {
+            formatted.push_str("<|turn>system\n");
+            formatted.push_str(system);
+            formatted.push_str("<turn|>\n");
+        }
+        for message in &messages {
+            let role = if message.role == "assistant" {
+                "model"
+            } else {
+                "user"
+            };
+            formatted.push_str("<|turn>");
+            formatted.push_str(role);
+            formatted.push('\n');
+            if message.role == "tool" {
+                formatted.push_str("<tool_response>\n");
+                if let Some(name) = &message.name {
+                    formatted.push_str(name);
+                    formatted.push_str(": ");
+                }
+                formatted.push_str(&message.content);
+                formatted.push_str("\n</tool_response>");
+            } else if message.role == "assistant" {
+                let content = message
+                    .content
+                    .rsplit_once("<thought|>")
+                    .map_or(message.content.as_str(), |(_, answer)| answer);
+                formatted.push_str(content);
+            } else {
+                formatted.push_str(&message.content);
+            }
+            formatted.push_str("<turn|>\n");
+        }
+        formatted.push_str("<|turn>model\n");
+    } else if tokenizer.supports_deepseek_chat() {
         if request
             .tools
             .as_ref()

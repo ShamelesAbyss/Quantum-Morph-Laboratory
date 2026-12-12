@@ -1,0 +1,110 @@
+[
+  {
+    "task": "M01",
+    "native_file": "M01/attempt-0001/native.json",
+    "native_original_sha256": "cd889a09eff970f0c33114a7372d294d0a474173bbb529c0c1455ae29d6ca64b",
+    "native_publication_sha256": "5cfa6ae8cbaa420da1289bb1ef5649b35e8c9d2b2bc6d0622d49e3b825f0876f",
+    "completed_original_sha256": "3fc43282beeb2a1c7f21df38b7536b08813582144f3ad300eb8570d548f3d592",
+    "completed_publication_sha256": "ec4184a47f45bfa2e9008acd23503bf29a5e2a6715bd2ad8d2bfd0889746df00",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M02",
+    "native_file": "M02/attempt-0001/native.json",
+    "native_original_sha256": "9c6972e4d585e5c1697903d941ecf1eb68be521fe7391a3e8cf2895e5e75f846",
+    "native_publication_sha256": "dec9218562b57a7f226fea6cd82fe797454a9f8768dbd8c34c8e8b6337229691",
+    "completed_original_sha256": "77eef8f5d04a1c9119c43766e6f3d054a37518350cbf63b369e5b2cf12563b2b",
+    "completed_publication_sha256": "4296b3f8c9cf3f32ceeda1ea6a324486aa9b03f04ddc512b72a65b59f9a7907e",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M03",
+    "native_file": "M03/attempt-0001/native.json",
+    "native_original_sha256": "68496e13c6bf129f879a0019b553820a91b33f821d86a843c3217eaf92e72e73",
+    "native_publication_sha256": "9ede900a22dfa7d9dbf397668c6431000fabdc801c1461b9e1d91b6e156d6e1b",
+    "completed_original_sha256": "7f0076133049e29485968513e6dbc744b6065348db6e5b21af8bf2dce8d294d4",
+    "completed_publication_sha256": "e479d324d4c4bd774002d7e17dab4e4dd59d2e9bfb3a8659e88683e3ec7d928d",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M04",
+    "native_file": "M04/attempt-0001/native.json",
+    "native_original_sha256": "04d8c43857ddccd93a4683d1d531bd354e50dce0c0117cb8da20f0f011fb58ca",
+    "native_publication_sha256": "f9e53cd3b13d0f30cc56124ab1585e2cc21f530af6a41c0316ee3bb0130bd33c",
+    "completed_original_sha256": "2462cbc8a508c3b1aa477243f3cdc68d9de13d47eb13e9f516892bc6bbac4a37",
+    "completed_publication_sha256": "6065a6e6832c78f59acfff19f9673f4335bc26576db1d7f308d899adf401ddeb",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M05",
+    "native_file": "M05/attempt-0001/native.json",
+    "native_original_sha256": "83feee8cf1eb71e441cd7656615c9270db7bad72306ba66df314742608364db7",
+    "native_publication_sha256": "f1d8e6888696c527ee05946793a668c707726d505f472347585af72911a3ebf6",
+    "completed_original_sha256": "bf828cca69bdc95619e21bb3ebccf31daaa8590a8d696977a7ef6e29ea75b530",
+    "completed_publication_sha256": "6c015728efbeb161894906b805ad3b13b8984196f4f5b96be59ae499e942497a",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M06",
+    "native_file": "M06/attempt-0001/native.json",
+    "native_original_sha256": "64d14fdeb372d590dc3c3ba19d9390138eab191a0e9e8705463ea70d6e361a9a",
+    "native_publication_sha256": "3b39173a5c2c9e6d40ec35149f84fc3e57a6a124196be63ce977301f9c980ec4",
+    "completed_original_sha256": "7de1116da3da788c5c391b61c0c7016569ab824ec44cfbe98cb96daf1aacd0c9",
+    "completed_publication_sha256": "74c0889d2296cba37b69af55b9f738c7607540e757d93fce5c0834f509f1c17d",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M07",
+    "native_file": "M07/attempt-0001/native.json",
+    "native_original_sha256": "872808d6f50fd0b093794addc423225180377a7088a54cd4dcc4f977a4b9c64d",
+    "native_publication_sha256": "a330c1315b2dab0ad077b90e7f8eb45613a5dbcadee8f90165896b9e54cc6963",
+    "completed_original_sha256": "da72d78bd2c693a945f3f9c7e46943157828ea62cc0277fd544cbacce3459efb",
+    "completed_publication_sha256": "0fe934e67ce85d6419d224e8c3799245a13949666de3072fae9665cb0dc540c9",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M08",
+    "native_file": "M08/attempt-0001/native.json",
+    "native_original_sha256": "65bfbcba2816150d209923dded9daa190e9bb53b7201b059e9b0f2a2617049ff",
+    "native_publication_sha256": "7571d10e3cd4658ab703049cf68ba33069e9ff635db0e82b010f1f2ba5a8c6df",
+    "completed_original_sha256": "25813b04c07964777ba37df48d53095d81377c632ca2171058178e642dedf342",
+    "completed_publication_sha256": "5940c18c81d68dd202294e5c27a9f3e1e5bd10f6ff56776a1df2cbb79ab5a715",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M09",
+    "native_file": "M09/attempt-0001/native.json",
+    "native_original_sha256": "762ada436471e87521075cf912e0756e863c94ee14a0ed779492dc6250d56cf4",
+    "native_publication_sha256": "8bb3dedc3fb7f514f77d479d3099ab8806b5abb1d006faaaf3b0a9cd040d0f7a",
+    "completed_original_sha256": "1eb29d57effe80e15fa6a7a456e5120ff3ef3189011c0b35f40ff6e9d5e48264",
+    "completed_publication_sha256": "1a18af6642bddd24c6abb22e54294584f7ad92a0641e907b0a63d4b4426d7237",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M10",
+    "native_file": "M10/attempt-0001/native.json",
+    "native_original_sha256": "888bc2db03a72b5b40ed60ee6e487c717fdc111d7650ecfc8ce2388e064fe1b0",
+    "native_publication_sha256": "da7b094cfa9c58dd7062c8135202f91b28d9558f8bbce115843d847b4223acc6",
+    "completed_original_sha256": "e2c691757c3f61923a85dfd28f70ec169945e4e959507d330e27250b538f99c1",
+    "completed_publication_sha256": "89d61ccd272bd741781e95f389e72d04b87ccbe763268833e69388e480efe2f3",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M11",
+    "native_file": "M11/attempt-0002/native.json",
+    "native_original_sha256": "855de531e8b438ba3a12058f2805a0795f6d716b28ab17375bfc6cee6b0d3699",
+    "native_publication_sha256": "67b6f183286b3ab010b28967442c7b2fe323223f1600a4aada325314087cdc0a",
+    "completed_original_sha256": "53c708f7141a6d3cdcd33b55f88afe3cd46b117926964f908104d5b358eba907",
+    "completed_publication_sha256": "a9c34fe7ae669c0c0f057ccfac608fd703afe4466e10aaa81029f6d2fb532899",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  },
+  {
+    "task": "M12",
+    "native_file": "M12/attempt-0001/native.json",
+    "native_original_sha256": "17ba5e7d7b74cdafbbd0265b18987653b616a5f076497e290c08a86be0ced738",
+    "native_publication_sha256": "3d2ad139d94333caa032522ec5a0df04e78408a9657b5e59972dc1dbc21d0615",
+    "completed_original_sha256": "838879895570839e959d42dfd5a7db63f454d3c897877ee9d251eb5d767b986a",
+    "completed_publication_sha256": "7db8668a4e60f7344c0632583feac0ebac22145decfb65fb6a62090d08967bbc",
+    "change": "Only native qmf_path and dependent evidence digests/provenance changed; scores, token IDs/counts, response and prompt bytes unchanged"
+  }
+]

@@ -1,0 +1,755 @@
+{
+  "suite": "divergence-micro-v1",
+  "source_model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "representation": "original-bf16",
+  "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+  "objective_passed": 7,
+  "objective_total": 10,
+  "unscored_total": 2,
+  "cases": [
+    {
+      "id": "M01",
+      "category": "exact_copy",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": true,
+        "text_contract_match": true,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 2,
+      "prompt_tokens": 31,
+      "native_elapsed_ms": 2797.356,
+      "native_tokens_per_second": 0.7149608415947059,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 25174.9388,
+      "sampled_peak_process_working_set_bytes": 7335301120,
+      "sampled_minimum_free_ram_bytes": 9925980160,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 51,
+          "sha256": "6eca243441adc2704c53810c2089ec7932a8d1427f081c60cf1b07fab0a4542c"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 462,
+          "sha256": "5cfa6ae8cbaa420da1289bb1ef5649b35e8c9d2b2bc6d0622d49e3b825f0876f"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 3,
+          "sha256": "77af778b51abd4a3c51c5ddd97204a9c3ae614ebccb75a606c3b6865aed6744e"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "cd889a09eff970f0c33114a7372d294d0a474173bbb529c0c1455ae29d6ca64b",
+        "native_publication_sha256": "5cfa6ae8cbaa420da1289bb1ef5649b35e8c9d2b2bc6d0622d49e3b825f0876f",
+        "completed_original_sha256": "3fc43282beeb2a1c7f21df38b7536b08813582144f3ad300eb8570d548f3d592",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M02",
+      "category": "addition",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": true,
+        "text_contract_match": true,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 2,
+      "prompt_tokens": 36,
+      "native_elapsed_ms": 3110.435,
+      "native_tokens_per_second": 0.6429968798576405,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 21847.7332,
+      "sampled_peak_process_working_set_bytes": 7301042176,
+      "sampled_minimum_free_ram_bytes": 9845870592,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 43,
+          "sha256": "a093341cc89c32dd9025eed223a3bf46dc082038ad03e8599e39caad5a3526fd"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 444,
+          "sha256": "dec9218562b57a7f226fea6cd82fe797454a9f8768dbd8c34c8e8b6337229691"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 1,
+          "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "9c6972e4d585e5c1697903d941ecf1eb68be521fe7391a3e8cf2895e5e75f846",
+        "native_publication_sha256": "dec9218562b57a7f226fea6cd82fe797454a9f8768dbd8c34c8e8b6337229691",
+        "completed_original_sha256": "77eef8f5d04a1c9119c43766e6f3d054a37518350cbf63b369e5b2cf12563b2b",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M03",
+      "category": "subtraction",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 2,
+      "prompt_tokens": 36,
+      "native_elapsed_ms": 3473.097,
+      "native_tokens_per_second": 0.5758549214145186,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 20942.2632,
+      "sampled_peak_process_working_set_bytes": 7236489216,
+      "sampled_minimum_free_ram_bytes": 9912819712,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 43,
+          "sha256": "40086f4ff1fe5f9494e6b698e391659314cc91cf15ce29bbcc3f1222d89fcac0"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 444,
+          "sha256": "9ede900a22dfa7d9dbf397668c6431000fabdc801c1461b9e1d91b6e156d6e1b"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 1,
+          "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "68496e13c6bf129f879a0019b553820a91b33f821d86a843c3217eaf92e72e73",
+        "native_publication_sha256": "9ede900a22dfa7d9dbf397668c6431000fabdc801c1461b9e1d91b6e156d6e1b",
+        "completed_original_sha256": "7f0076133049e29485968513e6dbc744b6065348db6e5b21af8bf2dce8d294d4",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M04",
+      "category": "basic_vocabulary",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 2,
+      "prompt_tokens": 36,
+      "native_elapsed_ms": 3433.028,
+      "native_tokens_per_second": 0.5825760815233666,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 20320.7787,
+      "sampled_peak_process_working_set_bytes": 7347154944,
+      "sampled_minimum_free_ram_bytes": 9865228288,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 65,
+          "sha256": "a6d2b2532c4877681cf297d670ed58a12eee60e9af334c28f817d5feea275fc9"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 491,
+          "sha256": "f9e53cd3b13d0f30cc56124ab1585e2cc21f530af6a41c0316ee3bb0130bd33c"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 4,
+          "sha256": "0f0aa408c1832abefd06bced5378aa7945c11b3fe2f24f8a22cd6dbdbe4bccd8"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "04d8c43857ddccd93a4683d1d531bd354e50dce0c0117cb8da20f0f011fb58ca",
+        "native_publication_sha256": "f9e53cd3b13d0f30cc56124ab1585e2cc21f530af6a41c0316ee3bb0130bd33c",
+        "completed_original_sha256": "2462cbc8a508c3b1aa477243f3cdc68d9de13d47eb13e9f516892bc6bbac4a37",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M05",
+      "category": "one_hop_logic",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": true,
+        "text_contract_match": true,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 2,
+      "prompt_tokens": 48,
+      "native_elapsed_ms": 4640.463,
+      "native_tokens_per_second": 0.43099147649706504,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 21842.4493,
+      "sampled_peak_process_working_set_bytes": 7351586816,
+      "sampled_minimum_free_ram_bytes": 9874841600,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 94,
+          "sha256": "b7ae09cd730ff8e9a42a5899e315febed13fe45560afd09a2bec3f55f838deef"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 549,
+          "sha256": "f1d8e6888696c527ee05946793a668c707726d505f472347585af72911a3ebf6"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 3,
+          "sha256": "8a798890fe93817163b10b5f7bd2ca4d25d84c52739a645a889c173eee7d9d3d"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "83feee8cf1eb71e441cd7656615c9270db7bad72306ba66df314742608364db7",
+        "native_publication_sha256": "f1d8e6888696c527ee05946793a668c707726d505f472347585af72911a3ebf6",
+        "completed_original_sha256": "bf828cca69bdc95619e21bb3ebccf31daaa8590a8d696977a7ef6e29ea75b530",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M06",
+      "category": "tiny_json",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": true,
+        "text_contract_match": true,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 9,
+      "prompt_tokens": 40,
+      "native_elapsed_ms": 4383.233,
+      "native_tokens_per_second": 2.0532789381718928,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 21209.45,
+      "sampled_peak_process_working_set_bytes": 7335329792,
+      "sampled_minimum_free_ram_bytes": 9879248896,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 88,
+          "sha256": "bfe9997fdcb5592bf838050c00d575c8c97d36a0a03be21aa7a09c7dfadd6f2a"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 553,
+          "sha256": "3b39173a5c2c9e6d40ec35149f84fc3e57a6a124196be63ce977301f9c980ec4"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 16,
+          "sha256": "c3a4ad9c0f3106622e2e2075778e36d6a33b8bd1ef979fcd29aeacb6e6d28518"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "64d14fdeb372d590dc3c3ba19d9390138eab191a0e9e8705463ea70d6e361a9a",
+        "native_publication_sha256": "3b39173a5c2c9e6d40ec35149f84fc3e57a6a124196be63ce977301f9c980ec4",
+        "completed_original_sha256": "7de1116da3da788c5c391b61c0c7016569ab824ec44cfbe98cb96daf1aacd0c9",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M07",
+      "category": "three_line_format",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 4,
+      "prompt_tokens": 49,
+      "native_elapsed_ms": 5044.767,
+      "native_tokens_per_second": 0.7929008416047758,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 22301.9142,
+      "sampled_peak_process_working_set_bytes": 7266910208,
+      "sampled_minimum_free_ram_bytes": 9874702336,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 121,
+          "sha256": "ff4c165ee2d47ec15e0ec0ac9ec9701c4db7bc67f041db6e85e2e874c5936436"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 613,
+          "sha256": "a330c1315b2dab0ad077b90e7f8eb45613a5dbcadee8f90165896b9e54cc6963"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 14,
+          "sha256": "1d913be3de2de3e750df483b21e40dc63f6a31bed5b3419ff7cac906ca573186"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "872808d6f50fd0b093794addc423225180377a7088a54cd4dcc4f977a4b9c64d",
+        "native_publication_sha256": "a330c1315b2dab0ad077b90e7f8eb45613a5dbcadee8f90165896b9e54cc6963",
+        "completed_original_sha256": "da72d78bd2c693a945f3f9c7e46943157828ea62cc0277fd544cbacce3459efb",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M08",
+      "category": "python_static_trace",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": true,
+        "text_contract_match": true,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 2,
+      "prompt_tokens": 45,
+      "native_elapsed_ms": 4408.016,
+      "native_tokens_per_second": 0.45371886127455074,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 21156.5339,
+      "sampled_peak_process_working_set_bytes": 7335215104,
+      "sampled_minimum_free_ram_bytes": 9880051712,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 88,
+          "sha256": "4878bbd56def32f976ba8343c8eea6f70b18ac167b509c4a0b5dd94c8f74dc9b"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 539,
+          "sha256": "7571d10e3cd4658ab703049cf68ba33069e9ff635db0e82b010f1f2ba5a8c6df"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 1,
+          "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "65bfbcba2816150d209923dded9daa190e9bb53b7201b059e9b0f2a2617049ff",
+        "native_publication_sha256": "7571d10e3cd4658ab703049cf68ba33069e9ff635db0e82b010f1f2ba5a8c6df",
+        "completed_original_sha256": "25813b04c07964777ba37df48d53095d81377c632ca2171058178e642dedf342",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M09",
+      "category": "letter_sequence",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": true,
+        "text_contract_match": true,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 2,
+      "prompt_tokens": 41,
+      "native_elapsed_ms": 4051.37,
+      "native_tokens_per_second": 0.49366016927607204,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 20995.3825,
+      "sampled_peak_process_working_set_bytes": 7334490112,
+      "sampled_minimum_free_ram_bytes": 9854906368,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 82,
+          "sha256": "8b95ff39e7b8fbb33cce4357aadbf57aa6dc0f5898200b5ce8ce4494e04cde0e"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 522,
+          "sha256": "8bb3dedc3fb7f514f77d479d3099ab8806b5abb1d006faaaf3b0a9cd040d0f7a"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 1,
+          "sha256": "3f39d5c348e5b79d06e842c114e6cc571583bbf44e4b0ebfda1a01ec05745d43"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "762ada436471e87521075cf912e0756e863c94ee14a0ed779492dc6250d56cf4",
+        "native_publication_sha256": "8bb3dedc3fb7f514f77d479d3099ab8806b5abb1d006faaaf3b0a9cd040d0f7a",
+        "completed_original_sha256": "1eb29d57effe80e15fa6a7a456e5120ff3ef3189011c0b35f40ff6e9d5e48264",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M10",
+      "category": "number_copy",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": true,
+        "text_contract_match": true,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 4,
+      "prompt_tokens": 35,
+      "native_elapsed_ms": 2024.755,
+      "native_tokens_per_second": 1.9755476588525525,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 17948.1421,
+      "sampled_peak_process_working_set_bytes": 7233617920,
+      "sampled_minimum_free_ram_bytes": 9860153344,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 60,
+          "sha256": "b9de99ef3f3bbc46c4217e6d1042c4a258f76724641947034f376020f74bc7d4"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 480,
+          "sha256": "da7b094cfa9c58dd7062c8135202f91b28d9558f8bbce115843d847b4223acc6"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 3,
+          "sha256": "748064be03a08df81e31bd6f9e7e7c4cc9f84b4401b9a3c6e85b7ff816d3ba68"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "888bc2db03a72b5b40ed60ee6e487c717fdc111d7650ecfc8ce2388e064fe1b0",
+        "native_publication_sha256": "da7b094cfa9c58dd7062c8135202f91b28d9558f8bbce115843d847b4223acc6",
+        "completed_original_sha256": "e2c691757c3f61923a85dfd28f70ec169945e4e959507d330e27250b538f99c1",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M11",
+      "category": "coherence_unscored",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": false,
+        "passed": null,
+        "text_contract_match": null,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 26,
+      "prompt_tokens": 29,
+      "native_elapsed_ms": 4715.199,
+      "native_tokens_per_second": 5.514083286834766,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 22004.4569,
+      "sampled_peak_process_working_set_bytes": 7254859776,
+      "sampled_minimum_free_ram_bytes": 9910288384,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0002/native.json",
+      "raw_response_file": "attempt-0002/response.txt",
+      "prompt_file": "attempt-0002/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0002/prompt.txt",
+          "bytes": 37,
+          "sha256": "e9b0aa4b6ce606a1f154ddb3bdd0f7726b75aa976d9cc273b6477d6fe76e9f87"
+        },
+        {
+          "path": "attempt-0002/native.json",
+          "bytes": 548,
+          "sha256": "67b6f183286b3ab010b28967442c7b2fe323223f1600a4aada325314087cdc0a"
+        },
+        {
+          "path": "attempt-0002/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0002/response.txt",
+          "bytes": 117,
+          "sha256": "f752c9b5fd95f9c7fc06ff2535ed8b4abc332e3bf3061eb0f03246847b9cdf63"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "855de531e8b438ba3a12058f2805a0795f6d716b28ab17375bfc6cee6b0d3699",
+        "native_publication_sha256": "67b6f183286b3ab010b28967442c7b2fe323223f1600a4aada325314087cdc0a",
+        "completed_original_sha256": "53c708f7141a6d3cdcd33b55f88afe3cd46b117926964f908104d5b358eba907",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    },
+    {
+      "id": "M12",
+      "category": "explanation_unscored",
+      "run_identity_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "native_exit_code": 0,
+      "score": {
+        "scored": false,
+        "passed": null,
+        "text_contract_match": null,
+        "completion_guard_passed": true,
+        "generation_complete": null,
+        "finish_reason": "unavailable",
+        "completion_evidence": "legacy_inferred_not_capped",
+        "native_token_schema": "legacy_no_ids_or_finish_reason"
+      },
+      "generated_tokens": 24,
+      "prompt_tokens": 32,
+      "native_elapsed_ms": 5175.7,
+      "native_tokens_per_second": 4.637053925072937,
+      "native_prefill_ms": null,
+      "native_time_to_first_token_ms": null,
+      "native_decode_ms": null,
+      "native_decode_tokens_per_second": null,
+      "process_wall_ms": 22215.8638,
+      "sampled_peak_process_working_set_bytes": 7334277120,
+      "sampled_minimum_free_ram_bytes": 9871982592,
+      "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+      "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 54,
+          "sha256": "d1af7f6bf76adc01edd017111151e1305a2cab61081cb2c8be859aa4abdc2314"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 595,
+          "sha256": "3d2ad139d94333caa032522ec5a0df04e78408a9657b5e59972dc1dbc21d0615"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 132,
+          "sha256": "f9e694475879c0278f637b0918451f137da428a5c6ff3de8c18d8cd6d84ffd7b"
+        }
+      ],
+      "publication_transformation": {
+        "native_original_sha256": "17ba5e7d7b74cdafbbd0265b18987653b616a5f076497e290c08a86be0ced738",
+        "native_publication_sha256": "3d2ad139d94333caa032522ec5a0df04e78408a9657b5e59972dc1dbc21d0615",
+        "completed_original_sha256": "838879895570839e959d42dfd5a7db63f454d3c897877ee9d251eb5d767b986a",
+        "native_change": "qmf_path only",
+        "raw_response_and_all_scores_unchanged": true
+      }
+    }
+  ],
+  "study_design": "Post-hoc exploratory secondary suite selected after SmolLM2-135M BF16 scored TITAN 1/12, CHIMERA 2/12 and SCRIBE 0/16. Not a fresh confirmatory holdout or a replacement for any primary suite.",
+  "limitations": {
+    "objective_cases": 10,
+    "unscored_cases": 2,
+    "exact": "Trim outer whitespace only, then compare the complete response with ordinal case sensitivity. No substring, case folding, reasoning removal, wrapper removal or interior newline normalization.",
+    "json_object": "Entire trimmed response must be one shallow JSON object with exactly the expected unique case-sensitive keys and exact primitive types/values. Reject duplicate keys, extra keys, fences and trailing text.",
+    "completion": "Modern native telemetry requires eos_token with a matching actual terminal EOS ID. The separately pinned legacy Smol baseline has no token IDs/finish reason: successful native exit, generated_tokens below 128 and prompt_tokens+128 within 2048 permit a conservative legacy_inferred_not_capped guard, never an observed-EOS claim. Reaching a cap or leaving insufficient full-budget context fails objective scoring.",
+    "unscored": "Preserve raw coherence/explanation outputs without assigning correctness, quality or semantic scores.",
+    "interpretation": "Ten elementary contracts measure floor-sensitive instruction behavior only. They do not measure retained intelligence, broad coding ability, mathematical expertise or specialization. No generated code is executed."
+  },
+  "completed_at": "2026-12-12T12:34:28.4772384-08:00",
+  "publication_transformation": "Dependent case native-JSON digests updated after qmf_path-only export; all scientific fields unchanged"
+}

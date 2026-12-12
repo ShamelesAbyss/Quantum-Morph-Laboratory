@@ -1,0 +1,322 @@
+[
+  {
+    "largest_sample_reconstruction_errors": [
+      {
+        "name": "model.embed_tokens.weight",
+        "layer": null,
+        "role": "Embedding",
+        "sample_relative_frobenius": 0.0,
+        "kind": "dense_bf16"
+      },
+      {
+        "name": "model.layers.22.mlp.gate_proj.weight",
+        "layer": 22,
+        "role": "GateProj",
+        "sample_relative_frobenius": 0.0,
+        "kind": "dense_bf16"
+      },
+      {
+        "name": "model.layers.22.mlp.up_proj.weight",
+        "layer": 22,
+        "role": "UpProj",
+        "sample_relative_frobenius": 0.0,
+        "kind": "dense_bf16"
+      },
+      {
+        "name": "model.layers.22.self_attn.k_proj.weight",
+        "layer": 22,
+        "role": "KProj",
+        "sample_relative_frobenius": 0.0,
+        "kind": "dense_bf16"
+      },
+      {
+        "name": "model.layers.22.self_attn.o_proj.weight",
+        "layer": 22,
+        "role": "OProj",
+        "sample_relative_frobenius": 0.0,
+        "kind": "dense_bf16"
+      }
+    ],
+    "representation": "original",
+    "operator_allocation": [
+      {
+        "kind": "dense_bf16",
+        "stored_parameters": 1711276032.0,
+        "tensors": 169
+      }
+    ],
+    "scope": "Deterministic <=64 rows/all columns reconstruction; <=64x128 submatrix top16 spectra. Not causal layer sensitivity, full matrix ranks or activation error.",
+    "measured_matrices": 169,
+    "diagnostic_sha256": "629b356f09c9e1007e22c99b35bdd9721bd731ab3e350c24cd3ecbfd4d88d7cc",
+    "role_reconstruction": [
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "DownProj",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "Embedding",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 1
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "GateProj",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "KProj",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "OProj",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "QProj",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "UpProj",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.0,
+        "role": "VProj",
+        "mean_sample_relative_frobenius": 0.0,
+        "tensors": 24
+      }
+    ]
+  },
+  {
+    "largest_sample_reconstruction_errors": [
+      {
+        "name": "model.layers.23.self_attn.o_proj.weight",
+        "layer": 23,
+        "role": "OProj",
+        "sample_relative_frobenius": 0.32854830575561833,
+        "kind": "int3_asym_group"
+      },
+      {
+        "name": "model.layers.13.self_attn.o_proj.weight",
+        "layer": 13,
+        "role": "OProj",
+        "sample_relative_frobenius": 0.2751410359090256,
+        "kind": "int3_asym_group"
+      },
+      {
+        "name": "model.layers.7.self_attn.o_proj.weight",
+        "layer": 7,
+        "role": "OProj",
+        "sample_relative_frobenius": 0.27348997419571286,
+        "kind": "int3_asym_group"
+      },
+      {
+        "name": "model.layers.11.self_attn.o_proj.weight",
+        "layer": 11,
+        "role": "OProj",
+        "sample_relative_frobenius": 0.26955525695402266,
+        "kind": "int3_asym_group"
+      },
+      {
+        "name": "model.layers.14.self_attn.o_proj.weight",
+        "layer": 14,
+        "role": "OProj",
+        "sample_relative_frobenius": 0.26908480321593753,
+        "kind": "int3_asym_group"
+      }
+    ],
+    "representation": "int3-general",
+    "operator_allocation": [
+      {
+        "kind": "int3_asym_group",
+        "stored_parameters": 1711276032.0,
+        "tensors": 169
+      }
+    ],
+    "scope": "Deterministic <=64 rows/all columns reconstruction; <=64x128 submatrix top16 spectra. Not causal layer sensitivity, full matrix ranks or activation error.",
+    "measured_matrices": 169,
+    "diagnostic_sha256": "5199871477d296196f83bb0639ffb6160b3fbd6d4eebd90680c5b55ba9d18399",
+    "role_reconstruction": [
+      {
+        "maximum_sample_relative_frobenius": 0.23534902989135983,
+        "role": "DownProj",
+        "mean_sample_relative_frobenius": 0.2260798865046667,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.22145882531402253,
+        "role": "Embedding",
+        "mean_sample_relative_frobenius": 0.22145882531402253,
+        "tensors": 1
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.22185357948487394,
+        "role": "GateProj",
+        "mean_sample_relative_frobenius": 0.2192930479569489,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.2283235230394877,
+        "role": "KProj",
+        "mean_sample_relative_frobenius": 0.21971021433671023,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.32854830575561833,
+        "role": "OProj",
+        "mean_sample_relative_frobenius": 0.266588968935851,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.22660808284359385,
+        "role": "QProj",
+        "mean_sample_relative_frobenius": 0.21915097970435868,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.223010378325863,
+        "role": "UpProj",
+        "mean_sample_relative_frobenius": 0.21915420516767659,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.22743323798147816,
+        "role": "VProj",
+        "mean_sample_relative_frobenius": 0.21950262266020207,
+        "tensors": 24
+      }
+    ]
+  },
+  {
+    "largest_sample_reconstruction_errors": [
+      {
+        "name": "model.layers.7.mlp.down_proj.weight",
+        "layer": 7,
+        "role": "DownProj",
+        "sample_relative_frobenius": 0.49538425667768454,
+        "kind": "ternary_packed"
+      },
+      {
+        "name": "model.layers.1.mlp.down_proj.weight",
+        "layer": 1,
+        "role": "DownProj",
+        "sample_relative_frobenius": 0.4902258531243387,
+        "kind": "echo_corrected"
+      },
+      {
+        "name": "model.layers.0.self_attn.q_proj.weight",
+        "layer": 0,
+        "role": "QProj",
+        "sample_relative_frobenius": 0.48871731593443907,
+        "kind": "echo_corrected"
+      },
+      {
+        "name": "model.layers.1.self_attn.k_proj.weight",
+        "layer": 1,
+        "role": "KProj",
+        "sample_relative_frobenius": 0.4092594206775135,
+        "kind": "int2_asym_group"
+      },
+      {
+        "name": "model.layers.1.self_attn.q_proj.weight",
+        "layer": 1,
+        "role": "QProj",
+        "sample_relative_frobenius": 0.4069288239158963,
+        "kind": "int2_asym_group"
+      }
+    ],
+    "representation": "qmr300-general",
+    "operator_allocation": [
+      {
+        "kind": "echo_corrected",
+        "stored_parameters": 20971520.0,
+        "tensors": 2
+      },
+      {
+        "kind": "int2_asym_group",
+        "stored_parameters": 348127232.0,
+        "tensors": 35
+      },
+      {
+        "kind": "int3_asym_group",
+        "stored_parameters": 1312817152.0,
+        "tensors": 128
+      },
+      {
+        "kind": "int4_sym_group",
+        "stored_parameters": 12582912.0,
+        "tensors": 3
+      },
+      {
+        "kind": "ternary_packed",
+        "stored_parameters": 16777216.0,
+        "tensors": 1
+      }
+    ],
+    "scope": "Deterministic <=64 rows/all columns reconstruction; <=64x128 submatrix top16 spectra. Not causal layer sensitivity, full matrix ranks or activation error.",
+    "measured_matrices": 169,
+    "diagnostic_sha256": "7e24ba29385d0a5554635ef5da355d09d9cfd1f740ff0a87acefa865b10949e5",
+    "role_reconstruction": [
+      {
+        "maximum_sample_relative_frobenius": 0.49538425667768454,
+        "role": "DownProj",
+        "mean_sample_relative_frobenius": 0.24872144005977445,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.22145882531402253,
+        "role": "Embedding",
+        "mean_sample_relative_frobenius": 0.22145882531402253,
+        "tensors": 1
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.40348601340870144,
+        "role": "GateProj",
+        "mean_sample_relative_frobenius": 0.33245200471908226,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.4092594206775135,
+        "role": "KProj",
+        "mean_sample_relative_frobenius": 0.3257698530275999,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.2751410359090256,
+        "role": "OProj",
+        "mean_sample_relative_frobenius": 0.26246513179650094,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.48871731593443907,
+        "role": "QProj",
+        "mean_sample_relative_frobenius": 0.2679903549123563,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.4008338276408,
+        "role": "UpProj",
+        "mean_sample_relative_frobenius": 0.2266898051327961,
+        "tensors": 24
+      },
+      {
+        "maximum_sample_relative_frobenius": 0.22248997998473882,
+        "role": "VProj",
+        "mean_sample_relative_frobenius": 0.20721204119423287,
+        "tensors": 24
+      }
+    ]
+  }
+]

@@ -1,5 +1,17 @@
 Smol360 closure: both publications and archive CI verified; six redundant staging copies reclaimed2,014,786,068bytes. Original/canonical models and unique evidence retained; campaign paused. No application release.
 
+## Research archive — December 12, 2026 (no application release)
+
+- Published and anonymously verified SmolLM2-1.7B BF16, INT3 General and QMR-300
+  General with all primary/MICRO outputs, numerical/control checks and recovery sidecars.
+- Applied the canonical adaptive specialization gate: no qualifier, no LaTeX artifact.
+- Added the nine-row SmolLM2 family comparison, storage/behavior/PPL visualization,
+  allocation diagnostics, case transitions and evidence-integrity regressions.
+- Reconciled the master HF collection to10repositories/31QMFs/71,409,615,633bytes.
+- Preserved a failed BF16 MICRO loader attempt with stable SHA/streamedCRC and
+  bounded recovery; cause unresolved. No application/version/dependency change.
+
+
 ## Research archive — Smol360 (December12,2026)
 
 Completed BF16,INT3General,QMR300General with native numerical/behavioral/memory

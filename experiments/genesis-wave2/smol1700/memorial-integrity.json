@@ -1,0 +1,14 @@
+[
+  {
+    "sha256": "532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b",
+    "bytes": 388,
+    "file": "README.md",
+    "baseline_commit": "5e4c39d7aa7acf22e323289474adffdfe12c0f75"
+  },
+  {
+    "sha256": "532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b",
+    "bytes": 388,
+    "file": "RELEASE_NOTES.md",
+    "baseline_commit": "5e4c39d7aa7acf22e323289474adffdfe12c0f75"
+  }
+]

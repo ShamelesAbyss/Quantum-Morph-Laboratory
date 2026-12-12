@@ -1,0 +1,9 @@
+{
+  "failed_case": "original-bf16/M11/attempt-0001",
+  "completed_micro_cases_preserved": 10,
+  "bytes": 3422990473,
+  "recompression_performed": false,
+  "observed_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632",
+  "native_error": "QMF CRC-32 checksum mismatch",
+  "expected_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632"
+}

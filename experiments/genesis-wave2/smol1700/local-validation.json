@@ -1,0 +1,26 @@
+{
+  "timestamp": "2026-12-12T12:55:27.0865630-08:00",
+  "adaptive_controller": "path/summary/interruption/policy and four end-to-end scenarios passed",
+  "formatting": "cargo fmt --all -- --check passed",
+  "release_contract_tests": {
+    "failed": 0,
+    "passed": 11
+  },
+  "repository_policy": "fresh Rust2024 compile and execution passed; observed540 documents/artwork/memorial",
+  "evidence_tests": {
+    "passed": 11,
+    "failed": 0,
+    "command": "cargo test --locked --offline -p qml-format --test genesis_evidence"
+  },
+  "repository_policy_tests": {
+    "failed": 0,
+    "passed": 6
+  },
+  "strict_clippy": "cargo clippy --locked --offline -p qml-format --test genesis_evidence -- -D warnings passed",
+  "application_dependencies_or_version_modified": false,
+  "full_workspace_validation": "pending remote Windows/Linux/dependency CI",
+  "memorial_sha256": "532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b",
+  "micro": "46 checks and two unscored contracts passed",
+  "dependency_policy": "cargo deny check: advisories,bans,licenses,sources passed; duplicate-version warnings retained",
+  "adaptive_core_tests": 34
+}

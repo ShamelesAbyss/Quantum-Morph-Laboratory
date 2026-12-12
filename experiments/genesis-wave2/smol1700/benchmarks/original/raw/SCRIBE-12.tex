@@ -1,0 +1,25 @@
+\documentclass{article}
+\usepackage{booktabs}
+
+\begin{preamble}
+\renewcommand{\arraystretch}{1.5}
+\captionof{table}{Table of Quantity vs Length and Time}
+\caption{Quantity vs Length and Time}
+\label{tab:quant}
+\end{preamble}
+
+\begin{table}[h]
+\centering
+\begin{booktabs}[
+table-format=@,
+table-caption=\textbf{Table of Quantity vs Length and Time},
+table-title=\textbf{Quantity vs Length and Time}
+]
+\toprule
+Quantity & Length & Time \\
+\midrule
+1 & 10 & 5 \\
+2 & 20 & 10 \\
+\bottomrule
+\end{booktabs}
+\end{table}

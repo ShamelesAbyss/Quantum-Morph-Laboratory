@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "Write one short sentence about a cat.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite one short sentence about a cat.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 29,
+  "generated_tokens": 26,
+  "generated_text": "The sleek black cat sat lazily on the windowsill, its green eyes watching the world outside with a quiet contentment.",
+  "tokens_per_second": 5.514083286834766,
+  "elapsed_ms": 4715.199,
+  "fidelity": null
+}

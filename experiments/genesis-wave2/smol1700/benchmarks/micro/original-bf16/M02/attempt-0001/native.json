@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "What is 2 + 3? Reply with only the integer.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is 2 + 3? Reply with only the integer.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 2,
+  "generated_text": "5",
+  "tokens_per_second": 0.6429968798576405,
+  "elapsed_ms": 3110.435,
+  "fidelity": null
+}

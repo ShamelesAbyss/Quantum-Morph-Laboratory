@@ -1,0 +1,110 @@
+[
+  {
+    "artifact_basename": "int3_hadamard",
+    "process_ids": [
+      "37384"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 5,
+    "kernel_lifetime_peak_working_set_bytes": 1750286336.0,
+    "suite": "chimera-suite-v1",
+    "minimum_free_ram_bytes": 15599976448.0,
+    "sampled_gpu_dedicated_peak_bytes": 923828224.0
+  },
+  {
+    "artifact_basename": "int3_hadamard",
+    "process_ids": [
+      "35424"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 200,
+    "kernel_lifetime_peak_working_set_bytes": 1750249472.0,
+    "suite": "scribe-suite-v1",
+    "minimum_free_ram_bytes": 15176458240.0,
+    "sampled_gpu_dedicated_peak_bytes": 923828224.0
+  },
+  {
+    "artifact_basename": "int3_hadamard",
+    "process_ids": [
+      "24232"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 9,
+    "kernel_lifetime_peak_working_set_bytes": 1750446080.0,
+    "suite": "titan-suite-v1",
+    "minimum_free_ram_bytes": 15622475776.0,
+    "sampled_gpu_dedicated_peak_bytes": 923828224.0
+  },
+  {
+    "artifact_basename": "original-bf16",
+    "process_ids": [
+      "38372"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 11,
+    "kernel_lifetime_peak_working_set_bytes": 7368212480.0,
+    "suite": "chimera-suite-v1",
+    "minimum_free_ram_bytes": 13414756352.0,
+    "sampled_gpu_dedicated_peak_bytes": 3448799232.0
+  },
+  {
+    "artifact_basename": "original-bf16",
+    "process_ids": [
+      "44332"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 32,
+    "kernel_lifetime_peak_working_set_bytes": 7368327168.0,
+    "suite": "scribe-suite-v1",
+    "minimum_free_ram_bytes": 10370015232.0,
+    "sampled_gpu_dedicated_peak_bytes": 3455074304.0
+  },
+  {
+    "artifact_basename": "original-bf16",
+    "process_ids": [
+      "8384"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 10,
+    "kernel_lifetime_peak_working_set_bytes": 7367880704.0,
+    "suite": "titan-suite-v1",
+    "minimum_free_ram_bytes": 13601284096.0,
+    "sampled_gpu_dedicated_peak_bytes": 3448799232.0
+  },
+  {
+    "artifact_basename": "qmr-300",
+    "process_ids": [
+      "33732"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 10,
+    "kernel_lifetime_peak_working_set_bytes": 1697452032.0,
+    "suite": "chimera-suite-v1",
+    "minimum_free_ram_bytes": 15109648384.0,
+    "sampled_gpu_dedicated_peak_bytes": 823001088.0
+  },
+  {
+    "artifact_basename": "qmr-300",
+    "process_ids": [
+      "39480"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 96,
+    "kernel_lifetime_peak_working_set_bytes": 1697607680.0,
+    "suite": "scribe-suite-v1",
+    "minimum_free_ram_bytes": 14879404032.0,
+    "sampled_gpu_dedicated_peak_bytes": 823001088.0
+  },
+  {
+    "artifact_basename": "qmr-300",
+    "process_ids": [
+      "30480"
+    ],
+    "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+    "sample_count": 8,
+    "kernel_lifetime_peak_working_set_bytes": 1697148928.0,
+    "suite": "titan-suite-v1",
+    "minimum_free_ram_bytes": 15630159872.0,
+    "sampled_gpu_dedicated_peak_bytes": 823001088.0
+  }
+]

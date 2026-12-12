@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "Write one short sentence about a cat.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite one short sentence about a cat.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 29,
+  "generated_tokens": 24,
+  "generated_text": "A cat is a small, furry creature with whiskers and a tail, known for its playful and affectionate nature.",
+  "tokens_per_second": 4.885716972858621,
+  "elapsed_ms": 4912.278,
+  "fidelity": null
+}

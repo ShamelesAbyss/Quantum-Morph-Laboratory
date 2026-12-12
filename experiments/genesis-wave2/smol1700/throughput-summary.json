@@ -1,0 +1,110 @@
+[
+  {
+    "decode_tokens_per_second": 10.739708411859437,
+    "representation": "original",
+    "suite": "titan-suite-v1",
+    "passed": 6,
+    "ttft_ms": 4266.549416666667,
+    "end_to_end_tokens_per_second": 3.9611304921082877,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 436,
+    "vram_weight_bytes": 3422554768
+  },
+  {
+    "decode_tokens_per_second": 11.588159895204223,
+    "representation": "original",
+    "suite": "chimera-suite-v1",
+    "passed": 5,
+    "ttft_ms": 4298.854583333334,
+    "end_to_end_tokens_per_second": 3.6167856043475957,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 483,
+    "vram_weight_bytes": 3422554768
+  },
+  {
+    "decode_tokens_per_second": 9.976654523114691,
+    "representation": "original",
+    "suite": "scribe-suite-v1",
+    "passed": 6,
+    "ttft_ms": 8120.423125,
+    "end_to_end_tokens_per_second": 3.927175834861344,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 1380,
+    "vram_weight_bytes": 3422554768
+  },
+  {
+    "decode_tokens_per_second": 10.951169092007747,
+    "representation": "int3-general",
+    "suite": "titan-suite-v1",
+    "passed": 7,
+    "ttft_ms": 4624.403083333333,
+    "end_to_end_tokens_per_second": 4.318873406396064,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 444,
+    "vram_weight_bytes": 695208592
+  },
+  {
+    "decode_tokens_per_second": 19.213355105967704,
+    "representation": "int3-general",
+    "suite": "chimera-suite-v1",
+    "passed": 2,
+    "ttft_ms": 2717.5418333333337,
+    "end_to_end_tokens_per_second": 6.916625174185115,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 377,
+    "vram_weight_bytes": 695208592
+  },
+  {
+    "decode_tokens_per_second": 5.960531491677677,
+    "representation": "int3-general",
+    "suite": "scribe-suite-v1",
+    "passed": 2,
+    "ttft_ms": 9718.9579375,
+    "end_to_end_tokens_per_second": 2.751073924337721,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 6629,
+    "vram_weight_bytes": 695208592
+  },
+  {
+    "decode_tokens_per_second": 13.952362696083632,
+    "representation": "qmr300-general",
+    "suite": "titan-suite-v1",
+    "passed": 6,
+    "ttft_ms": 3803.2618333333326,
+    "end_to_end_tokens_per_second": 4.813511508912602,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 465,
+    "vram_weight_bytes": 641276112
+  },
+  {
+    "decode_tokens_per_second": 10.439658549064669,
+    "representation": "qmr300-general",
+    "suite": "chimera-suite-v1",
+    "passed": 4,
+    "ttft_ms": 4577.74075,
+    "end_to_end_tokens_per_second": 3.9597077359386854,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 482,
+    "vram_weight_bytes": 641276112
+  },
+  {
+    "decode_tokens_per_second": 6.818662836125789,
+    "representation": "qmr300-general",
+    "suite": "scribe-suite-v1",
+    "passed": 2,
+    "ttft_ms": 11001.8183125,
+    "end_to_end_tokens_per_second": 2.4570403051792793,
+    "cpu_linear_fallbacks": 0,
+    "gpu_linear_operators": 169,
+    "completion_tokens": 2763,
+    "vram_weight_bytes": 641276112
+  }
+]

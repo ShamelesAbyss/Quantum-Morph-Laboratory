@@ -1,0 +1,35 @@
+{
+  "name": "genesis-wave2-smol1700-general",
+  "source": "model.safetensors",
+  "config_json": "runtime-config.json",
+  "tokenizer_json": "tokenizer.json",
+  "source_model_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "source_revision": "31b70e2e869a7173562077fd711b654946d38674",
+  "profiles": [
+    "int3",
+    "qmr-300"
+  ],
+  "streaming_reference": true,
+  "calibrate": true,
+  "calibration_corpus": "general",
+  "calibration_file": null,
+  "run_benchmarks": true,
+  "benchmark_suite": "titan-suite-v1",
+  "benchmark_suites": [
+    "titan-suite-v1",
+    "chimera-suite-v1",
+    "scribe-suite-v1"
+  ],
+  "backend": "gpu-hybrid",
+  "kv_cache": "int8",
+  "context_limit": 2048,
+  "max_generation_tokens": 1024,
+  "output_root": "./campaigns",
+  "scratch_dir": "./scratch",
+  "use_checkpoints": true,
+  "max_threads": 10,
+  "min_free_ram_gib": 6.0,
+  "max_temp_gib": 32.0,
+  "hash_source": true,
+  "hash_artifacts": true
+}

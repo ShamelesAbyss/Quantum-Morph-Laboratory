@@ -1,0 +1,28 @@
+{
+  "changes": [
+    {
+      "id": "logic_syllogism",
+      "bf16_response": "NO, because the statement \"All blorps are razzies\" does not imply that all razzies are blorps, and the statement \"All razzies are lazzies\" does not imply that all lazzies are razzies.",
+      "int3_response": "Yes, all blorps are necessarily lazzies.",
+      "bf16_passed": false,
+      "int3_passed": true
+    },
+    {
+      "id": "planets_repetition_stability",
+      "bf16_response": "1,2,3,4,5",
+      "int3_response": "\"Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, and Neptune.\"",
+      "bf16_passed": false,
+      "int3_passed": true
+    },
+    {
+      "id": "multi_step_throughput",
+      "bf16_response": "The server's original throughput is 180 requests per minute.\nA 25% increase means the server processes 180 + (180 * 0.25) = 225 requests per minute.\nIn 4 minutes, the server processes 225 * 4 = 900 requests.\nThe answer is: 900",
+      "int3_response": "180 requests per minute * 25% increase = 45 requests per minute\n45 requests per minute * 4 minutes = 180 requests\n\nThe server processes 180 requests in 4 minutes.\n\nThe answer is: 180",
+      "bf16_passed": true,
+      "int3_passed": false
+    }
+  ],
+  "scope": "Observed TITAN transitions; two gains and one loss, not a general quality improvement",
+  "int3_sha256": "0662179d0aa01d33dc171b6eb424d42a2a13a21435b6668f4e055bbd7ca101d8",
+  "baseline_sha256": "85422a4ad004ef3fb79fee53d20f9460a70089d254446cf4b3c19c8be689c6b2"
+}

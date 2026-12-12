@@ -1,5 +1,25 @@
 # PROJECT AXIOM — investigation requests, not started
 
+## SmolLM2 family investigation requests — December 12, 2026
+
+Grounded in the completed135M/360M/1.7B comparison. These are requests for a
+future owner-authorized AXIOM campaign, not authorization to implement or run them.
+
+| Evidence | Mathematical / engineering request | Required acceptance evidence |
+|---|---|---|
+| 1.7B INT3/QMR mean Frobenius0.226587/0.226978 but KL0.6984/1.0083 and mixed behavioral ordering | Compare activation/Hessian-weighted error, logit margins and distribution tails; distinguish top1 stability from full KL | Per-role/layer error budget and held-out logit sensitivity, with uncertainty; no universal scalar fidelity claim |
+| INT3 relative PPL1.68285/1.64397/1.71029; QMR2.27858/2.34081/2.18147 across scales | Separate parameter count, architecture/training, vocabulary-table fraction and allocation effects | Matched-bit/budget controls only after authorization; repeat seeds and fresh held-outs; no three-point scaling law |
+| 1.7B INT3 TITAN7 exceeds BF166 via two gains/one loss, but CHIMERA2 and MICRO4 trail BF165/7 | Preserve case transitions; independently check coding, arithmetic, instructions and negative checker fixtures | Versioned future semantic/executable tests with isolated execution, while retaining all frozen v1 scores |
+| QMR169outer operators mix128INT3/35INT2/3INT4/2ECHO/1ternary | Quantify group/container/vector overhead and role/layer allocation tradeoffs | Complete-byte accounting plus causal sensitivity controls; sampled reconstruction is not causal importance |
+| No initial1.7B threshold qualified | Investigate specialization only in a future qualifying authorized campaign | Canonical policy/evidence-bound plan; disjoint calibration and independent held-out transfer evaluation; no retroactive specialization claim |
+| BF16 MICRO M11 loader CRC failure, unchanged fullSHA, fresh streamedCRC passed, next attempt completed | Investigate source/storage/RAM/load-path alternatives without assuming cause; inspect current engine fixes before proposing work | Durable exact failure/exit telemetry, cold/warm repeated byte identities and bounded reproduction; retain failed evidence and integrity checks |
+| Legacy frozen generate lacks finish/token IDs; primary timings vary with output length and loops | Distinguish historical frozen-engine limitations from current release capabilities | Matched work counts/telemetry and defensible memory peaks; no fabricated historical token or speed data |
+
+See [family study](GENESIS_SMOLLM2_FAMILY.md), [1.7B report](GENESIS_SMOL1700.md)
+and the archived qualification, raw outputs and loader-failure evidence. All earlier
+requests remain historical; no additional model acquisition or engineering starts here.
+
+
 Prepared for Perplexity's future owner-authorized assignment from the GENESIS
 Qwen2.5-Coder-1.5B study. Founder attribution remains exclusively ShamelesAbyss.
 These requests do not authorize another model, compression run or application

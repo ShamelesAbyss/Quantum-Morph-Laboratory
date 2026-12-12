@@ -1,0 +1,75 @@
+{
+  "suite": "divergence-micro-v1",
+  "suite_sha256": "e714dd1b6c1e5157e6d69b2a9638bda90d0a74f2d6baa923a5926e263f2b6089",
+  "runner_sha256": "0940f2f56beb72cf12bd601ae27463469f4b1eb4a69d8f1eddee813db3254964",
+  "study_design": "Post-hoc exploratory secondary suite selected after SmolLM2-135M BF16 scored TITAN 1/12, CHIMERA 2/12 and SCRIBE 0/16. Not a fresh confirmatory holdout or a replacement for any primary suite.",
+  "settings": {
+    "suite_sha256": "e714dd1b6c1e5157e6d69b2a9638bda90d0a74f2d6baa923a5926e263f2b6089",
+    "runner_sha256": "0940f2f56beb72cf12bd601ae27463469f4b1eb4a69d8f1eddee813db3254964",
+    "executable_sha256": "ab0af5f5491a5de302b9b4eb46c7b8304f73569ea8c55e49bf728ce7da966344",
+    "config_sha256": "af5ef639f685e36ac4aac2e36b59e83e93da1e28293504d191894dd68fe13f3a",
+    "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+    "backend": "gpu-hybrid",
+    "kv_cache": "int8",
+    "temperature": 0,
+    "native_seed": 42,
+    "max_generated_tokens": 128,
+    "required_config_context": 2048,
+    "chat": true,
+    "rayon_threads": 10,
+    "logical_cpu_affinity_mask": 1023,
+    "minimum_free_ram_bytes": 6442450944,
+    "powershell_version": "7.7.0",
+    "legacy_completion_policy_enabled": true
+  },
+  "objective_total_per_representation": 10,
+  "unscored_per_representation": 2,
+  "total_generations": 36,
+  "total_objective_contracts": 30,
+  "total_unscored_outputs": 6,
+  "results": [
+    {
+      "representation": "original-bf16",
+      "qmf_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632",
+      "objective_passed": 7,
+      "objective_total": 10,
+      "unscored_total": 2,
+      "raw_responses": 12,
+      "completion_evidence": "legacy_inferred_not_capped",
+      "run_manifest_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+      "publication_directory": "benchmarks/micro/original-bf16"
+    },
+    {
+      "representation": "int3-general",
+      "qmf_sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d",
+      "objective_passed": 4,
+      "objective_total": 10,
+      "unscored_total": 2,
+      "raw_responses": 12,
+      "completion_evidence": "legacy_inferred_not_capped",
+      "run_manifest_sha256": "d3230ad739d3fd8cf92f3f9ed16960da0318d13418e99d9b703430e5834c5ae9",
+      "publication_directory": "benchmarks/micro/int3-general"
+    },
+    {
+      "representation": "qmr-300-general",
+      "qmf_sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec",
+      "objective_passed": 3,
+      "objective_total": 10,
+      "unscored_total": 2,
+      "raw_responses": 12,
+      "completion_evidence": "legacy_inferred_not_capped",
+      "run_manifest_sha256": "0964973a0da1b7217d53e714f8f42c9f25a3a189cd964bd918894f3b3b2ea92e",
+      "publication_directory": "benchmarks/micro/qmr-300-general"
+    }
+  ],
+  "limitations": {
+    "objective_cases": 10,
+    "unscored_cases": 2,
+    "exact": "Trim outer whitespace only, then compare the complete response with ordinal case sensitivity. No substring, case folding, reasoning removal, wrapper removal or interior newline normalization.",
+    "json_object": "Entire trimmed response must be one shallow JSON object with exactly the expected unique case-sensitive keys and exact primitive types/values. Reject duplicate keys, extra keys, fences and trailing text.",
+    "completion": "Modern native telemetry requires eos_token with a matching actual terminal EOS ID. The separately pinned legacy Smol baseline has no token IDs/finish reason: successful native exit, generated_tokens below 128 and prompt_tokens+128 within 2048 permit a conservative legacy_inferred_not_capped guard, never an observed-EOS claim. Reaching a cap or leaving insufficient full-budget context fails objective scoring.",
+    "unscored": "Preserve raw coherence/explanation outputs without assigning correctness, quality or semantic scores.",
+    "interpretation": "Ten elementary contracts measure floor-sensitive instruction behavior only. They do not measure retained intelligence, broad coding ability, mathematical expertise or specialization. No generated code is executed."
+  },
+  "primary_suite_counts_unchanged": true
+}

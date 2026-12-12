@@ -1,0 +1,486 @@
+{
+  "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "revision": "31b70e2e869a7173562077fd711b654946d38674",
+  "representations": [
+    {
+      "id": "original",
+      "label": "Original BF16 control",
+      "filename": "original-bf16.qmf",
+      "published": true,
+      "bytes": 3422990473,
+      "sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632",
+      "effective_bpp": 16.0011111757868,
+      "titan": 6,
+      "chimera": 5,
+      "scribe": 6,
+      "scribe_checks": 50,
+      "caps": 0,
+      "loops": 0,
+      "ppl_ratio": 1.0,
+      "numerical_evidence": {
+        "catastrophic_failure": false,
+        "categories": [
+          {
+            "cand_perplexity": 3.7753903036159815,
+            "category": "reasoning",
+            "final_layer_cosine": 1.0,
+            "mean_logit_kl": 0.0,
+            "mean_rsa": 1.0,
+            "perplexity_ratio": 1.0,
+            "ref_perplexity": 3.7753903036159815,
+            "token_count": 65,
+            "top1_agreement": 1.0
+          },
+          {
+            "cand_perplexity": 2.104605399236042,
+            "category": "coding",
+            "final_layer_cosine": 1.0,
+            "mean_logit_kl": 0.0,
+            "mean_rsa": 1.0,
+            "perplexity_ratio": 1.0,
+            "ref_perplexity": 2.104605399236042,
+            "token_count": 55,
+            "top1_agreement": 1.0
+          },
+          {
+            "cand_perplexity": 20.122502264565142,
+            "category": "knowledge",
+            "final_layer_cosine": 1.0,
+            "mean_logit_kl": 0.0,
+            "mean_rsa": 1.0,
+            "perplexity_ratio": 1.0,
+            "ref_perplexity": 20.122502264565142,
+            "token_count": 22,
+            "top1_agreement": 1.0
+          },
+          {
+            "cand_perplexity": 64.90475574896342,
+            "category": "instruction_following",
+            "final_layer_cosine": 1.0,
+            "mean_logit_kl": 0.0,
+            "mean_rsa": 1.0,
+            "perplexity_ratio": 1.0,
+            "ref_perplexity": 64.90475574896342,
+            "token_count": 34,
+            "top1_agreement": 1.0
+          }
+        ],
+        "composite_numerical_fidelity_pct": 100.0,
+        "overall_cand_perplexity": 6.716336741355156,
+        "overall_final_cosine": 1.0,
+        "overall_mean_kl": 0.0,
+        "overall_perplexity_ratio": 1.0,
+        "overall_ref_perplexity": 6.716336741355156,
+        "overall_top1_agreement": 1.0
+      },
+      "runtime": {
+        "requested_backend": "gpu-hybrid",
+        "active_backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+        "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "kv_cache_mode": "int8",
+        "context_limit": 2048,
+        "gpu_resident_operators": 169,
+        "cpu_fallback_operators": 0,
+        "vram_weight_bytes": 3422554768,
+        "vram_kv_bytes_peak": 0,
+        "fallback_reason": null
+      }
+    },
+    {
+      "id": "int3-general",
+      "label": "INT3 General",
+      "filename": "int3-general.qmf",
+      "published": true,
+      "bytes": 695676779,
+      "sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d",
+      "effective_bpp": 3.252010652964579,
+      "titan": 7,
+      "chimera": 2,
+      "scribe": 2,
+      "scribe_checks": 37,
+      "caps": 6,
+      "loops": 5,
+      "ppl_ratio": 1.710287196819437,
+      "numerical_evidence": {
+        "label": "INT3_HADAMARD_GPTQ",
+        "target_bpp": 3.25,
+        "complete_qmf_bytes": 695676779,
+        "complete_qmf_bpp": 3.252010652964579,
+        "vram_weight_mib": 663.0025787353516,
+        "gpu_resident_ops": 169,
+        "cpu_fallback_ops": 0,
+        "eval_tok_per_sec": 10.692971181355144,
+        "generation_tok_per_sec": 4.873060430578747,
+        "ref_perplexity": 6.716336741355156,
+        "cand_perplexity": 11.486864738267702,
+        "perplexity_ratio": 1.710287196819437,
+        "mean_logit_kl": 0.6984151470828194,
+        "top1_agreement": 0.8295454545454546,
+        "final_layer_cosine": 0.8597359914709838,
+        "composite_numerical_fidelity_pct": 70.71212877541674,
+        "catastrophic_failure": false,
+        "sample_output": "Binary search is a method of finding a specific element in a sorted array by dividing the search space in"
+      },
+      "runtime": {
+        "requested_backend": "gpu-hybrid",
+        "active_backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+        "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "kv_cache_mode": "int8",
+        "context_limit": 2048,
+        "gpu_resident_operators": 169,
+        "cpu_fallback_operators": 0,
+        "vram_weight_bytes": 695208592,
+        "vram_kv_bytes_peak": 0,
+        "fallback_reason": null
+      }
+    },
+    {
+      "id": "qmr300-general",
+      "label": "QMR-300 General",
+      "filename": "qmr-300-general.qmf",
+      "published": true,
+      "bytes": 641744690,
+      "sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec",
+      "effective_bpp": 2.9998997111321595,
+      "titan": 6,
+      "chimera": 4,
+      "scribe": 2,
+      "scribe_checks": 38,
+      "caps": 2,
+      "loops": 2,
+      "ppl_ratio": 2.1814708704522534,
+      "numerical_evidence": {
+        "label": "QMR-300_GPTQ",
+        "target_bpp": 3.0,
+        "complete_qmf_bytes": 641744690,
+        "complete_qmf_bpp": 2.9998997111321595,
+        "vram_weight_mib": 611.5685577392578,
+        "gpu_resident_ops": 169,
+        "cpu_fallback_ops": 0,
+        "eval_tok_per_sec": 8.271713337984073,
+        "generation_tok_per_sec": 4.347265667708489,
+        "ref_perplexity": 6.716336741355156,
+        "cand_perplexity": 14.651492957414483,
+        "perplexity_ratio": 2.1814708704522534,
+        "mean_logit_kl": 1.0083374632458864,
+        "top1_agreement": 0.7215909090909091,
+        "final_layer_cosine": 0.8199043455815562,
+        "composite_numerical_fidelity_pct": 58.99986067728973,
+        "catastrophic_failure": false,
+        "sample_output": "Binary search is a method of finding a specific element in a sorted array by dividing the array into two"
+      },
+      "runtime": {
+        "requested_backend": "gpu-hybrid",
+        "active_backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+        "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "kv_cache_mode": "int8",
+        "context_limit": 2048,
+        "gpu_resident_operators": 169,
+        "cpu_fallback_operators": 0,
+        "vram_weight_bytes": 641276112,
+        "vram_kv_bytes_peak": 0,
+        "fallback_reason": null
+      }
+    }
+  ],
+  "recommendation": "Research variants only; no dependable-use or trained-specialist recommendation",
+  "limitations": "One greedy run; native heuristic/literal scores; sampled spectral/reconstruction only; no broad correctness or Transformers parity claim",
+  "supplementary_micro": {
+    "suite": "divergence-micro-v1",
+    "suite_sha256": "e714dd1b6c1e5157e6d69b2a9638bda90d0a74f2d6baa923a5926e263f2b6089",
+    "runner_sha256": "0940f2f56beb72cf12bd601ae27463469f4b1eb4a69d8f1eddee813db3254964",
+    "study_design": "Post-hoc exploratory secondary suite selected after SmolLM2-135M BF16 scored TITAN 1/12, CHIMERA 2/12 and SCRIBE 0/16. Not a fresh confirmatory holdout or a replacement for any primary suite.",
+    "settings": {
+      "suite_sha256": "e714dd1b6c1e5157e6d69b2a9638bda90d0a74f2d6baa923a5926e263f2b6089",
+      "runner_sha256": "0940f2f56beb72cf12bd601ae27463469f4b1eb4a69d8f1eddee813db3254964",
+      "executable_sha256": "ab0af5f5491a5de302b9b4eb46c7b8304f73569ea8c55e49bf728ce7da966344",
+      "config_sha256": "af5ef639f685e36ac4aac2e36b59e83e93da1e28293504d191894dd68fe13f3a",
+      "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+      "backend": "gpu-hybrid",
+      "kv_cache": "int8",
+      "temperature": 0,
+      "native_seed": 42,
+      "max_generated_tokens": 128,
+      "required_config_context": 2048,
+      "chat": true,
+      "rayon_threads": 10,
+      "logical_cpu_affinity_mask": 1023,
+      "minimum_free_ram_bytes": 6442450944,
+      "powershell_version": "7.7.0",
+      "legacy_completion_policy_enabled": true
+    },
+    "objective_total_per_representation": 10,
+    "unscored_per_representation": 2,
+    "total_generations": 36,
+    "total_objective_contracts": 30,
+    "total_unscored_outputs": 6,
+    "results": [
+      {
+        "representation": "original-bf16",
+        "qmf_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632",
+        "objective_passed": 7,
+        "objective_total": 10,
+        "unscored_total": 2,
+        "raw_responses": 12,
+        "completion_evidence": "legacy_inferred_not_capped",
+        "run_manifest_sha256": "af379f15f6356bceb85fc52a1f05bf731e2753b109ea7af41ff36c0bd6150ac9",
+        "publication_directory": "benchmarks/micro/original-bf16"
+      },
+      {
+        "representation": "int3-general",
+        "qmf_sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d",
+        "objective_passed": 4,
+        "objective_total": 10,
+        "unscored_total": 2,
+        "raw_responses": 12,
+        "completion_evidence": "legacy_inferred_not_capped",
+        "run_manifest_sha256": "d3230ad739d3fd8cf92f3f9ed16960da0318d13418e99d9b703430e5834c5ae9",
+        "publication_directory": "benchmarks/micro/int3-general"
+      },
+      {
+        "representation": "qmr-300-general",
+        "qmf_sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec",
+        "objective_passed": 3,
+        "objective_total": 10,
+        "unscored_total": 2,
+        "raw_responses": 12,
+        "completion_evidence": "legacy_inferred_not_capped",
+        "run_manifest_sha256": "0964973a0da1b7217d53e714f8f42c9f25a3a189cd964bd918894f3b3b2ea92e",
+        "publication_directory": "benchmarks/micro/qmr-300-general"
+      }
+    ],
+    "limitations": {
+      "objective_cases": 10,
+      "unscored_cases": 2,
+      "exact": "Trim outer whitespace only, then compare the complete response with ordinal case sensitivity. No substring, case folding, reasoning removal, wrapper removal or interior newline normalization.",
+      "json_object": "Entire trimmed response must be one shallow JSON object with exactly the expected unique case-sensitive keys and exact primitive types/values. Reject duplicate keys, extra keys, fences and trailing text.",
+      "completion": "Modern native telemetry requires eos_token with a matching actual terminal EOS ID. The separately pinned legacy Smol baseline has no token IDs/finish reason: successful native exit, generated_tokens below 128 and prompt_tokens+128 within 2048 permit a conservative legacy_inferred_not_capped guard, never an observed-EOS claim. Reaching a cap or leaving insufficient full-budget context fails objective scoring.",
+      "unscored": "Preserve raw coherence/explanation outputs without assigning correctness, quality or semantic scores.",
+      "interpretation": "Ten elementary contracts measure floor-sensitive instruction behavior only. They do not measure retained intelligence, broad coding ability, mathematical expertise or specialization. No generated code is executed."
+    },
+    "primary_suite_counts_unchanged": true
+  },
+  "bf16_resident_numerical_reference": {
+    "build_provenance_limitation": "Cached library file hashes are recorded independently; no deterministic rebuild-equivalence claim",
+    "calibration_provenance_sha256": "def58e1475d5241997493c11a442ef68e07c3c275dfd7959ba2d590a315b01ac",
+    "config_sha256": "af5ef639f685e36ac4aac2e36b59e83e93da1e28293504d191894dd68fe13f3a",
+    "driver_executable_sha256": "7301256cb46f563466083497377968222f52f09140899cb84491b3d9743820ce",
+    "driver_source_sha256": "2a3b805cf549c61848b3ffb48f01d1092b422549944c46bbf98c90924af4e152",
+    "execution_cache_identity": "ffd2a9f59014577801ee6adc81a504d9cb156a4f55a828114d347a95dc0ac0ff",
+    "format": "genesis-existing-qmf-numerical-v1",
+    "limitations": "Secondary measurement driver linked against recorded cached QML libraries; primary suites use immutable Smol capsule. Existing native streaming reference versus resident BF16 QMF, not an external Transformers oracle. Reuses exactly the native four-category plain-text held-out tokens, cache integrity/dataset binding and numerical evaluation implementation. Numerical cache evaluation uses its existing native KV behavior; primary generation settings remain unchanged.",
+    "linked_libraries_recorded_build_checkpoint": "bbec8b4fd9d0a5f5bd0aaa2060e33578b0f4196f",
+    "numerical_report": {
+      "catastrophic_failure": false,
+      "categories": [
+        {
+          "cand_perplexity": 3.7753903036159815,
+          "category": "reasoning",
+          "final_layer_cosine": 1.0,
+          "mean_logit_kl": 0.0,
+          "mean_rsa": 1.0,
+          "perplexity_ratio": 1.0,
+          "ref_perplexity": 3.7753903036159815,
+          "token_count": 65,
+          "top1_agreement": 1.0
+        },
+        {
+          "cand_perplexity": 2.104605399236042,
+          "category": "coding",
+          "final_layer_cosine": 1.0,
+          "mean_logit_kl": 0.0,
+          "mean_rsa": 1.0,
+          "perplexity_ratio": 1.0,
+          "ref_perplexity": 2.104605399236042,
+          "token_count": 55,
+          "top1_agreement": 1.0
+        },
+        {
+          "cand_perplexity": 20.122502264565142,
+          "category": "knowledge",
+          "final_layer_cosine": 1.0,
+          "mean_logit_kl": 0.0,
+          "mean_rsa": 1.0,
+          "perplexity_ratio": 1.0,
+          "ref_perplexity": 20.122502264565142,
+          "token_count": 22,
+          "top1_agreement": 1.0
+        },
+        {
+          "cand_perplexity": 64.90475574896342,
+          "category": "instruction_following",
+          "final_layer_cosine": 1.0,
+          "mean_logit_kl": 0.0,
+          "mean_rsa": 1.0,
+          "perplexity_ratio": 1.0,
+          "ref_perplexity": 64.90475574896342,
+          "token_count": 34,
+          "top1_agreement": 1.0
+        }
+      ],
+      "composite_numerical_fidelity_pct": 100.0,
+      "overall_cand_perplexity": 6.716336741355156,
+      "overall_final_cosine": 1.0,
+      "overall_mean_kl": 0.0,
+      "overall_perplexity_ratio": 1.0,
+      "overall_ref_perplexity": 6.716336741355156,
+      "overall_top1_agreement": 1.0
+    },
+    "qmf_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632",
+    "qref_sha256": "8abe8457903cf13ef1e2eb6ba344a1d539086913e10e05811609f6a4ee352274",
+    "representation": "original-bf16",
+    "runtime": {
+      "backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+      "cpu_fallback_operators": 0,
+      "fallback_reason": null,
+      "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+      "gpu_resident_operators": 169,
+      "shared_latents_deduped_gpu": 0,
+      "vram_weight_bytes": 3422554768
+    },
+    "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c"
+  },
+  "process_memory_measurements": [
+    {
+      "artifact_basename": "int3_hadamard",
+      "process_ids": [
+        "37384"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 5,
+      "kernel_lifetime_peak_working_set_bytes": 1750286336.0,
+      "suite": "chimera-suite-v1",
+      "minimum_free_ram_bytes": 15599976448.0,
+      "sampled_gpu_dedicated_peak_bytes": 923828224.0
+    },
+    {
+      "artifact_basename": "int3_hadamard",
+      "process_ids": [
+        "35424"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 200,
+      "kernel_lifetime_peak_working_set_bytes": 1750249472.0,
+      "suite": "scribe-suite-v1",
+      "minimum_free_ram_bytes": 15176458240.0,
+      "sampled_gpu_dedicated_peak_bytes": 923828224.0
+    },
+    {
+      "artifact_basename": "int3_hadamard",
+      "process_ids": [
+        "24232"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 9,
+      "kernel_lifetime_peak_working_set_bytes": 1750446080.0,
+      "suite": "titan-suite-v1",
+      "minimum_free_ram_bytes": 15622475776.0,
+      "sampled_gpu_dedicated_peak_bytes": 923828224.0
+    },
+    {
+      "artifact_basename": "original-bf16",
+      "process_ids": [
+        "38372"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 11,
+      "kernel_lifetime_peak_working_set_bytes": 7368212480.0,
+      "suite": "chimera-suite-v1",
+      "minimum_free_ram_bytes": 13414756352.0,
+      "sampled_gpu_dedicated_peak_bytes": 3448799232.0
+    },
+    {
+      "artifact_basename": "original-bf16",
+      "process_ids": [
+        "44332"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 32,
+      "kernel_lifetime_peak_working_set_bytes": 7368327168.0,
+      "suite": "scribe-suite-v1",
+      "minimum_free_ram_bytes": 10370015232.0,
+      "sampled_gpu_dedicated_peak_bytes": 3455074304.0
+    },
+    {
+      "artifact_basename": "original-bf16",
+      "process_ids": [
+        "8384"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 10,
+      "kernel_lifetime_peak_working_set_bytes": 7367880704.0,
+      "suite": "titan-suite-v1",
+      "minimum_free_ram_bytes": 13601284096.0,
+      "sampled_gpu_dedicated_peak_bytes": 3448799232.0
+    },
+    {
+      "artifact_basename": "qmr-300",
+      "process_ids": [
+        "33732"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 10,
+      "kernel_lifetime_peak_working_set_bytes": 1697452032.0,
+      "suite": "chimera-suite-v1",
+      "minimum_free_ram_bytes": 15109648384.0,
+      "sampled_gpu_dedicated_peak_bytes": 823001088.0
+    },
+    {
+      "artifact_basename": "qmr-300",
+      "process_ids": [
+        "39480"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 96,
+      "kernel_lifetime_peak_working_set_bytes": 1697607680.0,
+      "suite": "scribe-suite-v1",
+      "minimum_free_ram_bytes": 14879404032.0,
+      "sampled_gpu_dedicated_peak_bytes": 823001088.0
+    },
+    {
+      "artifact_basename": "qmr-300",
+      "process_ids": [
+        "30480"
+      ],
+      "scope": "Kernel lifetime peak working set; GPU dedicated ten-second samples are lower bounds, not exact peaks; whole-device NVML includes other apps.",
+      "sample_count": 8,
+      "kernel_lifetime_peak_working_set_bytes": 1697148928.0,
+      "suite": "titan-suite-v1",
+      "minimum_free_ram_bytes": 15630159872.0,
+      "sampled_gpu_dedicated_peak_bytes": 823001088.0
+    }
+  ],
+  "adaptive_specialization_plan": {
+    "format": "genesis-adaptive-next-stage-v1",
+    "model_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "source_revision": "31b70e2e869a7173562077fd711b654946d38674",
+    "policy_sha256": "01c3aeaaa48347a1f2fe18566ef3aed1fc065d20b6223fd575ab60592c5e5e2e",
+    "action": "skip-specialization",
+    "profile": null,
+    "calibration_corpus": null,
+    "maximum_identical_artifact_compressions": 0,
+    "analyses_for_each_qualifier": [],
+    "required_post_specialization_suites": [
+      "titan-suite-v1",
+      "chimera-suite-v1",
+      "scribe-suite-v1",
+      "micro-suite-v1"
+    ],
+    "requires_separately_authorized_model_scope": true,
+    "authorizes_additional_models": false,
+    "authorizes_additional_general_profiles": false,
+    "next_after_research": "Publish and verify HF/GitHub, audited cleanup, final report, pause"
+  },
+  "load_anomaly": {
+    "cause": "unknown",
+    "recompression": false,
+    "case": "original-bf16/M11",
+    "failed_attempt": 1,
+    "recovered_attempt": 2,
+    "completed_cases_reused": 10,
+    "error": "native QMF CRC-32 mismatch before generation",
+    "evidence_directory": "benchmarks/load-anomaly",
+    "full_sha256_unchanged": true,
+    "independent_streamed_crc_verified": true
+  }
+}

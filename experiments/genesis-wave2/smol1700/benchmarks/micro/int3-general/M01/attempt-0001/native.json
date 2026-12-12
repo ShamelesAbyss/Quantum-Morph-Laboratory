@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "Copy exactly this word and output nothing else: cat",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nCopy exactly this word and output nothing else: cat<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 31,
+  "generated_tokens": 26,
+  "generated_text": "I'm an AI and I don't have the ability to copy and paste. I can only provide responses to your queries.",
+  "tokens_per_second": 2.669272972173856,
+  "elapsed_ms": 9740.48,
+  "fidelity": null
+}

@@ -28,5 +28,12 @@
     }
   ],
   "subsequent_weights_acquired": false,
-  "historical_24b_incident_resolved": false
+  "historical_24b_incident_resolved": false,
+  "current_campaign_registry": "experiments/genesis-wave2/campaign-registry.json",
+  "latest_verified_publication": "ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF",
+  "current_collection_totals": {
+    "qmf_bytes": 71409615633,
+    "qmf_artifacts": 31,
+    "repositories": 10
+  }
 }

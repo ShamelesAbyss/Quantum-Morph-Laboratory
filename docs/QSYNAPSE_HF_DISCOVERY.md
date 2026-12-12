@@ -22,7 +22,17 @@ Search is public, identifier-text search rather than semantic discovery. The cur
 
 ## Published Quantum Morph Laboratory Model Archives
 
-Current WAVE II inventory:9repositories,28QMF files,66,649,203,691bytes. The [SmolLM2-360M archive](https://huggingface.co/ShamelesAbyss/SmolLM2-360M-Instruct-QMF) publishes BF16 reference723,815,411bytes,INT3General147,894,928bytes andQMR300General135,682,695bytes. These are research representations, not dependable-assistant recommendations. See [matched scientific results](research/GENESIS_SMOL360.md) and experiments/genesis-wave2/smol360/public-verification.json. The [SmolLM2-135M QMR-300 research archive](https://huggingface.co/ShamelesAbyss/SmolLM2-135M-Instruct-QMF) contains one50,442,044-byte artifact, SHA-256 `477208e5528975885ba28149087e7e1171a6b61acd3ad1f6ee28a96709f05686`. It is a degraded experimental variant, not recommended for dependable use. See [frozen comparisons and recovery](research/GENESIS_SMOL135_LIMITED.md). Prior archives and digests are preserved. The [completed 1.5B model](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF) contains INT3, general QMR-300, general QMR-275 and LaTeX QMR-275. See experiments/genesis/hf-inventory-after.json for exact current pins; the older list below is historical.
+The [SmolLM2-1.7B archive](https://huggingface.co/ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF),
+revision `c036c0f10f4623efc3d54da6c82704e21b795310`, contains BF16 reference
+3,422,990,473 bytes, INT3 General 695,676,779 bytes and QMR-300 General
+641,744,690 bytes (Apache-2.0). All three full anonymous SHA-256 readbacks,
+327 metadata readbacks and official collection membership passed. No LaTeX
+qualification; compressed variants remain research representations. See the
+[1.7B report](research/GENESIS_SMOL1700.md), [family study](research/GENESIS_SMOLLM2_FAMILY.md)
+and [verification manifest](../experiments/genesis-wave2/smol1700/public-verification.json).
+
+
+Current WAVE II inventory: **10 repositories,31 QMF files,71,409,615,633 bytes**. The [SmolLM2-360M archive](https://huggingface.co/ShamelesAbyss/SmolLM2-360M-Instruct-QMF) publishes BF16 reference723,815,411bytes,INT3General147,894,928bytes andQMR300General135,682,695bytes. These are research representations, not dependable-assistant recommendations. See [matched scientific results](research/GENESIS_SMOL360.md) and experiments/genesis-wave2/smol360/public-verification.json. The [SmolLM2-135M QMR-300 research archive](https://huggingface.co/ShamelesAbyss/SmolLM2-135M-Instruct-QMF) contains one50,442,044-byte artifact, SHA-256 `477208e5528975885ba28149087e7e1171a6b61acd3ad1f6ee28a96709f05686`. It is a degraded experimental variant, not recommended for dependable use. See [frozen comparisons and recovery](research/GENESIS_SMOL135_LIMITED.md). Prior archives and digests are preserved. The [completed 1.5B model](https://huggingface.co/ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF) contains INT3, general QMR-300, general QMR-275 and LaTeX QMR-275. See experiments/genesis/hf-inventory-after.json for exact current pins; the older list below is historical.
 
 
 All validated QMF-v1 artifacts across PROJECT EVENT HORIZON (`v0.6.0`), PROJECT COLOSSUS (`v0.6.5`), PROJECT TITAN (`v0.8.0`), and PROJECT CHIMERA (`v0.9.0`) are publicly archived under the **`Quantum Morph Laboratory`** Hugging Face Collection ([collection link](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)), with machine-verified LFS SHA-256 digests and sidecar inventory recorded in [`experiments/cleanslate-archival-manifest.json`](../experiments/cleanslate-archival-manifest.json) and [`experiments/chimera-archival-manifest.json`](../experiments/chimera-archival-manifest.json):

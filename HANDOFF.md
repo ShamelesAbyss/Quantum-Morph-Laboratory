@@ -1,3 +1,39 @@
+## SmolLM2-1.7B: measurements and HF verification complete — December 12, 2026
+
+Owner-authorized original BF16 / INT3 General / QMR-300 General only. Source
+31b70e2e869a7173562077fd711b654946d38674, Apache-2.0. All 218 source/control
+tensors are bit-exact. T/C/S: BF16 6/5/6, INT3 7/2/2, QMR300 6/4/2
+(denominators12/12/16); MICRO7/4/3 of10, plus2unscored each. Nine primary
+suites/120cases,36MICRO outputs and all3diagnostics are complete. Native numeric
+PPL6.716336741/11.486864738/14.651492957; BF16 streaming/resident exact, KL0,
+top1=1. Canonical adaptive checkpoint bound all9reports and3artifact hashes;
+no independent threshold qualified, so specialized compression count is0.
+
+HF ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF revision
+c036c0f10f4623efc3d54da6c82704e21b795310 passed all3full anonymous QMF SHA256/size
+readbacks,327metadata readbacks and official collection membership. Collection
+10repositories/31QMFs/71,409,615,633bytes; every prior artifact identity preserved.
+Exact bytes/hashes, raw primary/MICRO outputs, sampled allocation/reconstruction,
+memory/performance, configuration/provenance and reproduction are archived under
+experiments/genesis-wave2/smol1700. Dedicated1.7B and three-checkpoint family
+reports/charts preserve historical135M/360M measurements unchanged.
+
+BF16 MICRO M11 attempt1 failed before generation with a loader CRC mismatch.
+Complete SHA256 stayed unchanged, independent streamed CRC passed, and missing
+M11 succeeded in attempt2; completed work was reused. Failed evidence is public;
+cause remains unknown and the historical24B incident remains unresolved. Private
+orchestration recovery corrected a previous-proof pathname and a post-evaluation
+metadata-helper name; no scientific/native workload was unnecessarily repeated.
+
+No application engine/algorithm/dependency/version change or new release.
+Both memorial tails retain SHA256
+532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b.
+Remaining closure: validate/push GitHub evidence, verify Windows/Linux/dependency
+CI, then audited redundant1700staging-only cleanup and final bookkeeping/report.
+Preserve source/canonical QMFs/caches/checkpoints/unique evidence. No subsequent
+model/profile is authorized. Earlier active/next-model statements below are
+historical and do not restart completed work.
+
 ## SmolLM2-1.7B owner authorization — December 12, 2026
 
 The owner accepted Smol360 closure and explicitly authorized SmolLM2-1.7B-Instruct

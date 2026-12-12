@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1040" viewBox="0 0 1400 1040" role="img" aria-labelledby="title desc">
+<title id="title">SmolLM2 family: complete artifact storage, behavioral proxy scores and numerical perplexity</title><desc id="desc">Nine matched rows across 135M, 360M and 1.7B: BF16, INT3 and QMR-300. One run each, no scaling law. Scores are separate suite counts. Full data and limitations are in the family report.</desc>
+<rect width="1400" height="1040" fill="#0b0d17"/><g font-family="Segoe UI,Arial,sans-serif">
+<rect x="28" y="24" width="1344" height="992" rx="20" fill="#111524" stroke="#5e3f91" stroke-width="2"/>
+<text x="60" y="80" font-size="21" fill="#ad8af4">QUANTUM MORPH LABORATORY</text>
+<text x="60" y="127" font-size="34" fill="#e9e9f5">SMOLLM2 | THREE CHECKPOINTS</text>
+<text x="60" y="161" font-size="18" fill="#a8b1c9">GENESIS WAVE II · Matched BF16 / INT3 General / QMR-300 General · December 12, 2026</text>
+<text x="60" y="210" font-size="16" fill="#a8b1c9">MODEL / PROFILE</text>
+<text x="290" y="210" font-size="16" fill="#a8b1c9">QMF STORAGE (GiB)</text>
+<text x="580" y="210" font-size="16" fill="#a8b1c9">TITAN /12</text>
+<text x="710" y="210" font-size="16" fill="#a8b1c9">CHIMERA /12</text>
+<text x="850" y="210" font-size="16" fill="#a8b1c9">SCRIBE /16</text>
+<text x="990" y="210" font-size="16" fill="#a8b1c9">MICRO /10</text>
+<text x="1130" y="210" font-size="16" fill="#a8b1c9">PPL</text>
+<text x="1245" y="210" font-size="16" fill="#a8b1c9">PPL RATIO</text>
+<rect x="46" y="230" width="1308" height="199" rx="9" fill="#13192b"/>
+<text x="62" y="253" font-size="19" fill="#62d6e8">135M · BF16</text>
+<rect x="290" y="241" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="241" width="16.472" height="10" rx="4" fill="#62d6e8"/>
+<text x="290" y="273" font-size="15" fill="#a8b1c9">0.2507 GiB</text>
+<rect x="580" y="264" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="580" y="264" width="7.083" height="7" rx="3" fill="#62d6e8"/>
+<text x="580" y="253" font-size="20" fill="#e9e9f5">1/12</text>
+<rect x="710" y="264" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="710" y="264" width="14.167" height="7" rx="3" fill="#62d6e8"/>
+<text x="710" y="253" font-size="20" fill="#e9e9f5">2/12</text>
+<rect x="850" y="264" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="850" y="253" font-size="20" fill="#e9e9f5">0/16</text>
+<rect x="990" y="264" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="990" y="264" width="8.500" height="7" rx="3" fill="#62d6e8"/>
+<text x="990" y="253" font-size="20" fill="#e9e9f5">1/10</text>
+<text x="1130" y="253" font-size="19" fill="#e9e9f5">17.341</text>
+<text x="1245" y="253" font-size="19" fill="#e9e9f5">1.000x</text>
+<text x="62" y="322" font-size="19" fill="#ad8af4">135M · INT3</text>
+<rect x="290" y="310" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="310" width="3.380" height="10" rx="4" fill="#ad8af4"/>
+<text x="290" y="342" font-size="15" fill="#a8b1c9">0.0514 GiB</text>
+<rect x="580" y="333" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="580" y="322" font-size="20" fill="#e9e9f5">0/12</text>
+<rect x="710" y="333" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="710" y="322" font-size="20" fill="#e9e9f5">0/12</text>
+<rect x="850" y="333" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="850" y="333" width="5.312" height="7" rx="3" fill="#ad8af4"/>
+<text x="850" y="322" font-size="20" fill="#e9e9f5">1/16</text>
+<rect x="990" y="333" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="990" y="322" font-size="20" fill="#e9e9f5">0/10</text>
+<text x="1130" y="322" font-size="19" fill="#e9e9f5">29.183</text>
+<text x="1245" y="322" font-size="19" fill="#e9e9f5">1.683x</text>
+<text x="62" y="391" font-size="19" fill="#ffba70">135M · QMR-300</text>
+<rect x="290" y="379" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="379" width="3.087" height="10" rx="4" fill="#ffba70"/>
+<text x="290" y="411" font-size="15" fill="#a8b1c9">0.0470 GiB</text>
+<rect x="580" y="402" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="580" y="391" font-size="20" fill="#e9e9f5">0/12</text>
+<rect x="710" y="402" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="710" y="391" font-size="20" fill="#e9e9f5">0/12</text>
+<rect x="850" y="402" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="850" y="391" font-size="20" fill="#e9e9f5">0/16</text>
+<rect x="990" y="402" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="990" y="391" font-size="20" fill="#e9e9f5">0/10</text>
+<text x="1130" y="391" font-size="19" fill="#e9e9f5">39.514</text>
+<text x="1245" y="391" font-size="19" fill="#e9e9f5">2.279x</text>
+<rect x="46" y="437" width="1308" height="199" rx="9" fill="#171b30"/>
+<text x="62" y="460" font-size="19" fill="#62d6e8">360M · BF16</text>
+<rect x="290" y="448" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="448" width="44.298" height="10" rx="4" fill="#62d6e8"/>
+<text x="290" y="480" font-size="15" fill="#a8b1c9">0.6741 GiB</text>
+<rect x="580" y="471" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="580" y="471" width="28.333" height="7" rx="3" fill="#62d6e8"/>
+<text x="580" y="460" font-size="20" fill="#e9e9f5">4/12</text>
+<rect x="710" y="471" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="710" y="471" width="28.333" height="7" rx="3" fill="#62d6e8"/>
+<text x="710" y="460" font-size="20" fill="#e9e9f5">4/12</text>
+<rect x="850" y="471" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="850" y="471" width="10.625" height="7" rx="3" fill="#62d6e8"/>
+<text x="850" y="460" font-size="20" fill="#e9e9f5">2/16</text>
+<rect x="990" y="471" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="990" y="471" width="17.000" height="7" rx="3" fill="#62d6e8"/>
+<text x="990" y="460" font-size="20" fill="#e9e9f5">2/10</text>
+<text x="1130" y="460" font-size="19" fill="#e9e9f5">7.959</text>
+<text x="1245" y="460" font-size="19" fill="#e9e9f5">1.000x</text>
+<text x="62" y="529" font-size="19" fill="#ad8af4">360M · INT3</text>
+<rect x="290" y="517" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="517" width="9.051" height="10" rx="4" fill="#ad8af4"/>
+<text x="290" y="549" font-size="15" fill="#a8b1c9">0.1377 GiB</text>
+<rect x="580" y="540" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="580" y="540" width="14.167" height="7" rx="3" fill="#ad8af4"/>
+<text x="580" y="529" font-size="20" fill="#e9e9f5">2/12</text>
+<rect x="710" y="540" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="710" y="540" width="14.167" height="7" rx="3" fill="#ad8af4"/>
+<text x="710" y="529" font-size="20" fill="#e9e9f5">2/12</text>
+<rect x="850" y="540" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="850" y="540" width="10.625" height="7" rx="3" fill="#ad8af4"/>
+<text x="850" y="529" font-size="20" fill="#e9e9f5">2/16</text>
+<rect x="990" y="540" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="990" y="529" font-size="20" fill="#e9e9f5">0/10</text>
+<text x="1130" y="529" font-size="19" fill="#e9e9f5">13.084</text>
+<text x="1245" y="529" font-size="19" fill="#e9e9f5">1.644x</text>
+<text x="62" y="598" font-size="19" fill="#ffba70">360M · QMR-300</text>
+<rect x="290" y="586" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="586" width="8.304" height="10" rx="4" fill="#ffba70"/>
+<text x="290" y="618" font-size="15" fill="#a8b1c9">0.1264 GiB</text>
+<rect x="580" y="609" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="580" y="609" width="7.083" height="7" rx="3" fill="#ffba70"/>
+<text x="580" y="598" font-size="20" fill="#e9e9f5">1/12</text>
+<rect x="710" y="609" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="710" y="609" width="7.083" height="7" rx="3" fill="#ffba70"/>
+<text x="710" y="598" font-size="20" fill="#e9e9f5">1/12</text>
+<rect x="850" y="609" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="850" y="609" width="10.625" height="7" rx="3" fill="#ffba70"/>
+<text x="850" y="598" font-size="20" fill="#e9e9f5">2/16</text>
+<rect x="990" y="609" width="85" height="7" rx="3" fill="#272d44"/>
+<text x="990" y="598" font-size="20" fill="#e9e9f5">0/10</text>
+<text x="1130" y="598" font-size="19" fill="#e9e9f5">18.630</text>
+<text x="1245" y="598" font-size="19" fill="#e9e9f5">2.341x</text>
+<rect x="46" y="644" width="1308" height="199" rx="9" fill="#13192b"/>
+<text x="62" y="667" font-size="19" fill="#62d6e8">1.7B · BF16</text>
+<rect x="290" y="655" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="655" width="209.491" height="10" rx="4" fill="#62d6e8"/>
+<text x="290" y="687" font-size="15" fill="#a8b1c9">3.1879 GiB</text>
+<rect x="580" y="678" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="580" y="678" width="42.500" height="7" rx="3" fill="#62d6e8"/>
+<text x="580" y="667" font-size="20" fill="#e9e9f5">6/12</text>
+<rect x="710" y="678" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="710" y="678" width="35.417" height="7" rx="3" fill="#62d6e8"/>
+<text x="710" y="667" font-size="20" fill="#e9e9f5">5/12</text>
+<rect x="850" y="678" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="850" y="678" width="31.875" height="7" rx="3" fill="#62d6e8"/>
+<text x="850" y="667" font-size="20" fill="#e9e9f5">6/16</text>
+<rect x="990" y="678" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="990" y="678" width="59.500" height="7" rx="3" fill="#62d6e8"/>
+<text x="990" y="667" font-size="20" fill="#e9e9f5">7/10</text>
+<text x="1130" y="667" font-size="19" fill="#e9e9f5">6.716</text>
+<text x="1245" y="667" font-size="19" fill="#e9e9f5">1.000x</text>
+<text x="62" y="736" font-size="19" fill="#ad8af4">1.7B · INT3</text>
+<rect x="290" y="724" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="724" width="42.576" height="10" rx="4" fill="#ad8af4"/>
+<text x="290" y="756" font-size="15" fill="#a8b1c9">0.6479 GiB</text>
+<rect x="580" y="747" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="580" y="747" width="49.583" height="7" rx="3" fill="#ad8af4"/>
+<text x="580" y="736" font-size="20" fill="#e9e9f5">7/12</text>
+<rect x="710" y="747" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="710" y="747" width="14.167" height="7" rx="3" fill="#ad8af4"/>
+<text x="710" y="736" font-size="20" fill="#e9e9f5">2/12</text>
+<rect x="850" y="747" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="850" y="747" width="10.625" height="7" rx="3" fill="#ad8af4"/>
+<text x="850" y="736" font-size="20" fill="#e9e9f5">2/16</text>
+<rect x="990" y="747" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="990" y="747" width="34.000" height="7" rx="3" fill="#ad8af4"/>
+<text x="990" y="736" font-size="20" fill="#e9e9f5">4/10</text>
+<text x="1130" y="736" font-size="19" fill="#e9e9f5">11.487</text>
+<text x="1245" y="736" font-size="19" fill="#e9e9f5">1.710x</text>
+<text x="62" y="805" font-size="19" fill="#ffba70">1.7B · QMR-300</text>
+<rect x="290" y="793" width="230" height="10" rx="4" fill="#272d44"/>
+<rect x="290" y="793" width="39.276" height="10" rx="4" fill="#ffba70"/>
+<text x="290" y="825" font-size="15" fill="#a8b1c9">0.5977 GiB</text>
+<rect x="580" y="816" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="580" y="816" width="42.500" height="7" rx="3" fill="#ffba70"/>
+<text x="580" y="805" font-size="20" fill="#e9e9f5">6/12</text>
+<rect x="710" y="816" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="710" y="816" width="28.333" height="7" rx="3" fill="#ffba70"/>
+<text x="710" y="805" font-size="20" fill="#e9e9f5">4/12</text>
+<rect x="850" y="816" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="850" y="816" width="10.625" height="7" rx="3" fill="#ffba70"/>
+<text x="850" y="805" font-size="20" fill="#e9e9f5">2/16</text>
+<rect x="990" y="816" width="85" height="7" rx="3" fill="#272d44"/>
+<rect x="990" y="816" width="25.500" height="7" rx="3" fill="#ffba70"/>
+<text x="990" y="805" font-size="20" fill="#e9e9f5">3/10</text>
+<text x="1130" y="805" font-size="19" fill="#e9e9f5">14.651</text>
+<text x="1245" y="805" font-size="19" fill="#e9e9f5">2.181x</text>
+<text x="60" y="895" font-size="17" fill="#b9c2d8">Storage axis: 0–3.5 GiB. Score bars use each suite maximum; no composite capability score.</text>
+<text x="60" y="925" font-size="17" fill="#b9c2d8">Windows 11 · i9-14900HX · 32 GiB RAM · RTX 4070 Laptop 8 GiB / Vulkan · 10 workers.</text>
+<text x="60" y="952" font-size="16" fill="#a8b1c9">Primary: greedy, context 2048, INT8 KV, max 1024 tokens. MICRO: max 128, 10 scored + 2 unscored.</text>
+<text x="60" y="978" font-size="16" fill="#a8b1c9">One run/cell. Heuristic/literal proxies; MICRO is post-hoc exploratory. PPL: four prompts / 176 positions.</text>
+<text x="60" y="1002" font-size="15" fill="#a8b1c9">Checkpoint/training/architecture differ; no causal or universal scaling law. Exact bytes and raw outputs: family report.</text>
+</g></svg>

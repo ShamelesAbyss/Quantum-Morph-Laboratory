@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "In one short sentence, explain why people drink water.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nIn one short sentence, explain why people drink water.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 32,
+  "generated_tokens": 24,
+  "generated_text": "People drink water to maintain hydration, replenish fluids lost through bodily functions, and support overall health and well-being.",
+  "tokens_per_second": 4.637053925072937,
+  "elapsed_ms": 5175.7,
+  "fidelity": null
+}

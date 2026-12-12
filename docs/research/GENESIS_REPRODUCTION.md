@@ -1,3 +1,43 @@
+## SmolLM2-1.7B completed campaign: exact recovery point
+
+Use the already verified source and artifacts; do not reacquire/recompress them.
+HF revision c036c0f10f4623efc3d54da6c82704e21b795310, full SHA256 identities and
+all settings are in [the1700recovery manifest](../../experiments/genesis-wave2/smol1700/recovery-manifest.json).
+Initial primary suites use the identical frozen135M/360M native capsule; numerical
+BF16 verification uses the separately hashed existing native driver. The current
+application release is not silently substituted for the recorded executable.
+
+```powershell
+Set-Location D:\QML-GENESIS\repository
+git status --short
+Get-Content D:\QML-GENESIS\audit\wave2\SMOL1700-FINAL-HANDOFF.json
+Get-Content D:\QML-GENESIS\audit\wave2\smol1700-controller.json
+Get-Content D:\QML-GENESIS\audit\wave2\smol1700-adaptive-checkpoint\next-stage-plan.json
+```
+
+Preserved source: D:/QML-GENESIS/source-models/wave2/SmolLM2-1.7B-Instruct.
+BF16: D:/QML-GENESIS/compressed-artifacts/wave2/smol1700-original/original-bf16.qmf.
+INT3/QMR: D:/QML-GENESIS/compressed-artifacts/wave2/genesis-wave2-smol1700-general-1797100544/profiles.
+MICRO: D:/QML-GENESIS/benchmarks/wave2/smol1700-micro-v1.
+Calibration/checkpoints: the campaign profiles and D:/QML-GENESIS/checkpoints/wave2.
+Private acquisition/controller/continuation/staging/publication scripts and all
+attempt records are retained under scratch and audit/wave2. They must not be
+blindly restarted: the native lifecycle,36MICRO outputs and adaptive gate are complete.
+
+For an explicitly authorized independent reproduction, use the published general
+campaign recipe (only int3/qmr-300), original pinned sidecars and a fresh output
+namespace. Frozen source/build identity and calibration are required; do not rerun
+completed original paths. Generate original primary reports with actual absolute
+artifact paths, then construct a fresh adaptive index and call the canonical
+record-specialization-stage.ps1. Portable public reports have path-only exports;
+their original/publication hash mapping binds the already completed qualification.
+Never overwrite a qualification checkpoint. MICRO runner reuses completed.json
+only after hash/identity checks and creates new numbered attempts for missing work.
+The single failed BF16M11attempt1 and successful attempt2 remain distinct.
+No LaTeX stage was authorized by the actual gate. No new model or software release
+is authorized by these instructions; final continuation requires owner approval.
+
+
 Smol360 BF16/INT3/QMR300 reproduction and recorded engine/runtime/cache identities are in [the dedicated report](GENESIS_SMOL360.md) and experiments/genesis-wave2/smol360/reproduction. Historical135M recipes remain unchanged; do not apply its five-profile plan to360M.
 
 ## Prospective adaptive specialization policy — December 12, 2026

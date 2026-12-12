@@ -1,0 +1,21 @@
+{
+  "format": "genesis-adaptive-next-stage-v1",
+  "model_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "source_revision": "31b70e2e869a7173562077fd711b654946d38674",
+  "policy_sha256": "01c3aeaaa48347a1f2fe18566ef3aed1fc065d20b6223fd575ab60592c5e5e2e",
+  "action": "skip-specialization",
+  "profile": null,
+  "calibration_corpus": null,
+  "maximum_identical_artifact_compressions": 0,
+  "analyses_for_each_qualifier": [],
+  "required_post_specialization_suites": [
+    "titan-suite-v1",
+    "chimera-suite-v1",
+    "scribe-suite-v1",
+    "micro-suite-v1"
+  ],
+  "requires_separately_authorized_model_scope": true,
+  "authorizes_additional_models": false,
+  "authorizes_additional_general_profiles": false,
+  "next_after_research": "Publish and verify HF/GitHub, audited cleanup, final report, pause"
+}

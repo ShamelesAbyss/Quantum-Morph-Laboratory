@@ -1,0 +1,103 @@
+{
+  "source_revision": "31b70e2e869a7173562077fd711b654946d38674",
+  "campaign_index_sha256": "d17332d3cacbe1bd1140f3fba2a4d98a17ebda9afedd488463c985c7d8665887",
+  "format": "genesis-adaptive-input-v1",
+  "model_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "results": [
+    {
+      "completed": true,
+      "suite": "titan-suite-v1",
+      "passed": 6,
+      "total": 12,
+      "representation": "original-bf16",
+      "report_sha256": "85422a4ad004ef3fb79fee53d20f9460a70089d254446cf4b3c19c8be689c6b2",
+      "artifact_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632"
+    },
+    {
+      "completed": true,
+      "suite": "chimera-suite-v1",
+      "passed": 5,
+      "total": 12,
+      "representation": "original-bf16",
+      "report_sha256": "c7a339341311a4c35bf5ffbe64953dacb7bc9e6f7a0612cbb97099333d4c5c2d",
+      "artifact_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632"
+    },
+    {
+      "completed": true,
+      "suite": "scribe-suite-v1",
+      "passed": 6,
+      "total": 16,
+      "representation": "original-bf16",
+      "report_sha256": "f6b382a485235701a9d131006c8e775771d17aba62f5112d2652df724e709a49",
+      "artifact_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632"
+    },
+    {
+      "completed": true,
+      "suite": "titan-suite-v1",
+      "passed": 7,
+      "total": 12,
+      "representation": "int3-general",
+      "report_sha256": "0662179d0aa01d33dc171b6eb424d42a2a13a21435b6668f4e055bbd7ca101d8",
+      "artifact_sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d"
+    },
+    {
+      "completed": true,
+      "suite": "chimera-suite-v1",
+      "passed": 2,
+      "total": 12,
+      "representation": "int3-general",
+      "report_sha256": "6ce7fd5eecaeb07e075e02479e4b694ddc017204a95618e3d960dc6672a4aa65",
+      "artifact_sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d"
+    },
+    {
+      "completed": true,
+      "suite": "scribe-suite-v1",
+      "passed": 2,
+      "total": 16,
+      "representation": "int3-general",
+      "report_sha256": "b843c786cc08ae8d39c27b13259d986e0f56e2c91c5db89acff81fa2eabe85bd",
+      "artifact_sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d"
+    },
+    {
+      "completed": true,
+      "suite": "titan-suite-v1",
+      "passed": 6,
+      "total": 12,
+      "representation": "qmr-300-general",
+      "report_sha256": "c70d3b9af419e8a30e454cf0b8fe248403b7176e093a13a9ca43d2da29b92af4",
+      "artifact_sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec"
+    },
+    {
+      "completed": true,
+      "suite": "chimera-suite-v1",
+      "passed": 4,
+      "total": 12,
+      "representation": "qmr-300-general",
+      "report_sha256": "b5d277c09799d6fe54faf1045d40669fc2154c5419641e54324566becb44b391",
+      "artifact_sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec"
+    },
+    {
+      "completed": true,
+      "suite": "scribe-suite-v1",
+      "passed": 2,
+      "total": 16,
+      "representation": "qmr-300-general",
+      "report_sha256": "6e401aaab1c2fcb597e1efc11130ded8e972a4cab7f7a9ef9d9eb5e4389830bb",
+      "artifact_sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec"
+    }
+  ],
+  "initial_representations": [
+    {
+      "artifact_sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632",
+      "id": "original-bf16"
+    },
+    {
+      "artifact_sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d",
+      "id": "int3-general"
+    },
+    {
+      "artifact_sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec",
+      "id": "qmr-300-general"
+    }
+  ]
+}

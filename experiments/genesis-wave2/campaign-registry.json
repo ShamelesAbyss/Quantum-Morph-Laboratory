@@ -1,14 +1,12 @@
 {
   "campaign": "GENESIS WAVE II DIVERGENCE",
   "baseline_commit": "8d04d8302ecc8bc71ed5997715e9bbd101b481f8",
-  "status": "Smol1700 authorized initial three-representation campaign; acquisition preflight",
+  "status": "Smol1700 measurements+HF publication verified; GitHub CI and final staging cleanup pending",
   "heavy_workloads": "strictly sequential; ten workers, six GiB free RAM floor",
   "representations": [
     "original precision",
     "INT3 general",
-    "QMR-300 general",
-    "QMR-275 general",
-    "QMR-275 LaTeX"
+    "QMR-300 general"
   ],
   "claims": [
     {
@@ -47,17 +45,19 @@
       "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
       "source_bytes": 3422777952,
       "source_sha256": "f55217be716b6a997b97b9d8d7eb6fad02e00858f5010ec24f64603c3a98a0e8",
-      "status": "claimed_before_acquisition",
+      "status": "published_verified_github_ci_cleanup_pending",
       "license": "Apache-2.0",
-      "conditional_specialization": "Canonical adaptive policy only; QMR275 LaTeX if qualified"
+      "conditional_specialization": "Canonical adaptive policy only; QMR275 LaTeX if qualified",
+      "hugging_face_revision": "c036c0f10f4623efc3d54da6c82704e21b795310",
+      "qualification_action": "skip-specialization",
+      "additional_profiles_generated": false,
+      "canonical_and_original_weights_retained": true
     }
   ],
   "queued_models": [
-    "HuggingFaceTB/SmolLM2-360M-Instruct",
-    "HuggingFaceTB/SmolLM2-1.7B-Instruct",
     "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"
   ],
-  "additional_model_weights_acquired": false,
+  "additional_model_weights_acquired": true,
   "next_model_acquisition_authorized": false,
   "application_release_authorized": false,
   "active_representations": [
@@ -75,8 +75,18 @@
     "applies_to_active_smol1700": true
   },
   "collection_totals": {
-    "repositories": 9,
-    "qmf_artifacts": 28,
-    "qmf_bytes": 66649203691
-  }
+    "qmf_bytes": 71409615633,
+    "qmf_artifacts": 31,
+    "repositories": 10
+  },
+  "queued_models_execution_authorized": false,
+  "additional_model_weights_scope": "Only separately authorized SmolLM2-1.7B; no subsequent target",
+  "historical_five_representation_profiles": [
+    "original precision",
+    "INT3 general",
+    "QMR-300 general",
+    "QMR-275 general",
+    "QMR-275 LaTeX"
+  ],
+  "conditional_specialization_policy": "experiments/genesis/policies/adaptive-specialization-v1.json"
 }

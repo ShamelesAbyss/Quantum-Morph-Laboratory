@@ -17,7 +17,7 @@
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
   <img src="assets/badges/platforms.svg" alt="Windows and Linux x64"/>
-  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="24 Verified QMF Models on Hugging Face"/></a>
+  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="31 Verified QMF Models on Hugging Face"/></a>
 </p>
 
 <p>
@@ -49,12 +49,13 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
 | **Native Desktop & CLI (`v0.11.1`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.11.1 Release Notes](docs/releases/v0.11.1.md) |
-| **Hugging Face QMF Collection (`28` Artifacts)** | Verified `24B`, `14B`, `7B`, `1.5B` (`Apache-2.0`) and Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
+| **Hugging Face QMF Collection (`31` Artifacts)** | Verified `24B`, `14B`, `7B`, `1.5B` and SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 - `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.
 
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
 - `ShamelesAbyss/SmolLM2-360M-Instruct-QMF` *(Apache-2.0)* — BF16 reference,INT3General,QMR300General; [measurements and recovery](docs/research/GENESIS_SMOL360.md).
+- `ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF` *(Apache-2.0)* — BF16 reference, INT3 General and QMR-300 General; [full results and recovery](docs/research/GENESIS_SMOL1700.md).
 - `ShamelesAbyss/LFM2.5-8B-A1B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`3.21 GiB`), `qmr-225.qmf` (`2.22 GiB`) *(collapsed `qmr-175-v2.qmf` withheld)*
 - `ShamelesAbyss/LFM3-1.7B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`671.7 MiB`), `qmr-275.qmf` (`566.7 MiB`), `qmr-250.qmf` (`515.2 MiB`) *(sub-`2.50 bpp` loop failures withheld)*
 - `ShamelesAbyss/LFM2.5-350M-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`137.6 MiB`), `qmr-300.qmf` (`126.8 MiB`), `qmr-275.qmf` (`116.2 MiB`)
@@ -81,12 +82,38 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 
 ## Scientific Highlights
 
+**SmolLM2-1.7B — verified three-representation archive (2026-12-12).**
+All 218 BF16/source tensors match exactly. Matched results on Windows 11,
+i9-14900HX, 32 GiB RAM and RTX 4070 Laptop 8 GiB / Vulkan:
+
+| Representation | Complete QMF bytes | BPP | TITAN /12 | CHIMERA /12 | SCRIBE /16 | MICRO /10 |
+|---|---:|---:|---:|---:|---:|---:|
+| Original BF16 | 3,422,990,473 | 16.001111 | 6 | 5 | 6 | 7 |
+| INT3 General | 695,676,779 | 3.252011 | 7 | 2 | 2 | 4 |
+| QMR-300 General | 641,744,690 | 2.999900 | 6 | 4 | 2 | 3 |
+
+QMR-300 is **5.3336× smaller** than original Safetensors. It has better measured
+CHIMERA and repetition stability than INT3, while INT3 has stronger numerical
+fidelity, TITAN and MICRO. Neither dominates every measured axis or establishes
+a dependable assistant. No specialization threshold qualified; no LaTeX profile
+was generated. The archive includes a preserved loader CRC failure, successful
+integrity rechecks and bounded recovery rather than concealing it.
+
+The verified collection contains **10 repositories, 31 QMF files and
+71,409,615,633 bytes**. See the [1.7B evidence and limitations](docs/research/GENESIS_SMOL1700.md),
+[three-checkpoint family study](docs/research/GENESIS_SMOLLM2_FAMILY.md) and
+[publication catalog](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives).
+Primary suites use greedy decoding, context 2048, INT8 KV, max 1024 tokens and
+10 workers; MICRO uses max 128. One run per cell; heuristic/literal proxies and
+an exploratory MICRO floor study, not a universal scaling law or intelligence score.
+
+
 **SmolLM2-360M — completed three-representation study (2026-12-12).** BF16,
 INT3 General and QMR-300 General are archived with verified raw evidence. Their
 TITAN/CHIMERA/SCRIBE scores are4/12,4/12,2/16;2/12,2/12,2/16;and1/12,1/12,2/16
 respectively. INT3 is147,894,928bytes;QMR300 is135,682,695bytes at2.999995bpp.
 Both compressed variants score0/10MICRO and remain degraded research models.
-The official collection now holds9repositories,28QMFs and66,649,203,691bytes,
+At the 360M closure, the collection held9repositories,28QMFs and66,649,203,691bytes,
 including the uncompressed BF16 reference. See the [complete matched135M/360M
 report](docs/research/GENESIS_SMOL360.md) and [publication catalog](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives).
 
@@ -100,7 +127,7 @@ See the [model catalog and publication](docs/QSYNAPSE_HF_DISCOVERY.md#published-
 [full comparisons, memory, throughput and reproduction](docs/research/GENESIS_SMOL135_LIMITED.md).
 All other Wave II model acquisitions and compression are suspended.
 
-![Matched Smol135 and Smol360 storage and frozen behavioral proxies](assets/charts/chart-genesis-smol-comparison.svg)
+![SmolLM2 family: storage, behavioral proxies and numerical perplexity](assets/charts/chart-genesis-smollm2-family.svg)
 
 
 All measurements below were recorded natively on **Intel Core i9-14900HX · 32 GB RAM · NVIDIA RTX 4070 Laptop GPU (`7.76 GiB` VRAM, Vulkan)** under deterministic greedy evaluation (`titan-suite-v1`, `n = 12`, `temperature = 0.0`, `kv = int8`, `context = 2048` unless noted). Complete BPP includes all payload codes, scales, mins, manifests, and per-blob/whole-file CRC-32 overhead.

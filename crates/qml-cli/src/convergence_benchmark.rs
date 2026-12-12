@@ -15,7 +15,8 @@ pub const NAME: &str = "convergence-suite-v1";
 pub const SPEC: &str = include_str!("../../../experiments/convergence-suite-v1.json");
 
 pub fn spec_sha256() -> String {
-    sha256_hex(SPEC.as_bytes())
+    let normalized = SPEC.replace("\r\n", "\n");
+    sha256_hex(normalized.as_bytes())
 }
 
 #[derive(Deserialize)]

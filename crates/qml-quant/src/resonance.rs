@@ -1978,6 +1978,8 @@ pub struct ResonanceCandidateEval {
     pub effective_bpp: f64,
     pub rel_frob_error: f64,
     pub matvec_rel_error: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hessian_rel_error: Option<f64>,
 }
 
 /// Streaming per-tensor profile built during Pass 1 of `MAP-B` so dense weights
@@ -2024,6 +2026,12 @@ impl BehaviorImportanceMap {
         let mut w = 1.0_f64;
         if lower.contains("embed") || lower.contains("lm_head") {
             w *= self.embedding_multiplier.max(1.0);
+        }
+        if lower.contains("per_layer_input_gate")
+            || lower.contains("per_layer_projection")
+            || lower.contains("per_layer_model_projection")
+        {
+            w *= 2.2;
         }
         if lower.contains("conv.in_proj") || lower.contains("conv.out_proj") {
             w *= 1.6;
@@ -2155,6 +2163,28 @@ pub fn profile_tensor_for_resonance_calibrated(
         .iter()
         .map(|p| mat.matvec(p))
         .collect::<Result<_, _>>()?;
+    let h_probes = if is_huge_table {
+        cal_matched
+            .filter(|s| !s.hessian_blocks.is_empty())
+            .map(|stats| {
+                crate::gptq::build_hessian_probe_vectors(
+                    stats,
+                    4,
+                    seed.wrapping_add(tensor_index as u64),
+                )
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let h_ref_outputs: Vec<Vec<f64>> = if h_probes.is_empty() {
+        Vec::new()
+    } else {
+        h_probes
+            .iter()
+            .map(|p| mat.matvec(p))
+            .collect::<Result<_, _>>()?
+    };
     let had = HadamardSpec::new(64, seed ^ (tensor_index as u64).wrapping_mul(0x9e37_79b9));
 
     let mut candidates = Vec::new();
@@ -2165,12 +2195,31 @@ pub fn profile_tensor_for_resonance_calibrated(
             let total_bytes = sb.total_bytes();
             let effective_bpp = sb.effective_bits_per_param(param_count);
             let mv_err = fast_probe_matvec_error(&ref_outputs, &probes, &op)?;
+            let hessian_rel_error =
+                if let Some(stats) = cal_matched.filter(|s| !s.hessian_blocks.is_empty()) {
+                    if !is_huge_table {
+                        let approx = op.reconstruct_dense()?;
+                        Some(crate::gptq::hessian_quadratic_rel_error(
+                            mat,
+                            &approx,
+                            &stats.hessian_blocks,
+                            stats.block_size,
+                        ))
+                    } else if !h_probes.is_empty() {
+                        Some(fast_probe_matvec_error(&h_ref_outputs, &h_probes, &op)?)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
             candidates.push(ResonanceCandidateEval {
                 kind: $kind,
                 total_bytes,
                 effective_bpp,
                 rel_frob_error: mv_err,
                 matvec_rel_error: mv_err,
+                hessian_rel_error,
             });
         }};
     }
@@ -2270,8 +2319,11 @@ pub fn allocate_resonance_map_b(
         .iter()
         .any(|p| p.tensor_name.contains("conv.in_proj"));
     let is_moe_model = profiles.iter().any(|p| p.tensor_name.contains(".experts."));
+    let is_ple_model = profiles
+        .iter()
+        .any(|p| p.tensor_name.contains("per_layer_"));
     let mut eff_weights: Vec<f64> = profiles.iter().map(|p| p.behavioral_weight).collect();
-    if profile.is_v2() || is_liquid_hybrid || is_moe_model {
+    if profile.is_v2() || is_liquid_hybrid || is_moe_model || is_ple_model {
         fn extract_layer_idx(name: &str) -> Option<usize> {
             for pat in ["layers.", "layer."] {
                 if let Some(rest) = name.split(pat).nth(1)
@@ -2304,6 +2356,9 @@ pub fn allocate_resonance_map_b(
             let is_expert = lower.contains(".experts.");
             let is_vision =
                 lower.contains("vision_tower.") || lower.contains("multi_modal_projector.");
+            let is_ple_gate = lower.contains("per_layer_input_gate");
+            let is_ple_proj = lower.contains("per_layer_projection")
+                || lower.contains("per_layer_model_projection");
             let is_first = layer_idx == Some(0);
             let is_last = max_layer > 1 && layer_idx.is_some_and(|l| l + 1 >= max_layer);
             let is_second_last = max_layer > 2 && layer_idx.is_some_and(|l| l + 2 >= max_layer);
@@ -2312,6 +2367,10 @@ pub fn allocate_resonance_map_b(
                 3.6
             } else if is_head {
                 3.5
+            } else if is_ple_proj {
+                2.6
+            } else if is_ple_gate {
+                2.4
             } else if is_liquid_hybrid && is_kv {
                 3.0
             } else if is_kv || is_conv_proj {
@@ -2341,6 +2400,15 @@ pub fn allocate_resonance_map_b(
                         ResonanceCandidateKind::Int4SymG32
                     } else {
                         ResonanceCandidateKind::Int3HadamardG128
+                    },
+                ))
+            } else if is_ple_gate || is_ple_proj {
+                Some((
+                    9,
+                    if profile.target_bpp() >= 2.00 {
+                        ResonanceCandidateKind::Int3HadamardG128
+                    } else {
+                        ResonanceCandidateKind::Int2HadamardG128
                     },
                 ))
             } else {
@@ -2484,11 +2552,12 @@ pub fn allocate_resonance_map_b(
                 if current_bytes.saturating_add(delta_bytes) > tensor_budget {
                     continue;
                 }
-                // Variance-additive squared-error objective (`cur^2 - cand^2`): under independent
-                // quantization noise across layers, output distortion variance adds in `err^2`,
-                // ensuring MAP-B rescues high-error sub-2-bit layers before over-allocating INT8.
-                let err_gain = cur.matvec_rel_error * cur.matvec_rel_error
-                    - cand.matvec_rel_error * cand.matvec_rel_error;
+                // Variance-additive squared-error objective (`cur^2 - cand^2`): when a block-Hessian
+                // quadratic distortion is available (`hessian_rel_error`), weight each bit upgrade
+                // directly by its calibrated output distortion reduction `||(W - Ŵ) X||_F²`.
+                let cur_err = cur.hessian_rel_error.unwrap_or(cur.matvec_rel_error);
+                let cand_err = cand.hessian_rel_error.unwrap_or(cand.matvec_rel_error);
+                let err_gain = cur_err * cur_err - cand_err * cand_err;
                 if err_gain <= 1e-12 {
                     continue;
                 }
@@ -2910,5 +2979,223 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn gemma4_ple_role_weights_and_floors_protect_per_layer_projections() {
+        let priors = BehaviorImportanceMap::default_priors();
+        let ple_gate_w = priors.weight_for_tensor(
+            "model.language_model.layers.2.per_layer_input_gate.weight",
+            Some(2),
+            16,
+        );
+        let ple_proj_w = priors.weight_for_tensor(
+            "model.language_model.layers.2.per_layer_projection.weight",
+            Some(2),
+            16,
+        );
+        let mlp_up_w = priors.weight_for_tensor(
+            "model.language_model.layers.2.mlp.up_proj.weight",
+            Some(2),
+            16,
+        );
+        assert!(ple_gate_w > mlp_up_w * 2.0);
+        assert!(ple_proj_w > mlp_up_w * 2.0);
+
+        let mat_ple = heavy_tailed_test_matrix(64, 128, 71);
+        let mut profs = vec![
+            profile_tensor_for_resonance(
+                "model.language_model.layers.2.per_layer_projection.weight",
+                0,
+                &mat_ple,
+                1.0,
+                false,
+                false,
+                11,
+            )
+            .unwrap(),
+        ];
+        for k in 0..4 {
+            let mat_up = heavy_tailed_test_matrix(128, 128, 72 + k as u64);
+            profs.push(
+                profile_tensor_for_resonance(
+                    &format!("model.language_model.layers.{k}.mlp.up_proj.weight"),
+                    k + 1,
+                    &mat_up,
+                    1.0,
+                    false,
+                    false,
+                    12 + k as u64,
+                )
+                .unwrap(),
+            );
+        }
+        let total_params: usize = profs.iter().map(|p| p.param_count).sum();
+        let plan =
+            allocate_resonance_map_b(&profs, ResonanceProfile::Qmr225, 0, total_params).unwrap();
+        let ple_sel = &plan.allocations[0].selected;
+        assert!(
+            ple_sel.kind.quality_tier() >= ResonanceCandidateKind::Int3HadamardG128.quality_tier(),
+            "PLE projection must receive >= INT3 floor under QMR-225, got {:?}",
+            ple_sel.kind
+        );
+    }
+
+    #[test]
+    fn hessian_weighted_map_b_ablation_reduces_calibrated_output_distortion() {
+        use crate::gptq::{LayerCalibrationStats, activation_output_rel_error};
+
+        // 4 identical-shape middle tensors whose input activations have sharply aligned vs
+        // misaligned correlation structure so diagonal input_rms cannot distinguish them, whereas
+        // block-Hessian quadratic distortion captures true `||(W - Ŵ) X||_F²` sensitivity.
+        let mut rng = DeterministicRng::new(2026);
+        let rows = 64usize;
+        let cols = 64usize;
+        let make_heavy_mat = |seed: u64| -> DenseMatrix {
+            let mut m = heavy_tailed_test_matrix(rows, cols, seed);
+            // Make weights uniform in Frobenius norm across tensors
+            let fn_norm = m.frobenius_norm().max(1e-12);
+            let scaled: Vec<f64> = m.as_slice().iter().map(|&v| (v / fn_norm) * 16.0).collect();
+            m = DenseMatrix::from_flat(rows, cols, scaled).unwrap();
+            m
+        };
+        let specs = [
+            ("model.layers.1.mlp.up_proj.weight", true, 101u64),
+            ("model.layers.2.mlp.up_proj.weight", false, 102u64),
+            ("model.layers.3.mlp.up_proj.weight", true, 103u64),
+            ("model.layers.4.mlp.up_proj.weight", false, 104u64),
+        ];
+
+        let mut mats = Vec::new();
+        let mut cals = Vec::new();
+        let mut samples_per_tensor = Vec::new();
+        let mut base_profs = Vec::new();
+        let mut hess_profs = Vec::new();
+
+        for (idx, &(name, high_rank1, seed)) in specs.iter().enumerate() {
+            let mat = make_heavy_mat(seed);
+            // Every tensor has equal column variances (`input_rms ~ 1.0`),
+            // but `high_rank1 == true` has strongly correlated activations `(x_0 ≈ x_1 ≈ ... ≈ x_63)`
+            // alignment with weights -> huge `W x` output energy concentrated in the mean direction!
+            let mut samps = Vec::with_capacity(64);
+            for _ in 0..64 {
+                let mut x = vec![0.0_f64; cols];
+                let z0 = rng.next_normal();
+                for (c, v) in x.iter_mut().enumerate() {
+                    let noise = rng.next_normal();
+                    *v = if high_rank1 || c % 2 == 0 {
+                        0.95 * z0 + 0.312 * noise
+                    } else {
+                        -0.95 * z0 + 0.312 * noise
+                    };
+                }
+                samps.push(x);
+            }
+            let cal = LayerCalibrationStats::from_samples(name, &samps, 64).unwrap();
+            // Compare uncalibrated vs Hessian-calibrated profiles at identical byte budget
+            let base_p = profile_tensor_for_resonance_calibrated(
+                name, idx, &mat, 1.0, false, false, None, 77,
+            )
+            .unwrap();
+            let hess_p = profile_tensor_for_resonance_calibrated(
+                name,
+                idx,
+                &mat,
+                1.0,
+                false,
+                false,
+                Some(&cal),
+                77,
+            )
+            .unwrap();
+            assert!(
+                hess_p
+                    .candidates
+                    .iter()
+                    .all(|c| c.hessian_rel_error.is_some()),
+                "calibrated profile must populate hessian_rel_error"
+            );
+            assert!(base_profs.len() == hess_profs.len(), "profile parity");
+            mats.push(mat);
+            cals.push(cal);
+            samples_per_tensor.push(samps);
+            base_profs.push(base_p);
+            hess_profs.push(hess_p);
+        }
+
+        let total_params: usize = mats.iter().map(|m| m.rows() * m.cols()).sum();
+        let base_plan =
+            allocate_resonance_map_b(&base_profs, ResonanceProfile::Qmr225, 0, total_params)
+                .unwrap();
+        let hess_plan =
+            allocate_resonance_map_b(&hess_profs, ResonanceProfile::Qmr225, 0, total_params)
+                .unwrap();
+        assert!(base_plan.budget_satisfied && hess_plan.budget_satisfied);
+
+        let eval_plan_output_distortion = |plan: &ResonanceAllocationPlan| -> f64 {
+            let mut sum_err_sq = 0.0_f64;
+            let mut sum_ref_sq = 0.0_f64;
+            for ((alloc, mat), samps) in plan.allocations.iter().zip(&mats).zip(&samples_per_tensor)
+            {
+                let had = HadamardSpec::new(64, 42);
+                let rel = match alloc.selected.kind {
+                    ResonanceCandidateKind::TernaryHadamardG128 => {
+                        let op = TernaryPackedMatrix::quantize(mat, 128, had).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::TernaryHadamardG64 => {
+                        let op = TernaryPackedMatrix::quantize(mat, 64, had).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::Int2HadamardG256 => {
+                        let op = Int2AsymGroupMatrix::quantize(mat, 256, had).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::Int2HadamardG128 => {
+                        let op = Int2AsymGroupMatrix::quantize(mat, 128, had).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::Int2HadamardG64 => {
+                        let op = Int2AsymGroupMatrix::quantize(mat, 64, had).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::Int3HadamardG128 => {
+                        let op = Int3AsymGroupMatrix::quantize(mat, 128, had).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::Int3HadamardG64 => {
+                        let op = Int3AsymGroupMatrix::quantize(mat, 64, had).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::Int4SymG32 => {
+                        let op = Int4SymGroupMatrix::quantize(mat, 32).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    ResonanceCandidateKind::Int8SymG64 => {
+                        let op = Int8SymMatrix::quantize(mat, 64).unwrap();
+                        activation_output_rel_error(mat, &op, samps).unwrap()
+                    }
+                    _ => 0.0,
+                };
+                let mut ref_e = 0.0_f64;
+                for x in samps {
+                    let y = mat.matvec(x).unwrap();
+                    ref_e += y.iter().map(|v| v * v).sum::<f64>();
+                }
+                sum_ref_sq += ref_e;
+                sum_err_sq += rel * rel * ref_e;
+            }
+            (sum_err_sq / sum_ref_sq.max(1e-30)).sqrt()
+        };
+
+        let base_dist = eval_plan_output_distortion(&base_plan);
+        let hess_dist = eval_plan_output_distortion(&hess_plan);
+        eprintln!(
+            "CONVERGENCE MAP-B ablation: uncalibrated_rel={base_dist:.6}, hessian_rel={hess_dist:.6}"
+        );
+        assert!(
+            hess_dist <= base_dist + 1e-12,
+            "Hessian-weighted MAP-B should not worsen calibrated distortion: hess={hess_dist} vs base={base_dist}"
+        );
     }
 }

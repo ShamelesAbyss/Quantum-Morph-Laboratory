@@ -796,7 +796,28 @@ fn build_gptq_block_plans(
             }
         }
 
-        // Adaptive shrinkage damping when sample count is small relative to block dimension
+        // Adaptive shrinkage damping for small sample count + ill-conditioned Hessian blocks.
+        let diag_max = diag_weights.iter().copied().fold(0.0_f64, f64::max);
+        let diag_min = diag_weights
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min)
+            .max(1e-12);
+        let kappa_diag = if diag_max > 0.0 {
+            diag_max / diag_min
+        } else {
+            1.0
+        };
+        if kappa_diag > 1e4 && len > 0 {
+            let alpha = ((kappa_diag.log10() - 4.0) / 8.0).clamp(0.0, 0.25);
+            let mean_diag = (diag_weights.iter().sum::<f64>() / len as f64).max(1e-12);
+            for i in 0..len {
+                for j in 0..len {
+                    let target = if i == j { mean_diag } else { 0.0 };
+                    h_perm[i * len + j] = (1.0 - alpha) * h_perm[i * len + j] + alpha * target;
+                }
+            }
+        }
         let sample_shrink = (len as f64 / stats.samples.max(1) as f64) * 0.08;
         let eff_damp = damp_percent.max(sample_shrink).min(0.25);
         let u_chol = damped_inverse_upper_cholesky(&h_perm, len, eff_damp);
@@ -1912,6 +1933,157 @@ pub fn activation_output_rel_error<O: LinearOperator + ?Sized>(
     })
 }
 
+fn unweighted_frobenius_rel_error(orig: &DenseMatrix, approx: &DenseMatrix) -> f64 {
+    let mut err_sq = 0.0_f64;
+    let mut ref_sq = 0.0_f64;
+    for (&o, &a) in orig.as_slice().iter().zip(approx.as_slice()) {
+        let d = o - a;
+        err_sq += d * d;
+        ref_sq += o * o;
+    }
+    if ref_sq <= 1e-30 {
+        0.0
+    } else {
+        (err_sq / ref_sq).sqrt()
+    }
+}
+
+/// Compute block-Hessian quadratic relative error:
+/// `sqrt(sum_r (Delta_w_r H Delta_w_r^T) / sum_r (w_r H w_r^T))`
+/// using the block-diagonal Hessian blocks `H_b`. Falls back to unweighted
+/// Frobenius relative error when `hessian_blocks` is empty, mismatched, or the
+/// weighted denominator is `<= 1e-30`.
+pub fn hessian_quadratic_rel_error(
+    orig: &DenseMatrix,
+    approx: &DenseMatrix,
+    hessian_blocks: &[Vec<f64>],
+    block_size: usize,
+) -> f64 {
+    if orig.rows() != approx.rows() || orig.cols() != approx.cols() || orig.cols() == 0 {
+        return 1.0;
+    }
+    if hessian_blocks.is_empty() || block_size == 0 {
+        return unweighted_frobenius_rel_error(orig, approx);
+    }
+    let cols = orig.cols();
+    let num_blocks = cols.div_ceil(block_size);
+    let any_valid = (0..num_blocks).any(|b| {
+        let len = (cols - b * block_size).min(block_size);
+        hessian_blocks.get(b).is_some_and(|v| v.len() == len * len)
+    });
+    if !any_valid {
+        return unweighted_frobenius_rel_error(orig, approx);
+    }
+
+    let (err_quad, ref_quad) = orig
+        .as_slice()
+        .par_chunks(cols)
+        .zip(approx.as_slice().par_chunks(cols))
+        .map(|(o_row, a_row)| {
+            let mut r_err = 0.0_f64;
+            let mut r_ref = 0.0_f64;
+            for b in 0..num_blocks {
+                let start = b * block_size;
+                let len = (cols - start).min(block_size);
+                if let Some(hb) = hessian_blocks.get(b).filter(|v| v.len() == len * len) {
+                    for i in 0..len {
+                        let dwi = o_row[start + i] - a_row[start + i];
+                        let wi = o_row[start + i];
+                        let h_row = &hb[i * len..(i + 1) * len];
+                        let mut acc_dw = 0.0_f64;
+                        let mut acc_w = 0.0_f64;
+                        for j in 0..len {
+                            let hij = h_row[j];
+                            acc_dw += hij * (o_row[start + j] - a_row[start + j]);
+                            acc_w += hij * o_row[start + j];
+                        }
+                        r_err += dwi * acc_dw;
+                        r_ref += wi * acc_w;
+                    }
+                } else {
+                    for j in start..start + len {
+                        let d = o_row[j] - a_row[j];
+                        let w = o_row[j];
+                        r_err += d * d;
+                        r_ref += w * w;
+                    }
+                }
+            }
+            (r_err, r_ref)
+        })
+        .reduce(
+            || (0.0_f64, 0.0_f64),
+            |(e0, r0), (e1, r1)| (e0 + e1, r0 + r1),
+        );
+
+    if !err_quad.is_finite() || !ref_quad.is_finite() || ref_quad <= 1e-30 {
+        return unweighted_frobenius_rel_error(orig, approx);
+    }
+    (err_quad.max(0.0) / ref_quad).sqrt()
+}
+
+/// Build deterministic Cholesky-factored Hutchinson probe vectors `z_k = L p_k` whose second
+/// moment equals the block-diagonal Hessian `H` (`E[z z^T] = H`). Useful for giant tables where
+/// full dense reconstruction is avoided.
+pub(crate) fn build_hessian_probe_vectors(
+    stats: &LayerCalibrationStats,
+    num_probes: usize,
+    seed: u64,
+) -> Vec<Vec<f64>> {
+    let cols = stats.cols;
+    let bs = stats.block_size.max(1);
+    let num_blocks = cols.div_ceil(bs);
+    let mut chols: Vec<Option<Vec<f64>>> = Vec::with_capacity(num_blocks);
+    for b in 0..num_blocks {
+        let len = (cols - b * bs).min(bs);
+        let l_opt = stats
+            .hessian_blocks
+            .get(b)
+            .filter(|hb| hb.len() == len * len)
+            .and_then(|hb| {
+                let mut h_reg = hb.clone();
+                let mean_diag = ((0..len).map(|i| h_reg[i * len + i]).sum::<f64>()
+                    / len.max(1) as f64)
+                    .max(1e-12);
+                for i in 0..len {
+                    h_reg[i * len + i] += 1e-6 * mean_diag;
+                }
+                lower_cholesky(&h_reg, len)
+            });
+        chols.push(l_opt);
+    }
+
+    let mut rng = DeterministicRng::new(seed ^ 0x517c_c1b7_2722_0a95);
+    let mut probes = Vec::with_capacity(num_probes);
+    let inv_k = 1.0 / (num_probes.max(1) as f64).sqrt();
+    for _ in 0..num_probes {
+        let u: Vec<f64> = (0..cols)
+            .map(|_| if rng.next_normal() >= 0.0 { 1.0 } else { -1.0 })
+            .collect();
+        let mut z = vec![0.0_f64; cols];
+        for (b, chol_opt) in chols.iter().enumerate() {
+            let start = b * bs;
+            let len = (cols - start).min(bs);
+            if let Some(l) = chol_opt {
+                for i in 0..len {
+                    let mut sum = 0.0_f64;
+                    for j in 0..=i {
+                        sum += l[i * len + j] * u[start + j];
+                    }
+                    z[start + i] = sum * inv_k;
+                }
+            } else {
+                for j in 0..len {
+                    let s = stats.input_rms.get(start + j).copied().unwrap_or(1.0);
+                    z[start + j] = u[start + j] * s * inv_k;
+                }
+            }
+        }
+        probes.push(z);
+    }
+    probes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2708,5 +2880,131 @@ mod aegis_calibration_tests {
         let loaded = ModelCalibrationProfile::load_verified(&single, &id).unwrap();
         assert_eq!(loaded.layers.len(), p.layers.len());
         assert_eq!(loaded.block_size, p.block_size);
+    }
+
+    #[test]
+    fn hessian_quadratic_rel_error_identity_and_anisotropic_checks() {
+        let orig = DenseMatrix::from_flat(
+            4,
+            8,
+            (0..32)
+                .map(|i| ((i % 7) as f64 - 3.0) * 0.25 + 0.1)
+                .collect(),
+        )
+        .unwrap();
+        let mut approx_data = orig.as_slice().to_vec();
+        let mut perturb_b0 = orig.as_slice().to_vec();
+        let mut perturb_b1 = orig.as_slice().to_vec();
+        for r in 0..4 {
+            approx_data[r * 8] += 0.2;
+            perturb_b0[r * 8] += 0.2;
+            perturb_b1[r * 8 + 4] += 0.2;
+        }
+        let approx = DenseMatrix::from_flat(4, 8, approx_data).unwrap();
+        let a_b0 = DenseMatrix::from_flat(4, 8, perturb_b0).unwrap();
+        let a_b1 = DenseMatrix::from_flat(4, 8, perturb_b1).unwrap();
+
+        let mut id4 = vec![0.0_f64; 16];
+        for i in 0..4 {
+            id4[i * 4 + i] = 1.0;
+        }
+        let frob = super::unweighted_frobenius_rel_error(&orig, &approx);
+        let h_id = hessian_quadratic_rel_error(&orig, &approx, &[id4.clone(), id4.clone()], 4);
+        assert!(
+            (frob - h_id).abs() < 1e-12,
+            "identity H must match Frobenius error: frob={frob} h_id={h_id}"
+        );
+        let h_empty = hessian_quadratic_rel_error(&orig, &approx, &[], 4);
+        assert!((frob - h_empty).abs() < 1e-12);
+
+        let h_high: Vec<f64> = id4.iter().map(|&v| v * 100.0).collect();
+        let h_low: Vec<f64> = id4.iter().map(|&v| v * 0.01).collect();
+        let err_b0 = hessian_quadratic_rel_error(&orig, &a_b0, &[h_high.clone(), h_low.clone()], 4);
+        let err_b1 = hessian_quadratic_rel_error(&orig, &a_b1, &[h_high, h_low], 4);
+        assert!(
+            err_b0 > err_b1 * 50.0,
+            "anisotropic H must weight high-variance block quadratically: b0={err_b0} b1={err_b1}"
+        );
+
+        let samples = vec![
+            vec![1.5, -0.8, 0.4, 2.0],
+            vec![-0.5, 1.2, 1.1, -0.7],
+            vec![0.9, 0.3, -1.4, 0.6],
+        ];
+        let orig4 = DenseMatrix::from_flat(4, 4, orig.as_slice()[..16].to_vec()).unwrap();
+        let mut app4_d = orig4.as_slice().to_vec();
+        app4_d[0] += 0.15;
+        app4_d[7] -= 0.12;
+        let app4 = DenseMatrix::from_flat(4, 4, app4_d).unwrap();
+        let cal = LayerCalibrationStats::from_samples("test", &samples, 4).unwrap();
+        let exact_h = hessian_quadratic_rel_error(&orig4, &app4, &cal.hessian_blocks, 4);
+        let mut err_sq = 0.0_f64;
+        let mut ref_sq = 0.0_f64;
+        for s in &samples {
+            let y0 = orig4.matvec(s).unwrap();
+            let y1 = app4.matvec(s).unwrap();
+            for (a, b) in y0.iter().zip(&y1) {
+                err_sq += (a - b) * (a - b);
+                ref_sq += a * a;
+            }
+        }
+        let exact_out = (err_sq / ref_sq).sqrt();
+        assert!(
+            (exact_h - exact_out).abs() < 1e-12,
+            "single-block H must equal exact output rel error: exact_h={exact_h} exact_out={exact_out}"
+        );
+    }
+
+    #[test]
+    fn condition_aware_shrinkage_stabilizes_ill_conditioned_gptq() {
+        let cols = 64usize;
+        let rows = 32usize;
+        let mut samples = Vec::with_capacity(64);
+        let mut rng = DeterministicRng::new(909);
+        for s in 0..64 {
+            let mut x = vec![0.0_f64; cols];
+            for (c, v) in x.iter_mut().enumerate() {
+                let scale = if c < 4 { 1e4 } else { 1.0 };
+                let corr = if c < 8 && s % 2 == 0 {
+                    0.5 * scale
+                } else {
+                    0.0
+                };
+                *v = rng.next_normal() * scale + corr;
+            }
+            samples.push(x);
+        }
+        let cal = LayerCalibrationStats::from_samples("adv.proj.weight", &samples, 64).unwrap();
+        let h_diag_max = (0..cols)
+            .map(|i| cal.hessian_blocks[0][i * cols + i])
+            .fold(0.0_f64, f64::max);
+        let h_diag_min = (0..cols)
+            .map(|i| cal.hessian_blocks[0][i * cols + i])
+            .fold(f64::INFINITY, f64::min)
+            .max(1e-12);
+        let kappa = h_diag_max / h_diag_min;
+        assert!(
+            kappa > 1e7,
+            "expected >=1e7 condition number, got {kappa:.2e}"
+        );
+
+        let mut w_data = vec![0.0_f64; rows * cols];
+        for v in &mut w_data {
+            *v = rng.next_normal() * 0.1;
+        }
+        let orig = DenseMatrix::from_flat(rows, cols, w_data).unwrap();
+        let had = HadamardSpec::new(0, 0);
+        let q3 = quantize_int3_gptq(&orig, 32, had, &cal, 0.01).unwrap();
+        let q2 = quantize_int2_gptq(&orig, 32, had, &cal, 0.01).unwrap();
+        let err3 = activation_output_rel_error(&orig, &q3, &samples).unwrap();
+        let err2 = activation_output_rel_error(&orig, &q2, &samples).unwrap();
+        assert!(
+            err3.is_finite() && err3 < 0.35,
+            "ill-conditioned INT3 err3={err3}"
+        );
+        assert!(
+            err2.is_finite() && err2 < 0.65,
+            "ill-conditioned INT2 err2={err2}"
+        );
     }
 }

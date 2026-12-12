@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "Write one short sentence about a cat.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite one short sentence about a cat.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 29,
+  "generated_tokens": 128,
+  "generated_text": "The cat, a playful and mischievous creature, has been on the loose and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has been on the loose, and has",
+  "tokens_per_second": 7.977878837834965,
+  "elapsed_ms": 16044.365,
+  "fidelity": null
+}

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-latex.qmf",
+  "prompt": "In one short sentence, explain why people drink water.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nIn one short sentence, explain why people drink water.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 32,
+  "generated_tokens": 1,
+  "generated_text": "",
+  "tokens_per_second": 0.6535127617972124,
+  "elapsed_ms": 1530.192,
+  "fidelity": null
+}

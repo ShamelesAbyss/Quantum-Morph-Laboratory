@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-latex.qmf",
+  "prompt": "All cats are animals. Milo is a cat. Is Milo an animal? Reply exactly yes or no, in lowercase.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nAll cats are animals. Milo is a cat. Is Milo an animal? Reply exactly yes or no, in lowercase.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 48,
+  "generated_tokens": 128,
+  "generated_text": "Provide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\nProvide exact exact\n\n\nProvide exact exact\n\n\nProvide exact exact\n\n\nProvide exact exact\n\n\nProvide exact exact\n\n\nProvide exact exact\n\n\nProvide exact exact\n\n\n\nProvide exact exact\n\n\n\nProvide exact exact\n\n\n\nProvide exact exact\n\n\n\nProvide exact exact\n\n\n\nProvide exact exact\n\n\n\nProvide exact exact\n\n",
+  "tokens_per_second": 8.338917041782208,
+  "elapsed_ms": 15349.715,
+  "fidelity": null
+}

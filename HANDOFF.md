@@ -1,3 +1,51 @@
+## Limited GENESIS closure — Smol135 QMR-300 published; STOP
+
+The owner suspended the broader Wave II assignment. Latest main was fast-forwarded
+through01b19b1, preserving Ashlan's537434a dependency repair and all release work.
+No dependency, version, release workflow or application implementation was changed
+for this closure. No new application release was created.
+
+QMR-300 General was already complete and reused without recompression or benchmark
+reruns:50,442,044bytes;2.999935531357215bpp;5.334053x smaller than269,060,552-byte
+original source;SHA256477208e5528975885ba28149087e7e1171a6b61acd3ad1f6ee28a96709f05686.
+TITAN0/12,CHIMERA0/12,SCRIBE0/16, held-out PPL39.513652/control17.341353.
+This is a negative research deliverable, not a dependable assistant recommendation.
+All five existing comparisons,80rawSCRIBE outputs,60MICRO outputs, calibration,
+sampled diagnostics and source identity remain preserved. Original/control272tensor
+exact precision verification was reused. The evidence regression checks all five
+SCRIBE reports/raw bytes and the single published artifact identity/scores.
+
+Public HF repository:ShamelesAbyss/SmolLM2-135M-Instruct-QMF.
+Final revision:f18100298c36b708fac07c68d3f3eb35e742736a.
+One full anonymous artifact readback and483full metadata readbacks passed; official
+collection membership passed. Collection totals8repositories/25QMFs/65,641,810,657bytes;
+all prior archive digests preserved. Recovery/config/tokenizer/licenses/checksums,
+raw findings and native QML loading commands are published. Other weights remain
+unpublished. See docs/research/GENESIS_SMOL135_LIMITED.md and the limited evidence
+directory for exact results, observed memory/performance, publication and cleanup.
+
+Three hash-verified redundant copies of publishedQMR300 were removed only after
+remote verification, reclaiming151,326,132bytes. CanonicalQMR300, original model,
+calibration/checkpoints, unpublishedINT3/QMR275variants and all unique/failed evidence
+remain. Cfree171,363,287,040bytes;Dfree553,499,340,800bytes at cleanup. Filesystem
+free-space deltas include independent writes; reclaimed bytes are exact file sizes.
+Both memorials match01b19b1 byte-for-byte; tailSHA256
+532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b.
+
+Local frozen protocol self-tests passed; five evidence tests,6policy tests and
+11release-contract tests passed. Formatting and locked focused strict Clippy passed.
+Remote CI verification follows this research commit. No full locked workspace dependency rebuild
+is needed for a documentation/evidence-test-only change; the dependency repair and
+release already passed full locked CI. No dependency modifications were made here.
+
+CONTINUATION IS SUSPENDED. No QML campaign/native job is active. The old continuation
+and publication coordinator have exited and are not relaunched; their future-model
+queues are not authorization. OnlySmol135source was acquired. Smol360,Smol1.7B and
+DeepSeek7B remain unacquired. Existing D-only scratch/audit contains durable state,
+originals, caches and resumable artifacts; consult the limited-directive handoff
+before any future command. Explicit owner authorization is required to resume.
+Application release management remains with Ashlan.
+
 ## v0.11.1 Divergence release checkpoint
 
 Published December 11, 2026, as the latest stable native GitHub Release.

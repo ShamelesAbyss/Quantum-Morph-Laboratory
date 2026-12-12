@@ -1,0 +1,17 @@
+The Python statement "print(2 + 3) will print the sum of the two numbers.
+
+Here is the Python code:
+
+```
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)
+print(2 + 3)

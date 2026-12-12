@@ -1,0 +1,1 @@
+Write exactly these three lowercase color names, one per line, in this order: red, blue, green. No bullets or other text.

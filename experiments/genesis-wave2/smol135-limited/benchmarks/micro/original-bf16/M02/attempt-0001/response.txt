@@ -1,0 +1,6 @@
+To find the sum of 2 and 3, we need to follow these steps:
+
+1. Add the two numbers: 2 + 3 = 5
+2. Add the result to the original number: 5 + 3 = 8
+
+So, the sum of 2 and 3 is 8.

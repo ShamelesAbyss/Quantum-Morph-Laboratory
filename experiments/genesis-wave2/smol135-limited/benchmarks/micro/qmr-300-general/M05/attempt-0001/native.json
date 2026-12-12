@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-300-general.qmf",
+  "prompt": "All cats are animals. Milo is a cat. Is Milo an animal? Reply exactly yes or no, in lowercase.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nAll cats are animals. Milo is a cat. Is Milo an animal? Reply exactly yes or no, in lowercase.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 48,
+  "generated_tokens": 128,
+  "generated_text": "Milo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo is a cat. Is Milo an animal?\n\nMilo",
+  "tokens_per_second": 9.025246576082335,
+  "elapsed_ms": 14182.438,
+  "fidelity": null
+}

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "What is 9 - 4? Reply with only the integer.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is 9 - 4? Reply with only the integer.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 128,
+  "generated_text": "12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n12:\n",
+  "tokens_per_second": 3.2105794210437377,
+  "elapsed_ms": 39868.193,
+  "fidelity": null
+}

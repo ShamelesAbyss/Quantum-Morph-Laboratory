@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-general.qmf",
+  "prompt": "Copy exactly this word and output nothing else: cat",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nCopy exactly this word and output nothing else: cat<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 31,
+  "generated_tokens": 128,
+  "generated_text": "You are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are a helpful AI assistant. You can not help you.\nYou are",
+  "tokens_per_second": 9.914476025751302,
+  "elapsed_ms": 12910.415,
+  "fidelity": null
+}

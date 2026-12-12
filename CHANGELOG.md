@@ -1,3 +1,11 @@
+## Research archive — Smol135 limited closure (December 11, 2026)
+
+Published the existing QMR-300 General negative result with source provenance,
+frozen comparisons, raw evidence and observed memory/throughput. Added an offline
+evidence-integrity guard, comparative storage chart and verified archive/cleanup
+records. Broader GENESIS execution is suspended; no application release/version
+change. See docs/research/GENESIS_SMOL135_LIMITED.md.
+
 # Changelog
 
 ## v0.11.1 | Divergence (2026-12-11)

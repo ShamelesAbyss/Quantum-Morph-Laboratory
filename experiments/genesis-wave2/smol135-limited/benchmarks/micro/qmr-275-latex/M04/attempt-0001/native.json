@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-latex.qmf",
+  "prompt": "What is the opposite of cold? Reply with only the lowercase word.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is the opposite of cold? Reply with only the lowercase word.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 8,
+  "generated_text": "You are a helpful AI assistant.",
+  "tokens_per_second": 2.9767098500445206,
+  "elapsed_ms": 2687.531,
+  "fidelity": null
+}

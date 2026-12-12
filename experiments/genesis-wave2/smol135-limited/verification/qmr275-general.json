@@ -1,0 +1,13 @@
+{
+  "bytes": 46238373,
+  "format": "qml-publication-review-v1",
+  "license_review": "required",
+  "model_card": "operator must review limitations and provenance",
+  "operator_approval": "required before publication",
+  "qmf_sha256": "d4cebb1b6f5350a164099b83c6cd0d5a2e7627cd7c4c8f5e98815bf81e759f45",
+  "qml_version": "0.11.0",
+  "quality_evidence": "not supplied",
+  "source_revision": "operator must supply",
+  "upload": "not performed",
+  "whole_file_crc32": "verified"
+}

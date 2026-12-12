@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-general.qmf",
+  "prompt": "What is the opposite of cold? Reply with only the lowercase word.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is the opposite of cold? Reply with only the lowercase word.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 128,
+  "generated_text": "You are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\nYou are a helpful AI assistant.\n",
+  "tokens_per_second": 8.881720600221128,
+  "elapsed_ms": 14411.622,
+  "fidelity": null
+}

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "Write exactly these three lowercase color names, one per line, in this order: red, blue, green. No bullets or other text.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite exactly these three lowercase color names, one per line, in this order: red, blue, green. No bullets or other text.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 49,
+  "generated_tokens": 34,
+  "generated_text": "Here are three lowercase color names in this order:\n\nred, blue, green\n\nThis is the order in which the colors are written in the text.",
+  "tokens_per_second": 6.7892865058937,
+  "elapsed_ms": 5007.89,
+  "fidelity": null
+}

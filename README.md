@@ -49,7 +49,7 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
 | **Native Desktop & CLI (`v0.11.1`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.11.1 Release Notes](docs/releases/v0.11.1.md) |
-| **Hugging Face QMF Collection (`24` Artifacts)** | Verified `24B`, `14B`, `7B`, `1.5B` (`Apache-2.0`) and Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
+| **Hugging Face QMF Collection (`25` Artifacts)** | Verified `24B`, `14B`, `7B`, `1.5B` (`Apache-2.0`) and Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 - `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.
 
@@ -79,6 +79,18 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
 ## Scientific Highlights
+
+**Wave II limited research closure — SmolLM2-135M QMR-300.** The single published
+QMF is50,442,044bytes (2.999936bpp;5.334x smaller than original Safetensors).
+TITAN0/12, CHIMERA0/12 and SCRIBE0/16 show substantial degradation; this is an
+archived negative research result, not a recommended assistant. Original control:
+1/12,2/12,0/16. The collection now holds8repositories/25QMFs/65,641,810,657bytes.
+See the [model catalog and publication](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives),
+[full comparisons, memory, throughput and reproduction](docs/research/GENESIS_SMOL135_LIMITED.md).
+All other Wave II model acquisitions and compression are suspended.
+
+![Smol135 measured storage, not quality](assets/charts/chart-genesis-smol135.svg)
+
 
 All measurements below were recorded natively on **Intel Core i9-14900HX · 32 GB RAM · NVIDIA RTX 4070 Laptop GPU (`7.76 GiB` VRAM, Vulkan)** under deterministic greedy evaluation (`titan-suite-v1`, `n = 12`, `temperature = 0.0`, `kv = int8`, `context = 2048` unless noted). Complete BPP includes all payload codes, scales, mins, manifests, and per-blob/whole-file CRC-32 overhead.
 
@@ -117,14 +129,14 @@ TeX compilation was established. Historical native measurements remain intact.
 
 All four verified compressed artifacts are published in the native
 [model repository](docs/QSYNAPSE_HF_DISCOVERY.md).
-The official collection now contains seven model repositories, 24 QMF artifacts
+At the December10 closure, the official collection contained seven model repositories,24 QMF artifacts
 and exactly 65,591,368,613 QMF bytes; all prior twenty digests are unchanged.
 Exact sizes, hashes, numerical ratios, raw reports, checker counterexamples and
 compiled probes are in experiments/genesis/coder15. No new application release
 or application implementation change was required. Four evidence integration
 guards passed full Windows/Linux CI on d1d6933 (run 48654795236).
 
-Continuation is PAUSED. The next candidate is Qwen3-4B-Instruct-2507, metadata only,
+That December10 continuation was paused; its then-planned candidate was Qwen3-4B-Instruct-2507, metadata only,
 subject to explicit owner authorization and compatibility/resource preflight.
 Do not acquire it or start another campaign. Future mathematical and engineering
 requests are recorded in docs/research/PROJECT_AXIOM_INVESTIGATIONS.md.

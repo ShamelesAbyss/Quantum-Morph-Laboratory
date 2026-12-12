@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-latex.qmf",
+  "prompt": "Write one short sentence about a cat.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite one short sentence about a cat.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 29,
+  "generated_tokens": 1,
+  "generated_text": "",
+  "tokens_per_second": 0.6147282747343605,
+  "elapsed_ms": 1626.735,
+  "fidelity": null
+}

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-latex.qmf",
+  "prompt": "What is 2 + 3? Reply with only the integer.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is 2 + 3? Reply with only the integer.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 128,
+  "generated_text": "What is 2 + 3? Reply with the integer.\n\nWhat is 2 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is 3 + 3?\n\nWhat is",
+  "tokens_per_second": 8.30937247878708,
+  "elapsed_ms": 15404.292,
+  "fidelity": null
+}

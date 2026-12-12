@@ -1,0 +1,31 @@
+{
+  "suite": "divergence-micro-v1",
+  "study_design": "Post-hoc exploratory secondary suite selected after SmolLM2-135M BF16 scored TITAN 1/12, CHIMERA 2/12 and SCRIBE 0/16. Not a fresh confirmatory holdout or a replacement for any primary suite.",
+  "source_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "source_revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+  "source_provenance_sha256": "dd117b1b53fbee410f1403344ab867a57ccf3b975a0f7c42d0d3479714540141",
+  "source_checkpoint_sha256": "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c",
+  "source_checkpoint_bytes": 269060552,
+  "representation": "original-bf16",
+  "qmf_sha256": "3578a15246142c44d1047ee7a9b2cd3a5622dd242a856d467b21ea24f91171e6",
+  "qmf_bytes": 269145551,
+  "settings": {
+    "suite_sha256": "e714dd1b6c1e5157e6d69b2a9638bda90d0a74f2d6baa923a5926e263f2b6089",
+    "runner_sha256": "0940f2f56beb72cf12bd601ae27463469f4b1eb4a69d8f1eddee813db3254964",
+    "executable_sha256": "ab0af5f5491a5de302b9b4eb46c7b8304f73569ea8c55e49bf728ce7da966344",
+    "config_sha256": "8ca0f0732fe95ef4cd3e7e658fb7cf9cd2d73fe745fc29212143e15b40f44190",
+    "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+    "backend": "gpu-hybrid",
+    "kv_cache": "int8",
+    "temperature": 0,
+    "native_seed": 42,
+    "max_generated_tokens": 128,
+    "required_config_context": 2048,
+    "chat": true,
+    "rayon_threads": 10,
+    "logical_cpu_affinity_mask": 1023,
+    "minimum_free_ram_bytes": 6442450944,
+    "powershell_version": "7.7.0",
+    "legacy_completion_policy_enabled": true
+  }
+}

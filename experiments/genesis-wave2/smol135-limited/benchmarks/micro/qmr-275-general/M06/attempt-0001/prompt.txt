@@ -1,0 +1,1 @@
+Return one JSON object with exactly one key named ok whose value is true. No other text.

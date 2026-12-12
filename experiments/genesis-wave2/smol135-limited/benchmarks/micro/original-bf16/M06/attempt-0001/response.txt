@@ -1,0 +1,24 @@
+Here's a Python function that returns a JSON object with exactly one key named "ok" whose value is true:
+
+```python
+import json
+
+def return_json_object(json_data):
+    return json.dumps(json_data)
+
+# Example usage:
+json_data = {
+    "ok": True
+}
+
+json_object = return_json_object(json_data)
+print(json_object)
+```
+
+When you run this code, it will output:
+
+```python
+{
+    "ok": True
+}
+```

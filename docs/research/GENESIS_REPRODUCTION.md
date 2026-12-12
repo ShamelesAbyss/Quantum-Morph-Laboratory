@@ -1,3 +1,5 @@
+SmolLM2-135M limited WAVE II reproduction is documented in [the frozen campaign record](GENESIS_SMOL135_LIMITED.md). This is instructions for explicit future reproduction, not authorization to restart acquisition/compression.
+
 # GENESIS reproducibility and continuation
 
 The current campaign is complete and paused. These commands document reproduction;

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-300-general.qmf",
+  "prompt": "What is the opposite of cold? Reply with only the lowercase word.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is the opposite of cold? Reply with only the lowercase word.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 128,
+  "generated_text": "The opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\nThe opposite of cold is:\n\n",
+  "tokens_per_second": 9.092592641265325,
+  "elapsed_ms": 14077.393,
+  "fidelity": null
+}

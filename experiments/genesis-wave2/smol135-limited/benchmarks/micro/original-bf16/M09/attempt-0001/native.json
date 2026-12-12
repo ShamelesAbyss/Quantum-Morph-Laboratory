@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "Continue the alphabet sequence A, B, C. Reply with only the next uppercase letter.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nContinue the alphabet sequence A, B, C. Reply with only the next uppercase letter.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 41,
+  "generated_tokens": 6,
+  "generated_text": "A, B, C",
+  "tokens_per_second": 2.594028114941386,
+  "elapsed_ms": 2313.005,
+  "fidelity": null
+}

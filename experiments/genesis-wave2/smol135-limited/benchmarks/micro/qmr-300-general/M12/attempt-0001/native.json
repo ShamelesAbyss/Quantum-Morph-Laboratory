@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-300-general.qmf",
+  "prompt": "In one short sentence, explain why people drink water.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nIn one short sentence, explain why people drink water.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 32,
+  "generated_tokens": 128,
+  "generated_text": "People drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because they drink water because",
+  "tokens_per_second": 9.628841268250792,
+  "elapsed_ms": 13293.396,
+  "fidelity": null
+}

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "What is the opposite of cold? Reply with only the lowercase word.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is the opposite of cold? Reply with only the lowercase word.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 8,
+  "generated_text": "The opposite of cold is warm.",
+  "tokens_per_second": 3.9579468150896724,
+  "elapsed_ms": 2021.25,
+  "fidelity": null
+}

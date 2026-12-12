@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "What is 2 + 3? Reply with only the integer.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is 2 + 3? Reply with only the integer.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 128,
+  "generated_text": "2 + 3 is a 3-digit number. 2 is a 2-digit number. 3 is a 3-digit number. 3 is a 3-digit number. 2 is a 2-digit number. 3 is a 3-digit number. 2 is a 3-digit number. 3 is a 3-digit number. 2 is a 3-digit number. 3 is a 3-digit number. 2 is a 3-digit number. 3 is a 3-digit number. 2 is a 3",
+  "tokens_per_second": 2.6133377531408084,
+  "elapsed_ms": 48979.509,
+  "fidelity": null
+}

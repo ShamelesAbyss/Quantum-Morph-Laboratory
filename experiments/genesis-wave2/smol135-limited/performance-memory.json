@@ -1,0 +1,211 @@
+[
+  {
+    "suite": "chimera-suite-v1",
+    "sample_count": 269,
+    "process_ids": [
+      "15328"
+    ],
+    "kernel_lifetime_peak_working_set_bytes": 371400704.0,
+    "sampled_process_gpu_dedicated_peak_bytes": 86769664.0,
+    "minimum_system_free_ram_bytes": 16572071936.0,
+    "native_summary": {
+      "total_cases": 12,
+      "passed_cases": 0,
+      "pass_rate": 0.0,
+      "repetition_failures": 8,
+      "cold_load_ms": 1267.0169,
+      "warmup_ms": 525.5267,
+      "mean_ttft_ms": 9445.28925,
+      "mean_decode_tokens_per_second": 5.24611739693828,
+      "median_decode_tokens_per_second": 3.169791201284112,
+      "mean_end_to_end_tokens_per_second": 3.968715847725127,
+      "total_prompt_tokens": 575,
+      "total_completion_tokens": 10260,
+      "category_scores": {
+        "arithmetic": [
+          0,
+          1
+        ],
+        "coding": [
+          0,
+          3
+        ],
+        "comprehension": [
+          0,
+          1
+        ],
+        "formatting": [
+          0,
+          2
+        ],
+        "knowledge": [
+          0,
+          1
+        ],
+        "logic": [
+          0,
+          1
+        ],
+        "reasoning": [
+          0,
+          2
+        ],
+        "stability": [
+          0,
+          1
+        ]
+      }
+    },
+    "scope": "Canonical campaign only, before duplicate attempt; kernel lifetime working set counter; GPU dedicated peak sampled, not absolute"
+  },
+  {
+    "suite": "scribe-suite-v1",
+    "sample_count": 609,
+    "process_ids": [
+      "35272"
+    ],
+    "kernel_lifetime_peak_working_set_bytes": 464113664.0,
+    "sampled_process_gpu_dedicated_peak_bytes": 86769664.0,
+    "minimum_system_free_ram_bytes": 16856608768.0,
+    "native_summary": {
+      "total_cases": 16,
+      "passed_cases": 0,
+      "pass_rate": 0.0,
+      "repetition_failures": 14,
+      "cold_load_ms": 1371.5172,
+      "warmup_ms": 533.2731,
+      "mean_ttft_ms": 34830.704375,
+      "mean_decode_tokens_per_second": 2.391346003537656,
+      "median_decode_tokens_per_second": 2.2177507080873307,
+      "mean_end_to_end_tokens_per_second": 2.1199546550175623,
+      "total_prompt_tokens": 1474,
+      "total_completion_tokens": 15388,
+      "category_scores": {
+        "citation_and_bibliography": [
+          0,
+          1
+        ],
+        "clean_latex_output": [
+          0,
+          1
+        ],
+        "complete_document_generation": [
+          0,
+          1
+        ],
+        "editing_existing_document": [
+          0,
+          1
+        ],
+        "environment_repair": [
+          0,
+          1
+        ],
+        "equation_generation": [
+          0,
+          1
+        ],
+        "mathematical_semantics": [
+          0,
+          1
+        ],
+        "matrix_and_integral_formatting": [
+          0,
+          1
+        ],
+        "missing_brace_repair": [
+          0,
+          1
+        ],
+        "multi_step_document_repair": [
+          0,
+          1
+        ],
+        "nested_environments": [
+          0,
+          1
+        ],
+        "package_and_command_usage": [
+          0,
+          1
+        ],
+        "preserving_requested_content": [
+          0,
+          1
+        ],
+        "scientific_document_formatting": [
+          0,
+          1
+        ],
+        "syntax_correction": [
+          0,
+          1
+        ],
+        "table_generation": [
+          0,
+          1
+        ]
+      }
+    },
+    "scope": "Canonical campaign only, before duplicate attempt; kernel lifetime working set counter; GPU dedicated peak sampled, not absolute"
+  },
+  {
+    "suite": "titan-suite-v1",
+    "sample_count": 135,
+    "process_ids": [
+      "33108"
+    ],
+    "kernel_lifetime_peak_working_set_bytes": 369577984.0,
+    "sampled_process_gpu_dedicated_peak_bytes": 86769664.0,
+    "minimum_system_free_ram_bytes": 16545767424.0,
+    "native_summary": {
+      "total_cases": 12,
+      "passed_cases": 0,
+      "pass_rate": 0.0,
+      "repetition_failures": 8,
+      "cold_load_ms": 1285.9911,
+      "warmup_ms": 625.6602,
+      "mean_ttft_ms": 6406.256166666666,
+      "mean_decode_tokens_per_second": 8.459525237253802,
+      "median_decode_tokens_per_second": 5.9527546187965275,
+      "mean_end_to_end_tokens_per_second": 4.622755980417679,
+      "total_prompt_tokens": 593,
+      "total_completion_tokens": 9242,
+      "category_scores": {
+        "arithmetic": [
+          0,
+          1
+        ],
+        "coding": [
+          0,
+          3
+        ],
+        "comprehension": [
+          0,
+          1
+        ],
+        "formatting": [
+          0,
+          2
+        ],
+        "knowledge": [
+          0,
+          1
+        ],
+        "logic": [
+          0,
+          1
+        ],
+        "reasoning": [
+          0,
+          2
+        ],
+        "stability": [
+          0,
+          1
+        ]
+      }
+    },
+    "scope": "Canonical campaign only, before duplicate attempt; kernel lifetime working set counter; GPU dedicated peak sampled, not absolute"
+  }
+]

@@ -1,3 +1,16 @@
+## Limited WAVE II closure — December 11, 2026
+
+One completed SmolLM2-135M QMR-300 General artifact is published as a negative
+research result:50,442,044bytes,2.999936bpp;TITAN0/12,CHIMERA0/12,SCRIBE0/16.
+All existing five-representation results and raw evidence are preserved. Full
+methodology, memory/performance and recovery appear in the Smol135 limited
+research record and experiments/genesis-wave2/smol135-limited. The official
+collection now contains8repositories/25QMFs/65,641,810,657bytes. Later targets
+remain unacquired; queued controllers are disabled. Resume only after explicit
+owner authorization. Ashlan's release and dependency changes remain intact; no
+application release was made for this closure. Historical entries below remain
+unchanged and do not authorize additional operations.
+
 ## Final archival verification and pause
 
 Hugging Face final revision: 4bbaf6923f81fa54ffae6f21982c9e19a83db4b6. Anonymous public checks

@@ -1,0 +1,65 @@
+{
+  "authorization": "Owner limited completion directive; redundant completed-work artifacts only",
+  "remote_revision": "f18100298c36b708fac07c68d3f3eb35e742736a",
+  "full_anonymous_artifact_readback": true,
+  "deleted_files": [
+    {
+      "path": "publication-staging/wave2/smol135-qmr300-limited/qmr-300-general.qmf",
+      "bytes": 50442044,
+      "sha256": "477208e5528975885ba28149087e7e1171a6b61acd3ad1f6ee28a96709f05686",
+      "reason": "Redundant copy of independently verified published QMR300; canonical artifact and all unique evidence retained"
+    },
+    {
+      "path": "publication-staging/wave2/smol135-final/qmr-300-general.qmf",
+      "bytes": 50442044,
+      "sha256": "477208e5528975885ba28149087e7e1171a6b61acd3ad1f6ee28a96709f05686",
+      "reason": "Redundant copy of independently verified published QMR300; canonical artifact and all unique evidence retained"
+    },
+    {
+      "path": "compressed-artifacts/wave2/genesis-wave2-smol135-general-1796998706/profiles/qmr-300.qmf",
+      "bytes": 50442044,
+      "sha256": "477208e5528975885ba28149087e7e1171a6b61acd3ad1f6ee28a96709f05686",
+      "reason": "Redundant copy of independently verified published QMR300; canonical artifact and all unique evidence retained"
+    }
+  ],
+  "reclaimed_file_bytes": 151326132,
+  "retained_canonical": "compressed-artifacts/wave2/genesis-wave2-smol135-general-1796957033/profiles/qmr-300.qmf",
+  "source_checkpoints_caches_unpublished_and_unique_evidence_preserved": true,
+  "before_cleanup": [
+    {
+      "Name": "C",
+      "Free": 171363287040,
+      "Used": 850626064384
+    },
+    {
+      "Name": "D",
+      "Free": 553348018176,
+      "Used": 470843342848
+    }
+  ],
+  "after_cleanup": [
+    {
+      "Name": "C",
+      "Free": 171363287040,
+      "Used": 850626064384
+    },
+    {
+      "Name": "D",
+      "Free": 553499340800,
+      "Used": 470692020224
+    }
+  ],
+  "initial_assignment_disk_utilization": [
+    {
+      "Name": "C",
+      "Free": 172554080256,
+      "Used": 849435271168
+    },
+    {
+      "Name": "D",
+      "Free": 553776766976,
+      "Used": 470414594048
+    }
+  ],
+  "note": "Filesystem free-space delta can differ because independent processes create files; reclaimed bytes are exact deleted file lengths"
+}

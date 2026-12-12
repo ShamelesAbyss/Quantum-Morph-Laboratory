@@ -116,3 +116,46 @@ fn exported_calibration_fixtures_match_native_corpus_provenance() {
     }
     assert!(checked > 0, "no native calibration provenance checked");
 }
+
+#[test]
+fn smol135_limited_publication_preserves_five_native_scribe_comparisons() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../experiments/genesis-wave2/smol135-limited");
+    let mut checked = 0;
+    check_directory(&root, 0, &mut checked);
+    assert_eq!(
+        checked, 5,
+        "all five preserved SCRIBE comparisons are required"
+    );
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(root.join("recovery-manifest.json")).unwrap()).unwrap();
+    let artifacts = manifest["artifacts"].as_array().unwrap();
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0]["filename"], "qmr-300-general.qmf");
+    assert_eq!(artifacts[0]["size_bytes"], 50_442_044_u64);
+    assert_eq!(
+        artifacts[0]["sha256"],
+        "477208e5528975885ba28149087e7e1171a6b61acd3ad1f6ee28a96709f05686"
+    );
+    assert_eq!(artifacts[0]["whole_file_crc32"], "verified");
+    let results: Value =
+        serde_json::from_slice(&fs::read(root.join("FINAL_RESULTS.json")).unwrap()).unwrap();
+    let rows = results["representations"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    let published: Vec<_> = rows.iter().filter(|row| row["published"] == true).collect();
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0]["id"], "qmr300-general");
+    for (suite, count, field) in [
+        ("titan-suite-v1", 12, "titan"),
+        ("chimera-suite-v1", 12, "chimera"),
+        ("scribe-suite-v1", 16, "scribe"),
+    ] {
+        let report: Value = serde_json::from_slice(
+            &fs::read(root.join(format!("benchmarks/qmr300-general/{suite}.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(report["cases"].as_array().unwrap().len(), count);
+        assert_eq!(report["summary"]["passed_cases"], published[0][field]);
+        assert_eq!(report["artifact"]["qmf_bytes"], artifacts[0]["size_bytes"]);
+    }
+}

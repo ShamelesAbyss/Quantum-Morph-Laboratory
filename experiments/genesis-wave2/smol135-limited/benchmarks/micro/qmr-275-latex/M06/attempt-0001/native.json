@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-latex.qmf",
+  "prompt": "Return one JSON object with exactly one key named ok whose value is true. No other text.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nReturn one JSON object with exactly one key named ok whose value is true. No other text.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 40,
+  "generated_tokens": 128,
+  "generated_text": "Provide one text-generated output for the given keyword name, value, value, and value value.\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat else help you:\n\nWhat",
+  "tokens_per_second": 8.891978233826656,
+  "elapsed_ms": 14394.997,
+  "fidelity": null
+}

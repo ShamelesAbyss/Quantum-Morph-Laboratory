@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-latex.qmf",
+  "prompt": "What does this Python statement print?\nprint(2 + 3)\nReply with only the printed integer.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat does this Python statement print?\nprint(2 + 3)\nReply with only the printed integer.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 45,
+  "generated_tokens": 128,
+  "generated_text": "What does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does this Python statement print?\n\nWhat does",
+  "tokens_per_second": 8.615105618502662,
+  "elapsed_ms": 14857.624,
+  "fidelity": null
+}

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-general.qmf",
+  "prompt": "Return one JSON object with exactly one key named ok whose value is true. No other text.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nReturn one JSON object with exactly one key named ok whose value is true. No other text.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 40,
+  "generated_tokens": 128,
+  "generated_text": "You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are a helpful AI assistant. You are",
+  "tokens_per_second": 9.335329635230018,
+  "elapsed_ms": 13711.353,
+  "fidelity": null
+}

@@ -1,0 +1,1 @@
+Continue the alphabet sequence A, B, C. Reply with only the next uppercase letter.

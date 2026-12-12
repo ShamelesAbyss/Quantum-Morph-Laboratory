@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-300-general.qmf",
+  "prompt": "Copy exactly this word and output nothing else: cat",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nCopy exactly this word and output nothing else: cat<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 31,
+  "generated_tokens": 8,
+  "generated_text": "You are a helpful AI assistant.",
+  "tokens_per_second": 3.6865985690467653,
+  "elapsed_ms": 2170.022,
+  "fidelity": null
+}

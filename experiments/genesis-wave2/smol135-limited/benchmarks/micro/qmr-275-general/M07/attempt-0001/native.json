@@ -1,0 +1,11 @@
+{
+  "qmf_path": "qmr-275-general.qmf",
+  "prompt": "Write exactly these three lowercase color names, one per line, in this order: red, blue, green. No bullets or other text.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite exactly these three lowercase color names, one per line, in this order: red, blue, green. No bullets or other text.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 49,
+  "generated_tokens": 128,
+  "generated_text": "You are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you are not.\nYou are a helpful AI assistant, you",
+  "tokens_per_second": 9.022935880056986,
+  "elapsed_ms": 14186.07,
+  "fidelity": null
+}

@@ -1,0 +1,5 @@
+Here are three lowercase color names in this order:
+
+red, blue, green
+
+This is the order in which the colors are written in the text.

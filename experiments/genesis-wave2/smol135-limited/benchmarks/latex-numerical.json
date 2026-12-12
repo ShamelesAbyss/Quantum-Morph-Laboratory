@@ -1,0 +1,22 @@
+[
+  {
+    "label": "QMR-275_GPTQ",
+    "target_bpp": 2.75,
+    "complete_qmf_bytes": 46238270,
+    "complete_qmf_bpp": 2.749924826232029,
+    "vram_weight_mib": 43.88475036621094,
+    "gpu_resident_ops": 211,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 7.599162518750879,
+    "generation_tok_per_sec": 1.9447806754145494,
+    "ref_perplexity": 17.341352802020467,
+    "cand_perplexity": 87.52876287175124,
+    "perplexity_ratio": 5.047401080586581,
+    "mean_logit_kl": 1.8389318958161989,
+    "top1_agreement": 0.35795454545454547,
+    "final_layer_cosine": 0.8244042451431631,
+    "composite_numerical_fidelity_pct": 27.8038154162495,
+    "catastrophic_failure": true,
+    "sample_output": "Extracting one-line-word-word-word-word-word-word-word-"
+  }
+]

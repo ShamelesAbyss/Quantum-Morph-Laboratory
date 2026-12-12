@@ -1,0 +1,24 @@
+This Python statement prints the following:
+
+print(2 + 3)
+
+This will print the following:
+print(2 + 3)
+
+This will print the following:
+print(2 + 3)
+
+This will print the following:
+print(2 + 3)
+
+This will print the following:
+print(2 + 3)
+
+This will print the following:
+print(2 + 3)
+
+This will print the following:
+print(2 + 3)
+
+This will print the following:
+print(2 + 3)

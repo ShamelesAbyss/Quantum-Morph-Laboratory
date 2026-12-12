@@ -1,0 +1,182 @@
+[
+  {
+    "profile": "original",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "e4054738678395093cfc15351527962688f43e16de0f9450b60d3d3fbfdbe282",
+      "publication_sha256": "0b848b422b500541a3c4edebf90a8d56eda3c122fa5354ba99b129646cec1708",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "original",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "0110405bdf607b96157386dffd29a509d2fc1817de6cc7d972982703eb73044f",
+      "publication_sha256": "6eb32e0858e3865b030003c641b8a8557ff214b30838aeb55161e21f5840d52d",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "original",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "72d8e73f293ad48e54f006459cd359e8aa57cbd83be446daaef0a154250790f2",
+      "publication_sha256": "2543ee22a2cbd922abdb86319fae0ad2a9df712cf6ce308260977c58f79870d1",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "int3-general",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "7d78892784fcdaf3dc991751c263828f5bd76fa84cf87489de7e20053496c1b6",
+      "publication_sha256": "548d4373baa01730e80d70a4c51e0eb0cebedfd0e5e21cd61ac3d46ef5d48ae4",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "int3-general",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "5afe499bea1a442eafdbb0591664151ba8cec291cfa51e990437ce71f907c909",
+      "publication_sha256": "121aaef1829a218f18ae70ceb62e5b6caf48108ad2b4f92cb08915270614b94b",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "int3-general",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "3dfeae723d5cbc33df4e465344f69144783a59956e390a7a5a957f807b652374",
+      "publication_sha256": "152998c4e8ee3c682bff034a4a5b552efddc375481a8e8b8da5b6ef24c9f8947",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr300-general",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "2945be00896ff4b74c43ce89917a8c7f71403b9d6b9c72abfee8afb5374a2456",
+      "publication_sha256": "9b335af006ed03b6f5f9a92a62652c272d97e05b0132f413b37dfa951146fd38",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr300-general",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "a05fbe4f989085cbf04336e884ac1aecac28538756829053698a9dad2780a789",
+      "publication_sha256": "77e941de41aef0fd96c0b0c5d6ba740d31acd91d161e61a23e6c75c818977170",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr300-general",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "1bc7b0fcebac2e1b74da08a64bd93dcc8eb10d757db53f5fbe3b0890e4574700",
+      "publication_sha256": "f71cf6b68e0f4bc11a3eb9adb92c764036b26024d3d3adfcf30cf07970cefcb5",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr275-general",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "99b7594020c39e505535ed39c02247eda0bbef50f93ec80bf87ec6c9c85dadb1",
+      "publication_sha256": "b7d664f6173a5c1cc295e057976e9247a1df72f9f9599922f71ae0109faa40e4",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr275-general",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "993b8c98226ec592cdff51f149b1af83dda942cc0cfdd00804ffcba4e6f3ca23",
+      "publication_sha256": "d864e75d41193629ce007a61b7208b9f73754e45ae62df4254c212f762f13e0c",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr275-general",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "7f654c4d1c48939dd9081069650f3c31a95694e137396494b3e071de1f70ec08",
+      "publication_sha256": "42e90f7dbee518e55aa5f66f1370664a5a0cab6e72f62e88336b9e3e8b0ad1ac",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr275-latex",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "a1a82f17b1758145b59ecec550a065160692f8d9d3d14939cd8915d0fee5fb62",
+      "publication_sha256": "05705833c547dd5c54a8ccdaee758086b9a32c76c94d143532a298b60657e45b",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr275-latex",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "827be3dcbc0caf7d0392b720f977ba76c6a70ba88dff2d9085a5906f22a6b30f",
+      "publication_sha256": "96a0389d30209f09ae168fff88384471c61420a59f8b60bab10b7785bf117df3",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr275-latex",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "c60f87499e96cc2a099502ea2a93080ec3d98e2a1edbd5875a3e9b9df54c7af2",
+      "publication_sha256": "6685090d02b57235534527a486f1d0b2ce3d28468c026f69d440bb81391fc321",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  }
+]

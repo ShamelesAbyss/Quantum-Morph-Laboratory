@@ -1,0 +1,14 @@
+[
+  {
+    "file": "README.md",
+    "baseline_commit": "01b19b1",
+    "exact_utf8_tail_parity": true,
+    "sha256": "532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b"
+  },
+  {
+    "file": "RELEASE_NOTES.md",
+    "baseline_commit": "01b19b1",
+    "exact_utf8_tail_parity": true,
+    "sha256": "532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b"
+  }
+]

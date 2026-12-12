@@ -1,0 +1,13 @@
+"id","category","scored","passed","generation_complete","generated_tokens","prompt_tokens","native_elapsed_ms","native_prefill_ms","native_time_to_first_token_ms","native_decode_ms","native_decode_tokens_per_second"
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","False",,,,,,,,
+,,"True","True",,,,,,,,
+,,"False",,,,,,,,,
+,,"False",,,,,,,,,

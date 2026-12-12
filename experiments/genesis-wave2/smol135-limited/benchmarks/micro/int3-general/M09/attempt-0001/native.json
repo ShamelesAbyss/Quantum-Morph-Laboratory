@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "Continue the alphabet sequence A, B, C. Reply with only the next uppercase letter.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nContinue the alphabet sequence A, B, C. Reply with only the next uppercase letter.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 41,
+  "generated_tokens": 128,
+  "generated_text": "A: \nB: \nC: \nD: \nE: \nF: \nG: \nH: \nI: \nJ: \nK: \nL: \nM: \nN: \nO: \nP: \nQ: \nR: \nS: \nT: \nU: \nV: \nX: \nY: \nZ: \nA: \nB: \nC: \nD: \nE: \nF: \nG: \n",
+  "tokens_per_second": 14.535152755938773,
+  "elapsed_ms": 8806.237,
+  "fidelity": null
+}

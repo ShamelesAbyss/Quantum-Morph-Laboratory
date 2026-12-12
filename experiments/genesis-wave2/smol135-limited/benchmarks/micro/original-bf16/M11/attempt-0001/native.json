@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "Write one short sentence about a cat.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite one short sentence about a cat.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 29,
+  "generated_tokens": 23,
+  "generated_text": "A cat, with its sleek, slender body and fluffy coat, is a majestic creature of elegance and intelligence.",
+  "tokens_per_second": 8.658536677184907,
+  "elapsed_ms": 2656.338,
+  "fidelity": null
+}

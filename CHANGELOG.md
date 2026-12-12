@@ -1,3 +1,5 @@
+Smol360 closure: both publications and archive CI verified; six redundant staging copies reclaimed2,014,786,068bytes. Original/canonical models and unique evidence retained; campaign paused. No application release.
+
 ## Research archive — Smol360 (December12,2026)
 
 Completed BF16,INT3General,QMR300General with native numerical/behavioral/memory

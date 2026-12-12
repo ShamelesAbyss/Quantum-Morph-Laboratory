@@ -1,3 +1,10 @@
+## Smol360 final closure — PAUSED
+
+HFpublication and GitHub scientific commit03a4551/CI48998084101 verified.
+Six redundant staging QMFs removed;2,014,786,068bytes reclaimed. Canonical models,
+original source,caches/checkpoints and evidence retained. See dedicatedreport,
+cleanup-manifest.json and HANDOFF.md. No further model/profile/release authorized.
+
 ## Smol360 completed measurements and verified HF publication — December12,2026
 
 Exactly BF16/INT3General/QMR300General completed all9native primary suites and

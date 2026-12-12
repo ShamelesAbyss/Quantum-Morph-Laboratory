@@ -1,0 +1,10 @@
+{
+  "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+  "revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+  "anonymous_public_metadata": true,
+  "source_filename": "model.safetensors",
+  "source_bytes": 723674912,
+  "sha256": "e6bffe7435d7ddc10fd3b9a9efd429dafbacb1cb17015fb5562664e7532bf86e",
+  "source_reacquisition": "Pinned original Safetensors remains public at official upstream; full file was acquired/verified this campaign",
+  "verified_at": "2026-12-12T08:32:58.2071991-08:00"
+}

@@ -167,5 +167,19 @@ revision `d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a`. All3files were fully stream
 byte counts/SHA-256; 325metadata files were also read back. Official collection
 membership and unchanged prior artifact digests were verified. Totals:9repositories,
 28QMFs,66,649,203,691QMFbytes. Exact hashes, recovery manifests and file readback
-evidence are committed under experiments/genesis-wave2/smol360. GitHub verification
-and authorized file-level cleanup follow publication; no cleanup is claimed yet.
+evidence are committed under experiments/genesis-wave2/smol360. Scientific archive commit03a45512d9e5a9149317f403e677da5b5f4eb477 passed Windows,
+Linux and dependency-policy CI48998084101 before cleanup.
+
+## Verified local cleanup and final pause
+
+Six redundant staging QMF copies were removed after both publication gates passed,
+reclaiming exactly2,014,786,068logical file bytes. Original weights, allthree canonical
+QMFs, sidecars, reusable calibration caches/checkpoints, tools and all unique evidence
+remain. No prior campaign, global cache or personal data was touched. Automatic
+approval review blocked the broader bulk cleanup; narrower staging-only cleanup
+succeeded. See the file-level cleanup-manifest.json for exact initial/before/after
+drive snapshots and retained scope. Free space at cleanup: C166437675008 bytes;D551569965056 bytes.
+
+All Smol360 operations are complete and paused. No1.7B,DeepSeek or other model
+was acquired. No application release was created. Future execution requires
+explicit owner authorization and the shared repository-governed policy.

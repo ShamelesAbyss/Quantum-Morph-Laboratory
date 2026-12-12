@@ -1,0 +1,109 @@
+{
+  "format": "genesis-verified-cleanup-v1",
+  "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+  "authorization": "Owner Smol360 directive section7; campaign-only redundant staging cleanup",
+  "github_archive_commit": "03a45512d9e5a9149317f403e677da5b5f4eb477",
+  "github_ci_run": 48998084101,
+  "github_ci_all_success": true,
+  "hf_repo": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+  "hf_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a",
+  "hf_full_anonymous_readbacks_and_fresh_metadata_verified": true,
+  "deleted_files": [
+    {
+      "path": "publication-staging/wave2/smol360-three-final/original-bf16.qmf",
+      "bytes": 723815411,
+      "sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+      "remote_repo": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+      "remote_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a",
+      "remote_filename": "original-bf16.qmf",
+      "reason": "Published artifact or duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    },
+    {
+      "path": "publication-staging/wave2/smol360-three-final-v2/original-bf16.qmf",
+      "bytes": 723815411,
+      "sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+      "remote_repo": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+      "remote_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a",
+      "remote_filename": "original-bf16.qmf",
+      "reason": "Published artifact or duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    },
+    {
+      "path": "publication-staging/wave2/smol360-three-final/int3-general.qmf",
+      "bytes": 147894928,
+      "sha256": "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8",
+      "remote_repo": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+      "remote_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a",
+      "remote_filename": "int3-general.qmf",
+      "reason": "Published artifact or duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    },
+    {
+      "path": "publication-staging/wave2/smol360-three-final-v2/int3-general.qmf",
+      "bytes": 147894928,
+      "sha256": "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8",
+      "remote_repo": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+      "remote_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a",
+      "remote_filename": "int3-general.qmf",
+      "reason": "Published artifact or duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    },
+    {
+      "path": "publication-staging/wave2/smol360-three-final/qmr-300-general.qmf",
+      "bytes": 135682695,
+      "sha256": "710dc5d4bc928498728c9e5570ccc86425701e903b89be53f584d4c6a54a34ef",
+      "remote_repo": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+      "remote_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a",
+      "remote_filename": "qmr-300-general.qmf",
+      "reason": "Published artifact or duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    },
+    {
+      "path": "publication-staging/wave2/smol360-three-final-v2/qmr-300-general.qmf",
+      "bytes": 135682695,
+      "sha256": "710dc5d4bc928498728c9e5570ccc86425701e903b89be53f584d4c6a54a34ef",
+      "remote_repo": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+      "remote_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a",
+      "remote_filename": "qmr-300-general.qmf",
+      "reason": "Published artifact or duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    }
+  ],
+  "deleted_file_count": 6,
+  "reclaimed_file_bytes": 2014786068,
+  "initial_campaign_disk": [
+    {
+      "Name": "C",
+      "Free": 171413897216,
+      "Used": 850575454208
+    },
+    {
+      "Name": "D",
+      "Free": 553457319936,
+      "Used": 470734041088
+    }
+  ],
+  "before_cleanup": [
+    {
+      "Name": "C",
+      "Free": 166438993920,
+      "Used": 855550357504
+    },
+    {
+      "Name": "D",
+      "Free": 549555171328,
+      "Used": 474636189696
+    }
+  ],
+  "after_cleanup": [
+    {
+      "Name": "C",
+      "Free": 166437675008,
+      "Used": 855551676416
+    },
+    {
+      "Name": "D",
+      "Free": 551569965056,
+      "Used": 472621395968
+    }
+  ],
+  "retained": "Original checkpoint, all three canonical QMFs, all sidecars, calibration caches, checkpoints, raw evidence, failed-stage metadata and tools; prior campaigns/global caches untouched",
+  "cleanup_scope_change": "Automatic approval review blocked the broader bulk cleanup command with blocked by policy. No files were deleted by that rejected command. Safer staging-only cleanup succeeded; source/canonical recovery files retained.",
+  "note": "Reclaimed bytes are exact deleted file lengths; filesystem changes also include allocation units and independent activity",
+  "completed_at": "2026-12-12T08:43:16.0033069-08:00"
+}

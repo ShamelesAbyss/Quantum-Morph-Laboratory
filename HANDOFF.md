@@ -1,3 +1,38 @@
+## Smol360 COMPLETE — dual publication verified, cleanup complete, STOP
+
+All three authorized representations and every frozen evaluation are complete.
+Scientific GitHub archive03a45512d9e5a9149317f403e677da5b5f4eb477 passed Windows,
+Linux and dependency-policy CI48998084101. Seven evidence regressions, strict
+locked focused Clippy, formatting,6policy tests,11release-contract tests, MICRO/
+reasoning self-tests and adaptive controller/end-to-end tests passed locally.
+Full locked workspace tests/build/Clippy passed remotely. No dependency or native
+application implementation changed. Governance5e2759a also passed CI48955450246.
+
+HF ShamelesAbyss/SmolLM2-360M-Instruct-QMF revision
+d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a contains all3QMFs,1,007,393,034weightbytes.
+All3were independently streamed anonymously and matched SHA256/size;325metadata
+files and official collection membership verified. Collection9repos/28QMFs/
+66,649,203,691bytes,priorarchiveidentities unchanged. Exact scores,hashes,performance,
+full raw evidence and comparison data are under experiments/genesis-wave2/smol360;
+see docs/research/GENESIS_SMOL360.md. Both memorial tails remain byte-identical:
+SHA256532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b.
+
+After HF and GitHub verification, six redundant staging QMF copies were removed:
+2,014,786,068bytes reclaimed. Original checkpoint, all3canonical QMFs, sidecars,
+calibration caches, checkpoints, tools and unique/failed evidence are retained.
+Broader bulk cleanup was blocked by automatic approval review; the safer staging
+cleanup succeeded. Source/canonical files were never deleted. Freecapacity at
+cleanup:C166437675008 bytes,D551569965056 bytes; exact initial and final utilization is in
+cleanup-manifest.json. Changes in free capacity include unrelated activity; deleted
+file sizes are the exact reclamation accounting. No previous workspace/global
+cache/personaldata touched. Current source and canonical files still support
+future audits without reacquisition, but no new work is authorized.
+
+All controller/monitor/native processes have exited. There is no next-model queue
+authorized to run. The adaptive protocol applies prospectively to a separately
+authorized1.7Bcampaign; do not acquire it or start another profile/model/release.
+Final cleanup-bookkeeping commit CI must be verified, then report and await owner.
+
 ## Smol360 scientific lifecycle complete; verified HF; GitHub/cleanup closure pending
 
 All3authorized representations completed native numerical evaluation, all9primary

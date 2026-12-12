@@ -1,7 +1,7 @@
 {
   "campaign": "GENESIS WAVE II DIVERGENCE",
   "baseline_commit": "8d04d8302ecc8bc71ed5997715e9bbd101b481f8",
-  "status": "limited_single_qmr_closure; all future operations suspended",
+  "status": "Smol360 authorized three-representation campaign active; Smol135 completed",
   "heavy_workloads": "strictly sequential; ten workers, six GiB free RAM floor",
   "representations": [
     "original precision",
@@ -17,6 +17,19 @@
       "license": "Apache-2.0",
       "status": "all_five_measurements_complete; only QMR300 General published; others preserved unpublished",
       "namespace": "wave2/smol135"
+    },
+    {
+      "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+      "revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+      "license": "Apache-2.0",
+      "status": "claimed; pinned source acquisition active",
+      "namespace": "wave2/smol360",
+      "authorized_representations": [
+        "original-bf16",
+        "int3-general",
+        "qmr300-general"
+      ],
+      "additional_profiles_authorized": false
     }
   ],
   "queued_models": [
@@ -26,5 +39,10 @@
   ],
   "additional_model_weights_acquired": false,
   "next_model_acquisition_authorized": false,
-  "application_release_authorized": false
+  "application_release_authorized": false,
+  "active_representations": [
+    "Original BF16",
+    "INT3 General",
+    "QMR-300 General"
+  ]
 }

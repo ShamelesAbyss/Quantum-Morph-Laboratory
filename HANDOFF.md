@@ -1,3 +1,41 @@
+## SmolLM2-360M authorized three-representation campaign — ACTIVE
+
+The owner accepted the135Mclosure and separately authorized ONLY SmolLM2-360M:
+original BF16, INT3 General and QMR-300 General. QMR275/LaTeX, additional models
+and application releases are not authorized. Existing five-representation evidence
+and all Ashlan dependency/release work remain unchanged. Main synchronized at4b02579.
+
+Pinned upstream revision:a10cc1512eabd3dde888204e902eca88bddb4951,Apache-2.0.
+Verified original723,674,912bytes,SHA256
+e6bffe7435d7ddc10fd3b9a9efd429dafbacb1cb17015fb5562664e7532bf86e;
+361,821,120stored parameters,290tensors. Original/sidecars are read-only.
+Two new bounded32token GPU preflights passed. Preflight Dfree553,457,319,936bytes;
+system free RAM17297965056 bytes; NVML8188MiB total/2120MiB used,35C. No extra model acquired.
+
+Existing controller is reused in a strictly narrowed private derivative: profiles
+int3/qmr300 only, general corpus only; context2048,INT8KV,greedy,max1024tokens,
+tenworkers/tenlogicalCPUs,6GiBfreeRAMfloor. Same immutable native executable as
+135M:SHA256ab0af5f5491a5de302b9b4eb46c7b8304f73569ea8c55e49bf728ce7da966344.
+Controller-recorded source0fc2b5c; deterministic rebuild equivalence is not claimed.
+BF16forge and exact source comparison completed. Preliminary BF16 TITAN4/12,
+zero loops; CHIMERA is active. Scores remain incomplete until all suites finish.
+MICRO uses the unchanged frozen secondary exploratory protocol/max128tokens.
+All three QMFs, includingBF16, are authorized for eventual HF publication.
+
+A PowerShell async task completion leaked VoidTaskResult objects into the captured
+log-path return. Explicit void-casts corrected only the private wrapper. The
+completed BF16forge was recovered from its exit0,hash-verified exclusive report;
+no recompression occurred. Preserve the failed wrapper log as engineering evidence.
+An external Transformers/PyTorch reference runtime is not installed; none was
+installed. Full raw-tensor precision verification and the existing independent
+streaming native reference path are used; no external-runtime parity is claimed.
+
+Independent hidden controller/monitors, source provenance, hashes, process records
+and exact commands are preserved under the dedicated GENESIS scratch/audit paths.
+Do not restart a running controller or blindly resume the old five-profile script.
+Finish all3representations, publish/verify HF and GitHub, then perform audited
+campaign-only cleanup and STOP. No next-model acquisition is authorized.
+
 ## Limited GENESIS closure — Smol135 QMR-300 published; STOP
 
 The owner suspended the broader Wave II assignment. Latest main was fast-forwarded

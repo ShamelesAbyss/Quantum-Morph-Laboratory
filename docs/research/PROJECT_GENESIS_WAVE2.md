@@ -1,3 +1,13 @@
+## Current authorization: SmolLM2-360M, exactly three representations
+
+The135M limited closure is accepted. A new campaign is authorized solely for
+original BF16,INT3General,QMR300General of SmolLM2-360M-Instruct at revision
+a10cc1512eabd3dde888204e902eca88bddb4951. Reuse the frozen135M engine/settings,
+primaryTITAN/CHIMERA/SCRIBE and secondaryMICRO. No275,LaTeX,othermodels or
+application release. Publish allthree verified QMFs, integrate evidence, verify
+HF+GitHub, perform audited local cleanup, then stop. Historical five-representation
+records below remain immutable. See HANDOFF.md and the campaign registry.
+
 ## Limited WAVE II closure — December 11, 2026
 
 One completed SmolLM2-135M QMR-300 General artifact is published as a negative

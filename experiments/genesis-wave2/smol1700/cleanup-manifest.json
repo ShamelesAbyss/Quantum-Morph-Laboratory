@@ -1,0 +1,81 @@
+{
+  "format": "genesis-verified-cleanup-v1",
+  "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "authorization": "Owner Operation CONVERGENCE Objective A5; verified campaign-only redundant staging cleanup",
+  "github_archive_commit": "0ead13d2575b0631a2a72315fdcf9b2d195e30a8",
+  "github_ci_run": 49033093249,
+  "github_ci_all_success": true,
+  "hf_repo": "ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF",
+  "hf_revision": "c036c0f10f4623efc3d54da6c82704e21b795310",
+  "hf_full_anonymous_readbacks_and_fresh_metadata_verified": true,
+  "deleted_files": [
+    {
+      "path": "publication-staging/wave2/smol1700-three-final/original-bf16.qmf",
+      "bytes": 3422990473,
+      "sha256": "6922c2c1c18654a87294c83e403956821015825c24c2938b353c7221f7cc4632",
+      "remote_repo": "ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF",
+      "remote_revision": "c036c0f10f4623efc3d54da6c82704e21b795310",
+      "remote_filename": "original-bf16.qmf",
+      "reason": "Published artifact duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    },
+    {
+      "path": "publication-staging/wave2/smol1700-three-final/int3-general.qmf",
+      "bytes": 695676779,
+      "sha256": "218b981ce08455c2574aff03e4ee9f94324374eee28b9cc34c9e59c6efadb20d",
+      "remote_repo": "ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF",
+      "remote_revision": "c036c0f10f4623efc3d54da6c82704e21b795310",
+      "remote_filename": "int3-general.qmf",
+      "reason": "Published artifact duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    },
+    {
+      "path": "publication-staging/wave2/smol1700-three-final/qmr-300-general.qmf",
+      "bytes": 641744690,
+      "sha256": "01913c4539271b7457e05581e23c61782b8b6725c9991fb3c362d6133354ecec",
+      "remote_repo": "ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF",
+      "remote_revision": "c036c0f10f4623efc3d54da6c82704e21b795310",
+      "remote_filename": "qmr-300-general.qmf",
+      "reason": "Published artifact duplicate, anonymously verified and scientifically archived; safely restorable from pinned HF revision"
+    }
+  ],
+  "deleted_file_count": 3,
+  "reclaimed_file_bytes": 4760411942,
+  "before_cleanup": [
+    {
+      "Name": "C",
+      "Free": 171391090688,
+      "Used": 850598260736
+    },
+    {
+      "Name": "D",
+      "Free": 537926205440,
+      "Used": 486265155584
+    }
+  ],
+  "after_cleanup": [
+    {
+      "Name": "C",
+      "Free": 171390271488,
+      "Used": 850599079936
+    },
+    {
+      "Name": "D",
+      "Free": 542686621696,
+      "Used": 481504739328
+    }
+  ],
+  "retained": "Original checkpoint, all three canonical QMFs, all sidecars, calibration caches, checkpoints, raw evidence, adaptive qualification checkpoint, failed-load evidence and tools; prior campaigns/global caches untouched",
+  "note": "Reclaimed bytes are exact deleted file lengths; filesystem changes also include allocation units and independent activity",
+  "completed_at": "2026-12-12T14:22:56.1704854-08:00",
+  "initial_campaign_disk": [
+    {
+      "Name": "C",
+      "Free": 172254781440,
+      "Used": 849734569984
+    },
+    {
+      "Name": "D",
+      "Free": 551569817600,
+      "Used": 472621543424
+    }
+  ]
+}

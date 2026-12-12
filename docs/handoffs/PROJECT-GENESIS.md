@@ -1,3 +1,16 @@
+## PROJECT GENESIS SmolLM2 sequence — formally CLOSED (December 12, 2026)
+
+SmolLM2-1.7B archive commit `0ead13d2575b0631a2a72315fdcf9b2d195e30a8` passed Windows,
+Linux, and dependency-policy CI (run `49033093249`). All 10 HF repositories (`31`
+QMFs, `71,409,615,633` bytes) and `SmolLM2-1.7B-Instruct-QMF` revision
+`c036c0f10f4623efc3d54da6c82704e21b795310` are independently verified. Audited staging-only
+cleanup removed 3 redundant staging QMFs (`4,760,411,942` bytes reclaimed;
+`experiments/genesis-wave2/smol1700/cleanup-manifest.json`), retaining original weights,
+canonical QMFs, calibration caches, checkpoints, adaptive qualification evidence, and all
+raw outputs. The GENESIS SmolLM2 sequence (`135M`, `360M`, `1.7B`) is formally CLOSED,
+and `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` is transferred to PROJECT CONVERGENCE
+Wave I rather than auto-launching under GENESIS.
+
 ## SmolLM2-1.7B: measurements and HF verification complete — December 12, 2026
 
 Owner-authorized original BF16 / INT3 General / QMR-300 General only. Source

@@ -1,3 +1,5 @@
+GENESIS closure (2026-12-12): SmolLM2-1.7B archive commit `0ead13d2575b0631a2a72315fdcf9b2d195e30a8` passed CI (`49033093249`); audited staging cleanup reclaimed `4,760,411,942` bytes across 3 redundant files (`cleanup-manifest.json`). PROJECT GENESIS SmolLM2 campaign sequence (`135M`, `360M`, `1.7B`) is formally closed; DeepSeek R1 Distill Qwen 7B is transferred to PROJECT CONVERGENCE Wave I. No application release.
+
 Smol360 closure: both publications and archive CI verified; six redundant staging copies reclaimed2,014,786,068bytes. Original/canonical models and unique evidence retained; campaign paused. No application release.
 
 ## Research archive — December 12, 2026 (no application release)

@@ -1,7 +1,7 @@
 {
   "campaign": "GENESIS WAVE II DIVERGENCE",
   "baseline_commit": "8d04d8302ecc8bc71ed5997715e9bbd101b481f8",
-  "status": "Smol360 COMPLETE: HF+GitHub verified; cleanup complete; allGENESISoperationsPAUSED",
+  "status": "Smol1700 authorized initial three-representation campaign; acquisition preflight",
   "heavy_workloads": "strictly sequential; ten workers, six GiB free RAM floor",
   "representations": [
     "original precision",
@@ -35,6 +35,21 @@
       "archive_ci_run": 48998084101,
       "reclaimed_bytes": 2014786068,
       "canonical_and_original_weights_retained": true
+    },
+    {
+      "namespace": "wave2/smol1700",
+      "authorized_representations": [
+        "original-bf16",
+        "int3-general",
+        "qmr-300-general"
+      ],
+      "revision": "31b70e2e869a7173562077fd711b654946d38674",
+      "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "source_bytes": 3422777952,
+      "source_sha256": "f55217be716b6a997b97b9d8d7eb6fad02e00858f5010ec24f64603c3a98a0e8",
+      "status": "claimed_before_acquisition",
+      "license": "Apache-2.0",
+      "conditional_specialization": "Canonical adaptive policy only; QMR275 LaTeX if qualified"
     }
   ],
   "queued_models": [
@@ -56,7 +71,8 @@
     "template": "experiments/genesis/templates/adaptive-campaign-v1.json",
     "applies_to_active_smol360": false,
     "applies_from": "Next separately authorized SmolLM2-1.7B campaign",
-    "authorizes_additional_acquisition": false
+    "authorizes_additional_acquisition": false,
+    "applies_to_active_smol1700": true
   },
   "collection_totals": {
     "repositories": 9,

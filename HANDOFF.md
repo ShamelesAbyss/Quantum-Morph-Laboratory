@@ -1,3 +1,26 @@
+## SmolLM2-1.7B owner authorization — December 12, 2026
+
+The owner accepted Smol360 closure and explicitly authorized SmolLM2-1.7B-Instruct
+only: original BF16, INT3 General and QMR-300 General. Canonical adaptive policy
+now applies: record every independent qualifier and create one QMR275 LaTeX
+artifact only if its verified next-stage plan qualifies. No QMR275 General,
+subsequent model, application modification/version/release is authorized.
+Main synchronized at a21fe594378e5f4d94439450d0113a6bd2a282a5; clean tree and
+Smol360 full publication/CI/cleanup handoff verified. No active heavy process.
+Pinned source31b70e2e869a7173562077fd711b654946d38674, Apache-2.0,
+3,422,777,952 Safetensors bytes, SHA256
+f55217be716b6a997b97b9d8d7eb6fad02e00858f5010ec24f64603c3a98a0e8.
+Claim recorded before acquisition; verified/read-only acquisition is running in
+D:/QML-GENESIS/source-models/wave2/SmolLM2-1.7B-Instruct, isolated from global caches.
+Initial drive accounting and owner directive preserved under audit/wave2/smol1700*.
+Two bounded32-token synthetic GPU preflights passed with the frozen Smol baseline;
+NVML responding,6GiB freeRAM floor. This does not resolve the historical24B incident.
+Reuse native three-representation controller with sequential heavy stages,10workers,
+2048context/INT8KV/1024greedy generated-token maximum and durable identity checks.
+Acquisition/controller helper synthetic scope/arithmetic/path tests passed.
+No1.7B results or public artifacts exist yet; later publication/analysis/CI/cleanup
+must be completed before final pause. Preserve all prior evidence and memorials.
+
 ## Smol360 COMPLETE — dual publication verified, cleanup complete, STOP
 
 All three authorized representations and every frozen evaluation are complete.

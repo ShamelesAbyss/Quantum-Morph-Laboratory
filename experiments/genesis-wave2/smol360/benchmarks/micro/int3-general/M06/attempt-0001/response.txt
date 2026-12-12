@@ -1,0 +1,27 @@
+Here is a JSON object:
+
+```json
+{
+  "status": "ok",
+  "message": "Success",
+  "data": {
+    "name": "John",
+    "age": 30
+  }
+}
+```
+
+Here is the JSON object with one key named ok whose value is true:
+
+```json
+{
+  "status": "ok",
+  "message": "Success",
+  "data": {
+    "name": "John",
+    "age": 30
+  }
+}
+```
+
+Here is the JSON object with one key named ok whose value is

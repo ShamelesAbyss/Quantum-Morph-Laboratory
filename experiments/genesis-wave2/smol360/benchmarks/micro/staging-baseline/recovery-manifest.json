@@ -1,0 +1,239 @@
+{
+  "format": "genesis-wave2-recovery-v1",
+  "repo_id": "ShamelesAbyss/SmolLM2-360M-Instruct-QMF",
+  "base_model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+  "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+  "base_revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+  "license": "Apache-2.0",
+  "evidence_git_commit": "5e2759a4f5ee46929f546bf261a9134a471f63a9",
+  "evidence_git_commit_scope": "implementation/evidence checkpoint, not an assertion completed benchmark data was committed there",
+  "native_source_git_commit": "0fc2b5c62fb2e6c21fd3622c497bb48e559f0258",
+  "qml_source_git_commit": "0fc2b5c62fb2e6c21fd3622c497bb48e559f0258",
+  "native_source_commit_provenance": "controller-recorded build source; deterministic rebuild equivalence not established",
+  "qml_executable_sha256": "ab0af5f5491a5de302b9b4eb46c7b8304f73569ea8c55e49bf728ce7da966344",
+  "diagnostic_source_git_commit": "062e2e2e520317efbc0e666fa2cc690fc8174cdc",
+  "diagnostic_executable_sha256": "8a7442f1ae3e8627a8d1ab2f008ac45244cf08e9247e9fd00fdeef06c1b0858a",
+  "stored_source_parameters": 361821120,
+  "source_safetensors_bytes": 723674912,
+  "original_config_sha256": "224f72354f10d617a359cc82ad15a3c96e866b9b2ffadb81997eeea9e88e22ee",
+  "runtime_config_sha256": "6f5414f3686927c2418f46dc63391ee0c32046cc3163592c15375a50b3be0b3c",
+  "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+  "artifacts": [
+    {
+      "filename": "original-bf16.qmf",
+      "size_bytes": 723815411,
+      "sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+      "effective_bpp": 16.003828875439886,
+      "profile": "original",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "int3-general.qmf",
+      "size_bytes": 147894928,
+      "sha256": "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8",
+      "effective_bpp": 3.2700120545754765,
+      "profile": "int3-general",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "filename": "qmr-300-general.qmf",
+      "size_bytes": 135682695,
+      "sha256": "710dc5d4bc928498728c9e5570ccc86425701e903b89be53f584d4c6a54a34ef",
+      "effective_bpp": 2.999995025166027,
+      "profile": "qmr300-general",
+      "whole_file_crc32": "verified"
+    }
+  ],
+  "representations": [
+    {
+      "id": "original",
+      "label": "Original BF16 control",
+      "filename": "original-bf16.qmf",
+      "published": true,
+      "bytes": 723815411,
+      "sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+      "effective_bpp": 16.003828875439886,
+      "titan": 4,
+      "chimera": 4,
+      "scribe": 2,
+      "scribe_checks": 44,
+      "caps": 2,
+      "loops": 2,
+      "ppl_ratio": 1.0,
+      "numerical_evidence": null,
+      "runtime": {
+        "requested_backend": "gpu-hybrid",
+        "active_backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+        "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "kv_cache_mode": "int8",
+        "context_limit": 2048,
+        "gpu_resident_operators": 225,
+        "cpu_fallback_operators": 0,
+        "vram_weight_bytes": 723521040,
+        "vram_kv_bytes_peak": 0,
+        "fallback_reason": null
+      }
+    },
+    {
+      "id": "int3-general",
+      "label": "INT3 General",
+      "filename": "int3-general.qmf",
+      "published": true,
+      "bytes": 147894928,
+      "sha256": "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8",
+      "effective_bpp": 3.2700120545754765,
+      "titan": 2,
+      "chimera": 2,
+      "scribe": 2,
+      "scribe_checks": 36,
+      "caps": 14,
+      "loops": 10,
+      "ppl_ratio": 1.6439707488913875,
+      "numerical_evidence": {
+        "label": "INT3_HADAMARD_GPTQ",
+        "target_bpp": 3.25,
+        "complete_qmf_bytes": 147894928,
+        "complete_qmf_bpp": 3.2700120545754765,
+        "vram_weight_mib": 140.72218322753906,
+        "gpu_resident_ops": 225,
+        "cpu_fallback_ops": 0,
+        "eval_tok_per_sec": 7.61603569123577,
+        "generation_tok_per_sec": 4.583886264614002,
+        "ref_perplexity": 7.958892070557811,
+        "cand_perplexity": 13.08418575758065,
+        "perplexity_ratio": 1.6439707488913875,
+        "mean_logit_kl": 0.6244224190607676,
+        "top1_agreement": 0.6875,
+        "final_layer_cosine": 0.8708289983055899,
+        "composite_numerical_fidelity_pct": 64.78916645260722,
+        "catastrophic_failure": false,
+        "sample_output": "Binary search is a search algorithm that finds the position of a target value in a sorted array by dividing"
+      },
+      "runtime": {
+        "requested_backend": "gpu-hybrid",
+        "active_backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+        "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "kv_cache_mode": "int8",
+        "context_limit": 2048,
+        "gpu_resident_operators": 225,
+        "cpu_fallback_operators": 0,
+        "vram_weight_bytes": 147557904,
+        "vram_kv_bytes_peak": 0,
+        "fallback_reason": null
+      }
+    },
+    {
+      "id": "qmr300-general",
+      "label": "QMR-300 General",
+      "filename": "qmr-300-general.qmf",
+      "published": true,
+      "bytes": 135682695,
+      "sha256": "710dc5d4bc928498728c9e5570ccc86425701e903b89be53f584d4c6a54a34ef",
+      "effective_bpp": 2.999995025166027,
+      "titan": 1,
+      "chimera": 1,
+      "scribe": 2,
+      "scribe_checks": 39,
+      "caps": 17,
+      "loops": 15,
+      "ppl_ratio": 2.3408080852812496,
+      "numerical_evidence": {
+        "label": "QMR-300_GPTQ",
+        "target_bpp": 3.0,
+        "complete_qmf_bytes": 135682695,
+        "complete_qmf_bpp": 2.999995025166027,
+        "vram_weight_mib": 129.0751953125,
+        "gpu_resident_ops": 225,
+        "cpu_fallback_ops": 0,
+        "eval_tok_per_sec": 9.364920422413462,
+        "generation_tok_per_sec": 2.522234442448096,
+        "ref_perplexity": 7.958892070557811,
+        "cand_perplexity": 18.63023890864255,
+        "perplexity_ratio": 2.3408080852812496,
+        "mean_logit_kl": 0.9582773346448363,
+        "top1_agreement": 0.5738636363636364,
+        "final_layer_cosine": 0.810972451162564,
+        "composite_numerical_fidelity_pct": 50.05332676743872,
+        "catastrophic_failure": false,
+        "sample_output": "Binary search is a search algorithm that finds the position of a target value in a sorted list of elements"
+      },
+      "runtime": {
+        "requested_backend": "gpu-hybrid",
+        "active_backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+        "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "kv_cache_mode": "int8",
+        "context_limit": 2048,
+        "gpu_resident_operators": 225,
+        "cpu_fallback_operators": 0,
+        "vram_weight_bytes": 135345152,
+        "vram_kv_bytes_peak": 0,
+        "fallback_reason": null
+      }
+    }
+  ],
+  "native_integrity": [
+    {
+      "profile": "original",
+      "sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+      "bytes": 723815411,
+      "whole_file_crc32": "verified"
+    },
+    {
+      "profile": "int3-general",
+      "sha256": "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8",
+      "bytes": 147894928,
+      "whole_file_crc32": "verified"
+    },
+    {
+      "profile": "qmr300-general",
+      "sha256": "710dc5d4bc928498728c9e5570ccc86425701e903b89be53f584d4c6a54a34ef",
+      "bytes": 135682695,
+      "whole_file_crc32": "verified"
+    }
+  ],
+  "calibration": {
+    "general": {
+      "corpus": "general",
+      "documents": 6,
+      "execution_cache_identity": "9cf2cb03e43f1b305c7febf2f8170234d2c513b3f5faa583e53d864e084f46e6",
+      "normalized_text_sha256": "0aed21d641953c10a7f84dfcf05bf72967a1a668763d3728b7e97c40f406751b",
+      "origin": "original QML fixtures under repository license",
+      "tokens": 196
+    }
+  },
+  "diagnostic_evidence": [
+    {
+      "profile": "original",
+      "sha256": "f0b492e91fab545ecb33f7a77d33bb79ffda600f4fa75f2c66ffa7e1d35d4d55",
+      "measured_matrices": 225,
+      "rejected_unmeasured_matrices": 0
+    },
+    {
+      "profile": "int3-general",
+      "sha256": "34391f6923d9bc4c1f073fe385ae69feef5bac656957b2bd23b540aeecd1ff9a",
+      "measured_matrices": 225,
+      "rejected_unmeasured_matrices": 0
+    },
+    {
+      "profile": "qmr300-general",
+      "sha256": "3584eda4f741418cea733f6070320c815b31379946b27b413c3bd5065891e2ae",
+      "measured_matrices": 225,
+      "rejected_unmeasured_matrices": 0
+    }
+  ],
+  "evidence_counts": {
+    "representations": 3,
+    "native_suites": 9,
+    "native_cases": 120,
+    "scribe_raw_files": 48,
+    "literal_checks_per_scribe_suite": 63,
+    "diagnostic_files": 3
+  },
+  "source_manifest_original_sha256": "80cfbfbf54e08b1af8bcfa7d19e68c2d13dd8272ca7becb052a0aca0fdaeebb3",
+  "source_manifest_derivative_note": "Only manifest.source changed to portable model.safetensors; source weight digests and numerical fields unchanged",
+  "source_safetensors_redistributed": false,
+  "original_precision_weights_redistributed_as_qmf": true,
+  "software_distribution": "native GitHub Releases only",
+  "memorial_tail_sha256": "532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b",
+  "status": "staged only; upload and independent remote verification not performed"
+}

@@ -1,0 +1,110 @@
+[
+  {
+    "profile": "original",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "15db37ef930fdb4fe9240736e8b28a6fbfeab08f6fdca4419b5f206a245d933d",
+      "publication_sha256": "1e45ac24e0f75f68032ac0fe31c55fced4f8cd25028c5ed63b18708da4a3650f",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "original",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "3784393f3cc6d818a53a85411ada577c36bd0a0f8b825decafb2c94e46daebf5",
+      "publication_sha256": "c7de2777d1469369b4c27a25d18ac51b2039db00fafbea34599cb3bbda9b67a8",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "original",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "fd80e04633e55c6285134b8a02f357a1a4e5946c81684d8cabc47883d80461e1",
+      "publication_sha256": "620720407b987aa37b55c3629cf06b0fe60d39cfdea278b7212d7b1596d0e9d1",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "int3-general",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "caa9455182cbdc8ab333fe17198d526e1fa7d5ff71ec8b5d1b40b5d2503f0fb8",
+      "publication_sha256": "ee515e1747948d29ef744c74e43f65092f66d07427dd39d3b0423519f4b76050",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "int3-general",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "143e72179cdc8b4df0395a419eb185bac2493fb484374697adb1ba7508567946",
+      "publication_sha256": "f2135b31f33c416bb005e92028fd53c26dda68ebc747971b3c8ed3725cac64e0",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "int3-general",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "b6fdee10e231beae87a1294debae64e895a475b548c41e55233aba85dcb5764d",
+      "publication_sha256": "1eaa36765234972ce8b34f3ea334a63bc7ba56dcb1fb7f258f16b5a6ce6ce3b6",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr300-general",
+    "suite": "titan-suite-v1",
+    "transformation": {
+      "file": "titan-suite-v1.json",
+      "original_sha256": "8de6713aee3bc6c9cd0ab559e99b4b57469288c13e542087892580c22e2ea7c2",
+      "publication_sha256": "7f4a1904769041d3593ce21388e964e32b6b37f83b2d579335055d3d1c186b86",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr300-general",
+    "suite": "chimera-suite-v1",
+    "transformation": {
+      "file": "chimera-suite-v1.json",
+      "original_sha256": "9559e245780fbae3199221b85508cf7bbf3b25e02f92d4125f9501fedf1a9625",
+      "publication_sha256": "63fa5ed18c21ebd2d727b4a83f1f6fa5fff3d9a33d2abf8141d0534de3089aeb",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  },
+  {
+    "profile": "qmr300-general",
+    "suite": "scribe-suite-v1",
+    "transformation": {
+      "file": "scribe-suite-v1.json",
+      "original_sha256": "07c778dd3dd63f4b4b80c340488fcdba4c5edbdda4ddb4800cb1c49fbc507e79",
+      "publication_sha256": "02734ff408b0243ea22298350d4b4d5c531e524545494534961fecaa245b14f8",
+      "only_known_path_fields_changed": true,
+      "raw_responses_unchanged": true,
+      "summary_unchanged": true
+    }
+  }
+]

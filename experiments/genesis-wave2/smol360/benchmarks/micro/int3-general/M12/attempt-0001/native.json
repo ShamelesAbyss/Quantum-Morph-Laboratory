@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "In one short sentence, explain why people drink water.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nIn one short sentence, explain why people drink water.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 32,
+  "generated_tokens": 16,
+  "generated_text": "People drink water because it helps to replenish lost water and maintain hydration levels.",
+  "tokens_per_second": 3.959318987235898,
+  "elapsed_ms": 4041.099,
+  "fidelity": null
+}

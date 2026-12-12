@@ -1,7 +1,7 @@
 {
   "campaign": "GENESIS WAVE II DIVERGENCE",
   "baseline_commit": "8d04d8302ecc8bc71ed5997715e9bbd101b481f8",
-  "status": "Smol360 authorized three-representation campaign active; Smol135 completed",
+  "status": "Smol360 measurements+HFverified; GithubCI and auditedcleanup closure pending",
   "heavy_workloads": "strictly sequential; ten workers, six GiB free RAM floor",
   "representations": [
     "original precision",
@@ -22,14 +22,15 @@
       "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
       "revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
       "license": "Apache-2.0",
-      "status": "claimed; pinned source acquisition active",
+      "status": "allthree verified and published; noadditionalprofiles",
       "namespace": "wave2/smol360",
       "authorized_representations": [
         "original-bf16",
         "int3-general",
         "qmr300-general"
       ],
-      "additional_profiles_authorized": false
+      "additional_profiles_authorized": false,
+      "hugging_face_revision": "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a"
     }
   ],
   "queued_models": [
@@ -52,5 +53,10 @@
     "applies_to_active_smol360": false,
     "applies_from": "Next separately authorized SmolLM2-1.7B campaign",
     "authorizes_additional_acquisition": false
+  },
+  "collection_totals": {
+    "repositories": 9,
+    "qmf_artifacts": 28,
+    "qmf_bytes": 66649203691
   }
 }

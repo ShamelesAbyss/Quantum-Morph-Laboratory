@@ -1,0 +1,40 @@
+{
+  "manifest": {
+    "architectures": [
+      "LlamaForCausalLM"
+    ],
+    "config_sha256": "6f5414f3686927c2418f46dc63391ee0c32046cc3163592c15375a50b3be0b3c",
+    "custom_corpus_sha256": null,
+    "dtypes": [
+      "BF16"
+    ],
+    "files": [
+      {
+        "bytes": 723674912,
+        "file": "model.safetensors",
+        "parameters": 361821120,
+        "sha256": "e6bffe7435d7ddc10fd3b9a9efd429dafbacb1cb17015fb5562664e7532bf86e",
+        "tensors": 290
+      }
+    ],
+    "format": "qml-source-manifest-v1",
+    "index_sha256": null,
+    "license_note": "See the source model's license; QMF artifacts inherit it.",
+    "model_type": "llama",
+    "source": "model.safetensors",
+    "source_model_id": "HuggingFaceTB/SmolLM2-360M-Instruct",
+    "source_revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+    "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+    "total_bytes": 723674912,
+    "total_parameters": 361821120
+  },
+  "planning_estimate": {
+    "estimated_artifact_bytes": 282672750,
+    "estimated_peak_scratch_bytes": 146989830,
+    "host_total_ram_bytes": 34124718080,
+    "output_volume_free_bytes": null,
+    "parameters": 361821120,
+    "source_bytes": 723674912,
+    "warnings": []
+  }
+}

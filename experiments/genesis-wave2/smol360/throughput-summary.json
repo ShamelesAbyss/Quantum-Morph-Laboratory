@@ -1,0 +1,83 @@
+[
+  {
+    "representation": "original",
+    "suite": "titan-suite-v1",
+    "ttft_ms": 4398.580583333333,
+    "mean_decode_tok_s": 11.296969135956422,
+    "median_decode_tok_s": 10.87839680438178,
+    "mean_e2e_tok_s": 3.9078552806940077,
+    "generated_tokens": 401
+  },
+  {
+    "representation": "original",
+    "suite": "chimera-suite-v1",
+    "ttft_ms": 4019.9645,
+    "mean_decode_tok_s": 11.597649884246737,
+    "median_decode_tok_s": 11.649661861996037,
+    "mean_e2e_tok_s": 4.326922630289613,
+    "generated_tokens": 734
+  },
+  {
+    "representation": "original",
+    "suite": "scribe-suite-v1",
+    "ttft_ms": 8576.506375,
+    "mean_decode_tok_s": 9.407169721430733,
+    "median_decode_tok_s": 9.871413231521707,
+    "mean_e2e_tok_s": 3.5244603701392023,
+    "generated_tokens": 2717
+  },
+  {
+    "representation": "int3-general",
+    "suite": "titan-suite-v1",
+    "ttft_ms": 7502.321666666666,
+    "mean_decode_tok_s": 7.308984268650186,
+    "median_decode_tok_s": 9.593673861103152,
+    "mean_e2e_tok_s": 3.238137052448554,
+    "generated_tokens": 3473
+  },
+  {
+    "representation": "int3-general",
+    "suite": "chimera-suite-v1",
+    "ttft_ms": 11801.234166666663,
+    "mean_decode_tok_s": 6.334718831779351,
+    "median_decode_tok_s": 4.287909618471827,
+    "mean_e2e_tok_s": 2.637090550125737,
+    "generated_tokens": 2433
+  },
+  {
+    "representation": "int3-general",
+    "suite": "scribe-suite-v1",
+    "ttft_ms": 12042.839562500001,
+    "mean_decode_tok_s": 5.581086236197509,
+    "median_decode_tok_s": 4.17110084319226,
+    "mean_e2e_tok_s": 2.8745526022219066,
+    "generated_tokens": 9429
+  },
+  {
+    "representation": "qmr300-general",
+    "suite": "titan-suite-v1",
+    "ttft_ms": 18153.273333333334,
+    "mean_decode_tok_s": 3.661714927579228,
+    "median_decode_tok_s": 1.9547899146903522,
+    "mean_e2e_tok_s": 1.9972214040039897,
+    "generated_tokens": 6778
+  },
+  {
+    "representation": "qmr300-general",
+    "suite": "chimera-suite-v1",
+    "ttft_ms": 22856.27625,
+    "mean_decode_tok_s": 1.9779573433477473,
+    "median_decode_tok_s": 1.9738894572356516,
+    "mean_e2e_tok_s": 0.9690320671578866,
+    "generated_tokens": 2808
+  },
+  {
+    "representation": "qmr300-general",
+    "suite": "scribe-suite-v1",
+    "ttft_ms": 46698.5635625,
+    "mean_decode_tok_s": 1.821736735500402,
+    "median_decode_tok_s": 1.7757859137605403,
+    "mean_e2e_tok_s": 1.0719760280160675,
+    "generated_tokens": 9414
+  }
+]

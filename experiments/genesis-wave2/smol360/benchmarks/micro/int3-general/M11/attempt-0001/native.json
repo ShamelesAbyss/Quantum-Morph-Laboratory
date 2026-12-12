@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "Write one short sentence about a cat.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWrite one short sentence about a cat.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 29,
+  "generated_tokens": 7,
+  "generated_text": "The cat meowed loudly.",
+  "tokens_per_second": 2.481701880243703,
+  "elapsed_ms": 2820.645,
+  "fidelity": null
+}

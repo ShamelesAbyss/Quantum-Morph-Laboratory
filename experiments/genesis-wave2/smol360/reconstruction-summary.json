@@ -1,0 +1,21 @@
+{
+  "source": "Native profile_published events; original verified source/control comparison",
+  "rows": [
+    {
+      "label": "INT3_HADAMARD",
+      "bytes": 147894928,
+      "effective_bpp": 3.2700120545754765,
+      "mean_rel_frobenius_error": 0.22794503865482227,
+      "compression_millis": 27184,
+      "sha256": "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8"
+    },
+    {
+      "label": "QMR-300",
+      "bytes": 135682695,
+      "effective_bpp": 2.999995025166027,
+      "mean_rel_frobenius_error": 0.22876934323190923,
+      "compression_millis": 210537,
+      "sha256": "710dc5d4bc928498728c9e5570ccc86425701e903b89be53f584d4c6a54a34ef"
+    }
+  ]
+}

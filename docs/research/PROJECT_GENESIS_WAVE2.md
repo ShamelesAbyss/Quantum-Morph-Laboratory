@@ -1,3 +1,14 @@
+## Smol360 completed measurements and verified HF publication — December12,2026
+
+Exactly BF16/INT3General/QMR300General completed all9native primary suites and
+36MICROgenerations. ScoresT/C/S:4/4/2,2/2/2,1/1/2;denominators12/12/16.
+MICRO2/10,0/10,0/10 with2unscored outputs each. All290BF16/source tensors match
+exactly; residentBF16matches verified streaming reference PPL7.958892,KL0,top1=1.
+HFrevision`d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a`;all3artifacts/325metadatafiles anonymously read back.
+Collection9repositories/28QMFs/66,649,203,691bytes. See the dedicated Smol360
+report and experiments/genesis-wave2/smol360. GitHubCI and audited cleanup remain
+the closure gates. No other model,profile or application release was started.
+
 Future specialization uses the shared [canonical policy and controller](GENESIS_ADAPTIVE_SPECIALIZATION.md). This does not change the active three-representation360M scope or authorize1.7B acquisition.
 
 ## Current authorization: SmolLM2-360M, exactly three representations

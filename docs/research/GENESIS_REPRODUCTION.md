@@ -1,3 +1,5 @@
+Smol360 BF16/INT3/QMR300 reproduction and recorded engine/runtime/cache identities are in [the dedicated report](GENESIS_SMOL360.md) and experiments/genesis-wave2/smol360/reproduction. Historical135M recipes remain unchanged; do not apply its five-profile plan to360M.
+
 ## Prospective adaptive specialization policy — December 12, 2026
 
 All agents and future authorized controllers share the repository policy

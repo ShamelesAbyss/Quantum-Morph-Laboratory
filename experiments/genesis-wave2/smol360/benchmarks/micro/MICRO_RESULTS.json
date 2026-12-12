@@ -1,0 +1,75 @@
+{
+  "suite": "divergence-micro-v1",
+  "suite_sha256": "e714dd1b6c1e5157e6d69b2a9638bda90d0a74f2d6baa923a5926e263f2b6089",
+  "runner_sha256": "0940f2f56beb72cf12bd601ae27463469f4b1eb4a69d8f1eddee813db3254964",
+  "study_design": "Post-hoc exploratory secondary suite selected after SmolLM2-135M BF16 scored TITAN 1/12, CHIMERA 2/12 and SCRIBE 0/16. Not a fresh confirmatory holdout or a replacement for any primary suite.",
+  "settings": {
+    "suite_sha256": "e714dd1b6c1e5157e6d69b2a9638bda90d0a74f2d6baa923a5926e263f2b6089",
+    "runner_sha256": "0940f2f56beb72cf12bd601ae27463469f4b1eb4a69d8f1eddee813db3254964",
+    "executable_sha256": "ab0af5f5491a5de302b9b4eb46c7b8304f73569ea8c55e49bf728ce7da966344",
+    "config_sha256": "6f5414f3686927c2418f46dc63391ee0c32046cc3163592c15375a50b3be0b3c",
+    "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+    "backend": "gpu-hybrid",
+    "kv_cache": "int8",
+    "temperature": 0,
+    "native_seed": 42,
+    "max_generated_tokens": 128,
+    "required_config_context": 2048,
+    "chat": true,
+    "rayon_threads": 10,
+    "logical_cpu_affinity_mask": 1023,
+    "minimum_free_ram_bytes": 6442450944,
+    "powershell_version": "7.7.0",
+    "legacy_completion_policy_enabled": true
+  },
+  "objective_total_per_representation": 10,
+  "unscored_per_representation": 2,
+  "total_generations": 36,
+  "total_objective_contracts": 30,
+  "total_unscored_outputs": 6,
+  "results": [
+    {
+      "representation": "original-bf16",
+      "qmf_sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+      "objective_passed": 2,
+      "objective_total": 10,
+      "unscored_total": 2,
+      "raw_responses": 12,
+      "completion_evidence": "legacy_inferred_not_capped",
+      "run_manifest_sha256": "78677983438f668fe15cc63b62fbfe6ab64f9d151a9879584952836aac637f2e",
+      "publication_directory": "benchmarks/micro/original-bf16"
+    },
+    {
+      "representation": "int3-general",
+      "qmf_sha256": "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8",
+      "objective_passed": 0,
+      "objective_total": 10,
+      "unscored_total": 2,
+      "raw_responses": 12,
+      "completion_evidence": "legacy_cap_or_context_guard_failed, legacy_inferred_not_capped",
+      "run_manifest_sha256": "e2756d2f978348640ab948b8a7db9b20fc0c58404edd5d58196b46ab508e9586",
+      "publication_directory": "benchmarks/micro/int3-general"
+    },
+    {
+      "representation": "qmr-300-general",
+      "qmf_sha256": "710dc5d4bc928498728c9e5570ccc86425701e903b89be53f584d4c6a54a34ef",
+      "objective_passed": 0,
+      "objective_total": 10,
+      "unscored_total": 2,
+      "raw_responses": 12,
+      "completion_evidence": "legacy_cap_or_context_guard_failed, legacy_inferred_not_capped",
+      "run_manifest_sha256": "9fc1645c31a9ab648dec1f1e2797413ba946d56becbbb2132dee0427ac6f1a67",
+      "publication_directory": "benchmarks/micro/qmr-300-general"
+    }
+  ],
+  "limitations": {
+    "objective_cases": 10,
+    "unscored_cases": 2,
+    "exact": "Trim outer whitespace only, then compare the complete response with ordinal case sensitivity. No substring, case folding, reasoning removal, wrapper removal or interior newline normalization.",
+    "json_object": "Entire trimmed response must be one shallow JSON object with exactly the expected unique case-sensitive keys and exact primitive types/values. Reject duplicate keys, extra keys, fences and trailing text.",
+    "completion": "Modern native telemetry requires eos_token with a matching actual terminal EOS ID. The separately pinned legacy Smol baseline has no token IDs/finish reason: successful native exit, generated_tokens below 128 and prompt_tokens+128 within 2048 permit a conservative legacy_inferred_not_capped guard, never an observed-EOS claim. Reaching a cap or leaving insufficient full-budget context fails objective scoring.",
+    "unscored": "Preserve raw coherence/explanation outputs without assigning correctness, quality or semantic scores.",
+    "interpretation": "Ten elementary contracts measure floor-sensitive instruction behavior only. They do not measure retained intelligence, broad coding ability, mathematical expertise or specialization. No generated code is executed."
+  },
+  "primary_suite_counts_unchanged": true
+}

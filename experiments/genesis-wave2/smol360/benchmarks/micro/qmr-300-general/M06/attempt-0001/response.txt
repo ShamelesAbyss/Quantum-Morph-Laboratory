@@ -1,0 +1,12 @@
+Here is a JSON object with one key named ok whose value is true:
+
+```json
+{
+  "id": 1,
+  "status": "ok",
+  "status_code": "status",
+  "status_type": "status_type",
+  "status_type_code": "status_type_code",
+  "status_type_code_value": "status_type_code_value",
+  "status_type_code_value": "status_type_code_value",
+  "status_type_code_value_value": "status_type_code_value

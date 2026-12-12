@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "Copy exactly this word and output nothing else: cat",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nCopy exactly this word and output nothing else: cat<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 31,
+  "generated_tokens": 24,
+  "generated_text": "The cat is a small, four-legged, carnivorous mammal that is commonly found in the wild and in captivity.",
+  "tokens_per_second": 6.249292072382425,
+  "elapsed_ms": 3840.435,
+  "fidelity": null
+}

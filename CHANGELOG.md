@@ -1,3 +1,12 @@
+## Research archive — Smol360 (December12,2026)
+
+Completed BF16,INT3General,QMR300General with native numerical/behavioral/memory
+measurements, matched135M comparisons, all raw outputs, verified HFpublication and
+collection reconciliation. Added byte-integrity regression coverage and comparative
+SVG/data tables. These are degraded research models, not a new application release.
+The repository-governed adaptive policy remains prospective; no extra profile or
+model was acquired. See docs/research/GENESIS_SMOL360.md.
+
 ## Research archive — Smol135 limited closure (December 11, 2026)
 
 Published the existing QMR-300 General negative result with source provenance,

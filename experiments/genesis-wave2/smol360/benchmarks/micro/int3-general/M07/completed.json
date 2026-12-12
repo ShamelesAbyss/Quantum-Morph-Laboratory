@@ -1,0 +1,61 @@
+{
+  "id": "M07",
+  "category": "three_line_format",
+  "run_identity_sha256": "e2756d2f978348640ab948b8a7db9b20fc0c58404edd5d58196b46ab508e9586",
+  "native_exit_code": 0,
+  "score": {
+    "scored": true,
+    "passed": false,
+    "text_contract_match": false,
+    "completion_guard_passed": true,
+    "generation_complete": null,
+    "finish_reason": "unavailable",
+    "completion_evidence": "legacy_inferred_not_capped",
+    "native_token_schema": "legacy_no_ids_or_finish_reason"
+  },
+  "generated_tokens": 14,
+  "prompt_tokens": 49,
+  "native_elapsed_ms": 4267.214,
+  "native_tokens_per_second": 3.280829131138021,
+  "native_prefill_ms": null,
+  "native_time_to_first_token_ms": null,
+  "native_decode_ms": null,
+  "native_decode_tokens_per_second": null,
+  "process_wall_ms": 6253.1575,
+  "sampled_peak_process_working_set_bytes": 666566656,
+  "sampled_minimum_free_ram_bytes": 17825689600,
+  "memory_measurement": "approximately one-second process samples, not dedicated VRAM or an exact allocation peak",
+  "actual_backend_residency": "not emitted by native generate JSON; consult matched primary benchmark telemetry separately",
+  "native_json_file": "attempt-0001/native.json",
+  "raw_response_file": "attempt-0001/response.txt",
+  "prompt_file": "attempt-0001/prompt.txt",
+  "files": [
+    {
+      "path": "attempt-0001/prompt.txt",
+      "bytes": 121,
+      "sha256": "ff4c165ee2d47ec15e0ec0ac9ec9701c4db7bc67f041db6e85e2e874c5936436"
+    },
+    {
+      "path": "attempt-0001/native.json",
+      "bytes": 652,
+      "sha256": "2ea0a3a43e31f40e00db46fa8dbf8d5e88f97dcaa6f3c4af72f73f97f02b213f"
+    },
+    {
+      "path": "attempt-0001/native-stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "attempt-0001/response.txt",
+      "bytes": 54,
+      "sha256": "8477043b079523866f1868f0a4870a6a22e3b428008e690338314dbde5ee0531"
+    }
+  ],
+  "publication_transformation": {
+    "native_original_sha256": "4e461fc7048d7d228e80354c91191bb322a706efacc7b0c80c0f9b174b4036e6",
+    "native_publication_sha256": "2ea0a3a43e31f40e00db46fa8dbf8d5e88f97dcaa6f3c4af72f73f97f02b213f",
+    "completed_original_sha256": "7f665e23ee70d870381fe909bea0679fe3fc7edd25e8eb8b84f219cd42335e13",
+    "native_change": "qmf_path only",
+    "raw_response_and_all_scores_unchanged": true
+  }
+}

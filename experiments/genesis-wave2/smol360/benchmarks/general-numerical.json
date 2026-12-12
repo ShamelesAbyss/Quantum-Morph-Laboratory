@@ -1,0 +1,42 @@
+[
+  {
+    "label": "INT3_HADAMARD_GPTQ",
+    "target_bpp": 3.25,
+    "complete_qmf_bytes": 147894928,
+    "complete_qmf_bpp": 3.2700120545754765,
+    "vram_weight_mib": 140.72218322753906,
+    "gpu_resident_ops": 225,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 7.61603569123577,
+    "generation_tok_per_sec": 4.583886264614002,
+    "ref_perplexity": 7.958892070557811,
+    "cand_perplexity": 13.08418575758065,
+    "perplexity_ratio": 1.6439707488913875,
+    "mean_logit_kl": 0.6244224190607676,
+    "top1_agreement": 0.6875,
+    "final_layer_cosine": 0.8708289983055899,
+    "composite_numerical_fidelity_pct": 64.78916645260722,
+    "catastrophic_failure": false,
+    "sample_output": "Binary search is a search algorithm that finds the position of a target value in a sorted array by dividing"
+  },
+  {
+    "label": "QMR-300_GPTQ",
+    "target_bpp": 3.0,
+    "complete_qmf_bytes": 135682695,
+    "complete_qmf_bpp": 2.999995025166027,
+    "vram_weight_mib": 129.0751953125,
+    "gpu_resident_ops": 225,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 9.364920422413462,
+    "generation_tok_per_sec": 2.522234442448096,
+    "ref_perplexity": 7.958892070557811,
+    "cand_perplexity": 18.63023890864255,
+    "perplexity_ratio": 2.3408080852812496,
+    "mean_logit_kl": 0.9582773346448363,
+    "top1_agreement": 0.5738636363636364,
+    "final_layer_cosine": 0.810972451162564,
+    "composite_numerical_fidelity_pct": 50.05332676743872,
+    "catastrophic_failure": false,
+    "sample_output": "Binary search is a search algorithm that finds the position of a target value in a sorted list of elements"
+  }
+]

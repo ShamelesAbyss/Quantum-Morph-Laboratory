@@ -1,0 +1,80 @@
+{
+  "build_provenance_limitation": "Cached library file hashes are recorded independently; no deterministic rebuild-equivalence claim",
+  "calibration_provenance_sha256": "db784b6fa7b6a69bb6f953a50a2c0e67689f18563fc9e3138df28f4539b22774",
+  "config_sha256": "6f5414f3686927c2418f46dc63391ee0c32046cc3163592c15375a50b3be0b3c",
+  "driver_executable_sha256": "7301256cb46f563466083497377968222f52f09140899cb84491b3d9743820ce",
+  "driver_source_sha256": "2a3b805cf549c61848b3ffb48f01d1092b422549944c46bbf98c90924af4e152",
+  "execution_cache_identity": "9cf2cb03e43f1b305c7febf2f8170234d2c513b3f5faa583e53d864e084f46e6",
+  "format": "genesis-existing-qmf-numerical-v1",
+  "limitations": "Secondary measurement driver linked against recorded cached QML libraries; primary suites use immutable Smol capsule. Existing native streaming reference versus resident BF16 QMF, not an external Transformers oracle. Reuses exactly the native four-category plain-text held-out tokens, cache integrity/dataset binding and numerical evaluation implementation. Numerical cache evaluation uses its existing native KV behavior; primary generation settings remain unchanged.",
+  "linked_libraries_recorded_build_checkpoint": "bbec8b4fd9d0a5f5bd0aaa2060e33578b0f4196f",
+  "numerical_report": {
+    "catastrophic_failure": false,
+    "categories": [
+      {
+        "cand_perplexity": 4.382010258067442,
+        "category": "reasoning",
+        "final_layer_cosine": 1.0,
+        "mean_logit_kl": 0.0,
+        "mean_rsa": 1.0,
+        "perplexity_ratio": 1.0,
+        "ref_perplexity": 4.382010258067442,
+        "token_count": 65,
+        "top1_agreement": 1.0
+      },
+      {
+        "cand_perplexity": 2.3479425255265283,
+        "category": "coding",
+        "final_layer_cosine": 1.0,
+        "mean_logit_kl": 0.0,
+        "mean_rsa": 1.0,
+        "perplexity_ratio": 1.0,
+        "ref_perplexity": 2.3479425255265283,
+        "token_count": 55,
+        "top1_agreement": 1.0
+      },
+      {
+        "cand_perplexity": 34.82055846577917,
+        "category": "knowledge",
+        "final_layer_cosine": 1.0,
+        "mean_logit_kl": 0.0,
+        "mean_rsa": 1.0,
+        "perplexity_ratio": 1.0,
+        "ref_perplexity": 34.82055846577917,
+        "token_count": 22,
+        "top1_agreement": 1.0
+      },
+      {
+        "cand_perplexity": 69.0571468061942,
+        "category": "instruction_following",
+        "final_layer_cosine": 1.0,
+        "mean_logit_kl": 0.0,
+        "mean_rsa": 1.0,
+        "perplexity_ratio": 1.0,
+        "ref_perplexity": 69.0571468061942,
+        "token_count": 34,
+        "top1_agreement": 1.0
+      }
+    ],
+    "composite_numerical_fidelity_pct": 100.0,
+    "overall_cand_perplexity": 7.958892070557811,
+    "overall_final_cosine": 1.0,
+    "overall_mean_kl": 0.0,
+    "overall_perplexity_ratio": 1.0,
+    "overall_ref_perplexity": 7.958892070557811,
+    "overall_top1_agreement": 1.0
+  },
+  "qmf_sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+  "qref_sha256": "a2e99102272512c47bf271335766015e654b724c9cc77867249fc2fa06c87acc",
+  "representation": "original-bf16",
+  "runtime": {
+    "backend": "WGPU Hybrid (NVIDIA GeForce RTX 4070 Laptop GPU / Vulkan)",
+    "cpu_fallback_operators": 0,
+    "fallback_reason": null,
+    "gpu_adapter": "NVIDIA GeForce RTX 4070 Laptop GPU",
+    "gpu_resident_operators": 225,
+    "shared_latents_deduped_gpu": 0,
+    "vram_weight_bytes": 723521040
+  },
+  "tokenizer_sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c"
+}

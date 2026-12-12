@@ -1,0 +1,110 @@
+[
+  {
+    "artifact_basename": "int3_hadamard",
+    "suite": "chimera-suite-v1",
+    "process_ids": [
+      "44468"
+    ],
+    "sample_count": 86,
+    "kernel_lifetime_peak_working_set_bytes": 701222912.0,
+    "sampled_gpu_dedicated_peak_bytes": 221188096.0,
+    "minimum_free_ram_bytes": 16769097728.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "int3_hadamard",
+    "suite": "scribe-suite-v1",
+    "process_ids": [
+      "45520"
+    ],
+    "sample_count": 234,
+    "kernel_lifetime_peak_working_set_bytes": 668504064.0,
+    "sampled_gpu_dedicated_peak_bytes": 221188096.0,
+    "minimum_free_ram_bytes": 15712604160.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "int3_hadamard",
+    "suite": "titan-suite-v1",
+    "process_ids": [
+      "28088"
+    ],
+    "sample_count": 99,
+    "kernel_lifetime_peak_working_set_bytes": 668463104.0,
+    "sampled_gpu_dedicated_peak_bytes": 221188096.0,
+    "minimum_free_ram_bytes": 16879321088.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "original-bf16",
+    "suite": "chimera-suite-v1",
+    "process_ids": [
+      "29392"
+    ],
+    "sample_count": 11,
+    "kernel_lifetime_peak_working_set_bytes": 1773465600.0,
+    "sampled_gpu_dedicated_peak_bytes": 1131442176.0,
+    "minimum_free_ram_bytes": 16007557120.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "original-bf16",
+    "suite": "scribe-suite-v1",
+    "process_ids": [
+      "31392"
+    ],
+    "sample_count": 53,
+    "kernel_lifetime_peak_working_set_bytes": 1773953024.0,
+    "sampled_gpu_dedicated_peak_bytes": 1132093440.0,
+    "minimum_free_ram_bytes": 15705853952.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "original-bf16",
+    "suite": "titan-suite-v1",
+    "process_ids": [
+      "14108"
+    ],
+    "sample_count": 8,
+    "kernel_lifetime_peak_working_set_bytes": 1773629440.0,
+    "sampled_gpu_dedicated_peak_bytes": 1131442176.0,
+    "minimum_free_ram_bytes": 16367321088.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "qmr-300",
+    "suite": "chimera-suite-v1",
+    "process_ids": [
+      "45532"
+    ],
+    "sample_count": 160,
+    "kernel_lifetime_peak_working_set_bytes": 657371136.0,
+    "sampled_gpu_dedicated_peak_bytes": 221188096.0,
+    "minimum_free_ram_bytes": 16027336704.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "qmr-300",
+    "suite": "scribe-suite-v1",
+    "process_ids": [
+      "12488"
+    ],
+    "sample_count": 542,
+    "kernel_lifetime_peak_working_set_bytes": 656547840.0,
+    "sampled_gpu_dedicated_peak_bytes": 221188096.0,
+    "minimum_free_ram_bytes": 15827476480.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  },
+  {
+    "artifact_basename": "qmr-300",
+    "suite": "titan-suite-v1",
+    "process_ids": [
+      "43404"
+    ],
+    "sample_count": 311,
+    "kernel_lifetime_peak_working_set_bytes": 656310272.0,
+    "sampled_gpu_dedicated_peak_bytes": 221188096.0,
+    "minimum_free_ram_bytes": 15780642816.0,
+    "scope": "Working set is kernel lifetime peak; GPU usage ten-second sampled WDDM process dedicated bytes, not an absolute peak. Whole-device NVML includes other apps."
+  }
+]

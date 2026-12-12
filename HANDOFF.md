@@ -1,3 +1,30 @@
+## Smol360 scientific lifecycle complete; verified HF; GitHub/cleanup closure pending
+
+All3authorized representations completed native numerical evaluation, all9primary
+suites,3sampled diagnostics,36MICROgenerations and source/control verification.
+BF16source290tensors are bit-exact; residentBF16 and streaming source match
+PPL7.958892070557811,KL0,top1=1. Numerical secondary driver/library hashes are
+recorded separately from the frozen primary executable. Primaryscores T/C/S:
+BF16 4/4/2;INT3 2/2/2;QMR300 1/1/2 (12/12/16denominators). MICRO2/0/0 of10.
+Sizes BF16=723,815,411;INT3=147,894,928;QMR300=135,682,695bytes. All3public
+QMFs passed full anonymous SHA256/byte-count readback. HFrevisiond7a316b17697d152a668d0fdf0c9e5d88e0c5d4a;
+325metadata files verified;collection9repos/28QMFs/66,649,203,691bytes.
+All prior archive digests remain unchanged. See dedicatedreport and committed
+experiments/genesis-wave2/smol360 for exact hashes,raw outputs,cachespecification,
+measured process memory/throughput and recovery commands. No other model acquired.
+
+Staging recovery corrected two private wrapper assumptions: publishedBF16 is not
+a calibrated ladder row, and a single general-domain recipe tuple must not be
+flattened byPowerShell. Failed staging and logs remain preserved. No compression,
+primary benchmark, MICROgeneration or numerical evaluation was repeated; only
+completed evidence was revalidated/exported. All native workloads have exited.
+No application/dependency change or new release was made. Governancecommit5e2759a
+passedWindows/Linux/dependencyCI48955450246;memorialtailSHA remains
+532240ed8011deb2a90749058417954b54a65764cd2668049eb7bf40c681713b.
+
+Next:commit/push scientific archive,verifyremoteCI,then audited360-only cleanup,
+recordexactbytes/diskbeforeafter,final report andSTOP. Do not acquire1.7B/DeepSeek.
+
 ## Agent-agnostic adaptive governance integration — active360M scope unchanged
 
 The owner added a permanent prospective specialization protocol and clarified

@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "What is 9 - 4? Reply with only the integer.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat is 9 - 4? Reply with only the integer.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 36,
+  "generated_tokens": 8,
+  "generated_text": "9 - 4 = 5",
+  "tokens_per_second": 2.1613834799516822,
+  "elapsed_ms": 3701.333,
+  "fidelity": null
+}

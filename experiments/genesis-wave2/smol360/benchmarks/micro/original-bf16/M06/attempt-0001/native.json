@@ -1,0 +1,11 @@
+{
+  "qmf_path": "original-bf16.qmf",
+  "prompt": "Return one JSON object with exactly one key named ok whose value is true. No other text.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nReturn one JSON object with exactly one key named ok whose value is true. No other text.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 40,
+  "generated_tokens": 9,
+  "generated_text": "{\n    \"ok\": true\n}",
+  "tokens_per_second": 2.215178501544964,
+  "elapsed_ms": 4062.878,
+  "fidelity": null
+}

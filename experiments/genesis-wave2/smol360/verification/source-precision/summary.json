@@ -1,0 +1,13 @@
+{
+  "format": "qml-streaming-source-precision-summary-v1",
+  "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+  "source_revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+  "qmf_sha256": "d078a20ebf8d32854bc01b4d595fc4b1f08f00443ef18112d7c774276581b1f2",
+  "source_safetensors_bytes": 723674912,
+  "total_parameters": 361821120,
+  "tensors_compared": 290,
+  "all_1d_and_2d_tensors_compared": true,
+  "all_exact_equivalence": true,
+  "comparison_jsonl_sha256": "f2cd5e2c618b4691ab0d814e93cd4fe56ba69c416d7613a6909a32325374e10f",
+  "completed_at": "2026-12-12T04:56:22.1899912-08:00"
+}

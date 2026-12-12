@@ -1,0 +1,13 @@
+"id","category","scored","passed","generation_complete","generated_tokens","prompt_tokens","native_elapsed_ms","native_prefill_ms","native_time_to_first_token_ms","native_decode_ms","native_decode_tokens_per_second"
+"M01","exact_copy","True","False",,"24","31","3840.435",,,,
+"M02","addition","True","False",,"9","36","3085.71",,,,
+"M03","subtraction","True","False",,"8","36","2383.42",,,,
+"M04","basic_vocabulary","True","False",,"8","36","2816.876",,,,
+"M05","one_hop_logic","True","False",,"3","48","3274.332",,,,
+"M06","tiny_json","True","False",,"128","40","50724.093",,,,
+"M07","three_line_format","True","False",,"14","49","4267.214",,,,
+"M08","python_static_trace","True","False",,"12","45","4118.035",,,,
+"M09","letter_sequence","True","False",,"9","41","3830.519",,,,
+"M10","number_copy","True","False",,"9","35","3766.865",,,,
+"M11","coherence_unscored","False",,,"7","29","2820.645",,,,
+"M12","explanation_unscored","False",,,"16","32","4041.099",,,,

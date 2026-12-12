@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "Copy exactly these three digits and output nothing else: 314",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nCopy exactly these three digits and output nothing else: 314<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 35,
+  "generated_tokens": 9,
+  "generated_text": "The output is 314.",
+  "tokens_per_second": 2.3892547250830596,
+  "elapsed_ms": 3766.865,
+  "fidelity": null
+}

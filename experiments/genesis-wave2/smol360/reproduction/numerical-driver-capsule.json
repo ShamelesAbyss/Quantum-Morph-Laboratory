@@ -1,0 +1,40 @@
+{
+  "source_sha256": "2a3b805cf549c61848b3ffb48f01d1092b422549944c46bbf98c90924af4e152",
+  "sha256": "7301256cb46f563466083497377968222f52f09140899cb84491b3d9743820ce",
+  "cached_libraries": [
+    {
+      "crate": "qml_behavior",
+      "artifact_filename": "libqml_behavior-79485e25742f0585.rlib",
+      "sha256": "29e29162ba3d60de473b25c775c5129654130544e3dc80c4c96bb402c447e43e"
+    },
+    {
+      "crate": "qml_runtime",
+      "artifact_filename": "libqml_runtime-2b80d51cf4a28996.rlib",
+      "sha256": "b53a191ca7a10b271f3113adfbcba411fe6ea86bd8c49b46be64e6567ee59f9b"
+    },
+    {
+      "crate": "qml_format",
+      "artifact_filename": "libqml_format-a29bd486a8604bae.rlib",
+      "sha256": "86ccc94057476c56681653ef606a84e901019885dddcb6dd5941357fb0097200"
+    },
+    {
+      "crate": "qml_core",
+      "artifact_filename": "libqml_core-26712dc9238506c6.rlib",
+      "sha256": "8ca9f639c51c555e9b911b6bc13153e4ddcfaeaecd09fede170f873a80716a38"
+    },
+    {
+      "crate": "qml_tokenizer",
+      "artifact_filename": "libqml_tokenizer-3217598115ff4660.rlib",
+      "sha256": "06e515a7e5382c20fec4ecc13f8bfaab6ed195c06903a662598fb9911c9b2806"
+    },
+    {
+      "crate": "serde_json",
+      "artifact_filename": "libserde_json-4f50278b771d4662.rlib",
+      "sha256": "fd199ae2c50275498d8759774f62db1d34a47d6ee4a1ae0088136f12951e47f7"
+    }
+  ],
+  "scope": "Only resident BF16 QMF versus existing verified native streaming source reference; no new calibration/compression/prompts/external-runtime claim",
+  "compilation": "Direct rustc against existing cached native libraries, warnings denied; application not rebuilt",
+  "original_private_capsule_sha256": "74766aee40896c5b2635dc2bb61e6303c07001d435fb1c017533a3b288f22e8b",
+  "derivative_note": "Only machine-specific executable/library paths removed; artifact identities, build assumptions and measurements unchanged"
+}

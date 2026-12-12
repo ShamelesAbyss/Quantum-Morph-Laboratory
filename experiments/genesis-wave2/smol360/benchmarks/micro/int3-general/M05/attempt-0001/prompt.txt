@@ -1,0 +1,1 @@
+All cats are animals. Milo is a cat. Is Milo an animal? Reply exactly yes or no, in lowercase.

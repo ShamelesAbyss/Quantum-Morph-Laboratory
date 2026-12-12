@@ -1,0 +1,11 @@
+{
+  "qmf_path": "int3-general.qmf",
+  "prompt": "What does this Python statement print?\nprint(2 + 3)\nReply with only the printed integer.",
+  "formatted_prompt": "<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n<|im_start|>user\nWhat does this Python statement print?\nprint(2 + 3)\nReply with only the printed integer.<|im_end|>\n<|im_start|>assistant\n",
+  "prompt_tokens": 45,
+  "generated_tokens": 12,
+  "generated_text": "The output of the given Python statement is 5.",
+  "tokens_per_second": 2.9140111728045053,
+  "elapsed_ms": 4118.035,
+  "fidelity": null
+}

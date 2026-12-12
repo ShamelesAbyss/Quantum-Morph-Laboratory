@@ -1,3 +1,23 @@
+## Permanent GENESIS adaptive specialization governance
+
+The agent-agnostic authoritative policy is
+`experiments/genesis/policies/adaptive-specialization-v1.json`.
+Every agent and controller must use that same repository policy; do not maintain
+local or duplicated threshold definitions. Follow
+`docs/research/GENESIS_ADAPTIVE_SPECIALIZATION.md` and the shared controller stage
+`experiments/genesis/controller/record-specialization-stage.ps1`.
+Qualification is independent ANY-suite/ANY-initial-representation, never a
+simultaneous all-suite quality gate. Record every qualifier and policy/evidence
+digest. Consume the generated next-stage plan: skip specialization when none
+qualify; otherwise reuse one QMR-275 LaTeX artifact for identical inputs, run all
+established suites and analyze each qualifying benchmark separately. Keep
+calibration disjoint from frozen questions/answers/near-duplicates; additional
+out-of-scope controls require separate authorization. Preserve negative findings
+and distinguish exploratory transfer observations from independent confirmation.
+This policy begins with the next separately authorized SmolLM2-1.7B campaign and
+later authorized campaigns. It does not expand active Smol360's three-profile
+scope, authorize another model/release or retrospectively change past evidence.
+Changes require explicit owner authorization and a versioned policy migration.
 # Agent instructions
 
 Before changing project direction, read this file, [`MASTER_DEVELOPMENT_DIRECTIVE.md`](MASTER_DEVELOPMENT_DIRECTIVE.md), [`HANDOFF.md`](HANDOFF.md), [`ROADMAP.md`](ROADMAP.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), and relevant research/decision notes. These documents preserve the user's requirements; do not restart or duplicate completed work.

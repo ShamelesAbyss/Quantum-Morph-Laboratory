@@ -1,0 +1,78 @@
+{
+  "schema": "genesis-research-policy-v1",
+  "policy_id": "adaptive-specialization",
+  "version": 1,
+  "governance": {
+    "authority": "Repository-governed owner research directive; applies to every development agent",
+    "canonical_source": "experiments/genesis/policies/adaptive-specialization-v1.json",
+    "changes_require": "Explicit owner authorization and versioned policy/evidence migration; preserve historical records",
+    "historical_retroactivity": false
+  },
+  "activation": {
+    "applies_from": "Next separately authorized SmolLM2-1.7B campaign and all subsequent authorized campaigns",
+    "expands_active_campaign_scope": false,
+    "authorizes_model_acquisition": false,
+    "authorizes_application_release": false
+  },
+  "initial_evaluation": {
+    "representations": [
+      "original-bf16",
+      "int3-general",
+      "qmr-300-general"
+    ],
+    "all_authorized_initial_reports_required_for_checkpoint": true,
+    "missing_or_invalid_evidence": "error; never treat missing results as an unqualified model"
+  },
+  "qualification": {
+    "aggregation": "any_suite_in_any_initial_representation",
+    "thresholds": {
+      "titan-suite-v1": {
+        "minimum_passed": 9,
+        "total": 12
+      },
+      "chimera-suite-v1": {
+        "minimum_passed": 9,
+        "total": 12
+      },
+      "scribe-suite-v1": {
+        "minimum_passed": 12,
+        "total": 16
+      }
+    },
+    "record_every_qualifier": true,
+    "require_simultaneous_thresholds": false
+  },
+  "specialization": {
+    "on_qualified": "qmr-275",
+    "calibration_corpus": "latex",
+    "reuse_identical_artifacts": true,
+    "analysis_per_qualifying_benchmark": true,
+    "evaluate_all_established_suites": [
+      "titan-suite-v1",
+      "chimera-suite-v1",
+      "scribe-suite-v1",
+      "micro-suite-v1"
+    ],
+    "on_unqualified": "skip specialized compression; complete ordinary publication, verification, cleanup and pause",
+    "matched_bit_general_control": "Separate authorization when outside current profile scope",
+    "additional_benchmark_informed_strategies": "Explicitly documented separate experiments within authorized scope; never duplicate identical weights"
+  },
+  "scientific_guards": [
+    "No calibration on frozen questions, answers or near-duplicates",
+    "Preserve raw outputs, negative results, anomalies and historical methodology",
+    "Separate numerical fidelity from behavioral proxies and retained intelligence",
+    "Analyze positive and negative cross-domain transfer; do not presume LaTeX-only effects",
+    "Exploratory benchmark-driven observations need independent held-out confirmation before strong generalization claims"
+  ],
+  "completion": [
+    "Source and artifact verification",
+    "Numerical and behavioral evaluation",
+    "Durable independent qualification checkpoint",
+    "Conditional authorized specialization",
+    "Hugging Face publication and anonymous integrity readback",
+    "Official collection and GitHub integration",
+    "Windows/Linux/dependency CI and permanent memorial parity",
+    "Authorized campaign-only cleanup with file-level accounting",
+    "Final report and mandatory pause"
+  ]
+}

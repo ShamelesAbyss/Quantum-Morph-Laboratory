@@ -44,5 +44,13 @@
     "Original BF16",
     "INT3 General",
     "QMR-300 General"
-  ]
+  ],
+  "adaptive_specialization_policy": {
+    "canonical_source": "experiments/genesis/policies/adaptive-specialization-v1.json",
+    "controller_checkpoint": "experiments/genesis/controller/record-specialization-stage.ps1",
+    "template": "experiments/genesis/templates/adaptive-campaign-v1.json",
+    "applies_to_active_smol360": false,
+    "applies_from": "Next separately authorized SmolLM2-1.7B campaign",
+    "authorizes_additional_acquisition": false
+  }
 }

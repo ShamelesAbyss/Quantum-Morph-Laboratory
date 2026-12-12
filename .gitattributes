@@ -14,3 +14,8 @@ experiments/genesis-wave2/** -text
 # Preserve exact memorial bytes in both platform packages.
 /README.md text eol=lf
 /RELEASE_NOTES.md text eol=lf
+
+# Canonical GENESIS governance and controller code have one cross-platform identity.
+experiments/genesis/policies/** text eol=lf
+experiments/genesis/controller/** text eol=lf
+experiments/genesis/templates/** text eol=lf

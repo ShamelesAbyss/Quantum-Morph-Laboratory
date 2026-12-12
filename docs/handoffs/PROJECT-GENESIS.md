@@ -1,3 +1,13 @@
+## Prospective adaptive specialization policy — December 12, 2026
+
+All agents and future authorized controllers share the repository policy
+`experiments/genesis/policies/adaptive-specialization-v1.json`. Its independent
+ANY qualification and conditional next-stage plan replace any simultaneous
+all-suite quality gate. Use the shared `record-specialization-stage.ps1` and
+template; see `docs/research/GENESIS_ADAPTIVE_SPECIALIZATION.md`. This applies
+from the next separately authorized1.7Bcampaign, not the active360Mthree-profile
+run or historical experiments. No new model acquisition or release is authorized.
+
 ## Limited WAVE II closure — December 11, 2026
 
 One completed SmolLM2-135M QMR-300 General artifact is published as a negative

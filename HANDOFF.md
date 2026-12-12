@@ -1,3 +1,27 @@
+## Agent-agnostic adaptive governance integration — active360M scope unchanged
+
+The owner added a permanent prospective specialization protocol and clarified
+that it must be repository-governed for every agent. One canonical JSON policy
+now supplies thresholds and ANY aggregation to the shared controller evaluator.
+The controller stage binds actual artifact/report hashes, checks native case
+outcomes and emits a durable qualification plus conditional next-stage plan.
+Multiple qualifiers share one identical specialized artifact and retain distinct
+analyses; unqualified models queue no specialization. Missing evidence fails
+explicitly. Policy and template are prospective from the next separately
+authorized1.7Bcampaign. No1.7Bacquisition or active360Mscope expansion occurred.
+
+The evaluator's34synthetic regressions and controller path/case/summary/plan/
+policy-binding checks pass without models or GPUs. End-to-end file-backed tests
+also pass: all-below skip, one independent qualifier, exclusive checkpoint
+preservation and changed-artifact rejection. The policy JSON is read directly
+rather than copied into local agent rules; its byte hash/version bind every plan. Windows/Linux CI runs the
+shared controller self-tests. Both permanent memorial files remain untouched.
+The existing360Mcontroller continues independently; all three initial artifacts
+are generated and numerical evaluation is complete. Primary behavioral suites
+and secondary MICRO/publication remain ongoing. Preserve every completed stage.
+Finish this governance checkpoint and verify CI, then complete the existing360M
+HF+GitHub publication, verification and audited cleanup before pausing.
+
 ## SmolLM2-360M authorized three-representation campaign — ACTIVE
 
 The owner accepted the135Mclosure and separately authorized ONLY SmolLM2-360M:

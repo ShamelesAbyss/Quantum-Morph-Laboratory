@@ -1,3 +1,5 @@
+Future specialization uses the shared [canonical policy and controller](GENESIS_ADAPTIVE_SPECIALIZATION.md). This does not change the active three-representation360M scope or authorize1.7B acquisition.
+
 ## Current authorization: SmolLM2-360M, exactly three representations
 
 The135M limited closure is accepted. A new campaign is authorized solely for

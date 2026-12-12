@@ -1,0 +1,74 @@
+{
+  "format": "genesis-adaptive-campaign-template-v1",
+  "canonical_policy": "experiments/genesis/policies/adaptive-specialization-v1.json",
+  "owner_model_authorization_required": true,
+  "execution_enabled": false,
+  "model_id": "OWNER_AUTHORIZED_MODEL",
+  "source_revision": "PIN_BEFORE_ACQUISITION",
+  "initial_representations": [
+    {
+      "id": "original-bf16",
+      "artifact": "relative/original-bf16.qmf",
+      "artifact_sha256": "REPLACE_WITH_VERIFIED_SHA256",
+      "reports": {
+        "titan-suite-v1": "relative/original-titan.json",
+        "chimera-suite-v1": "relative/original-chimera.json",
+        "scribe-suite-v1": "relative/original-scribe.json"
+      }
+    },
+    {
+      "id": "int3-general",
+      "artifact": "relative/int3.qmf",
+      "artifact_sha256": "REPLACE_WITH_VERIFIED_SHA256",
+      "reports": {
+        "titan-suite-v1": "relative/int3-titan.json",
+        "chimera-suite-v1": "relative/int3-chimera.json",
+        "scribe-suite-v1": "relative/int3-scribe.json"
+      }
+    },
+    {
+      "id": "qmr-300-general",
+      "artifact": "relative/qmr-300.qmf",
+      "artifact_sha256": "REPLACE_WITH_VERIFIED_SHA256",
+      "reports": {
+        "titan-suite-v1": "relative/qmr300-titan.json",
+        "chimera-suite-v1": "relative/qmr300-chimera.json",
+        "scribe-suite-v1": "relative/qmr300-scribe.json"
+      }
+    }
+  ],
+  "controller_stages": [
+    {
+      "stage": "initial-authorized-evaluation",
+      "required": true
+    },
+    {
+      "stage": "independent-qualification",
+      "entrypoint": "experiments/genesis/controller/record-specialization-stage.ps1",
+      "required": true,
+      "outputs": [
+        "verified-score-records.json",
+        "qualification.json",
+        "next-stage-plan.json"
+      ]
+    },
+    {
+      "stage": "conditional-specialization",
+      "gate": "next-stage-plan.json/action == run-conditional-specialization",
+      "profile_source": "next-stage-plan.json/profile",
+      "calibration_source": "next-stage-plan.json/calibration_corpus",
+      "maximum_identical_compressions_source": "next-stage-plan.json/maximum_identical_artifact_compressions",
+      "post_suites_source": "next-stage-plan.json/required_post_specialization_suites",
+      "distinct_analyses_source": "next-stage-plan.json/analyses_for_each_qualifier",
+      "skip_action": "No specialized compression; ordinary publication and cleanup"
+    },
+    {
+      "stage": "dual-publication-verification-cleanup-pause",
+      "required": true
+    }
+  ],
+  "calibration_disjointness_review_required": true,
+  "additional_models_authorized": false,
+  "additional_general_profiles_authorized": false,
+  "application_release_authorized": false
+}

@@ -1,3 +1,21 @@
+## PROJECT CONVERGENCE v0.12.0 — Platform Engineering Complete (2026-12-12)
+
+**Active Software Release Platform:** `v0.12.0 | CONVERGENCE` (pure safe Rust, 15 crates, zero Python dependencies).  
+**Authorized State:** Platform engineering complete and verified; production model campaigns are **PAUSED pending explicit owner authorization**.
+
+### Implemented Platform Additions (`v0.12.0`)
+- **Native Gemma 4 Architecture (`docs/GEMMA4_ARCHITECTURE.md`):** Admits `E2B`, `E4B`, `12B`, `26B-A4B MoE`, and `31B`; SentencePiece `Replace` + `<0xXX>` tokenizer; `<bos><|turn>...<turn|>` chat + `<|thought>...<thought|>` parsing; PLE, KV sharing, `attention_k_eq_v`, `use_double_wide_mlp`, `gelu_pytorch_tanh`, `final_logit_softcapping`, `layer_scalar`, fused 3D MoE routing; verified across CPU, `KvCacheMode::Int8`, `GpuHybrid`, and streaming BF16 parity (`< 1e-5` on synthetic HF-matching fixtures).
+- **Mathematical Evolution (`docs/research/CONVERGENCE_MATHEMATICS.md`):** `hessian_quadratic_rel_error`, calibrated `MAP-B` screening (`hessian_rel_error`), condition-aware adaptive GPTQ shrinkage (`kappa_diag > 1e4`), and Gemma 4 PLE role protection floors.
+- **Frozen `convergence-suite-v1` (`docs/benchmarks/CONVERGENCE_SUITE_V1.md`):** 24 tasks across 8 categories (`spec_sha256: 9a8b5978be127edaff15c19bc8c1221912bc6481f05cac798bdf420e9af98bea`), wired into `qml benchmark`, `qml-campaign` (`74` total tasks across 5 suites), and Desktop selectors; canonical GENESIS specialization thresholds preserved untouched.
+
+### Next Authorized Sequence — Wave I | COGNITION (Await Explicit Start Command)
+1. Use the verified **`v0.12.0` release executable** (`RELEASE_MANIFEST.json` / `SHA256SUMS.txt`).
+2. Target initial checkpoint: `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` (verify upstream revision, Apache-2.0 license, tokenizer/config, and VRAM budget preflight).
+3. Run BF16 reference, `INT3 General`, and `QMR-300 General` compression with calibration Hessians (`--calibrate`) and execute all 5 suites (`titan-suite-v1`, `chimera-suite-v1`, `scribe-suite-v1`, `micro-suite`, `convergence-suite-v1` = `74` tasks) + DeepSeek reasoning token/answer telemetry; trigger `QMR-275 LaTeX` only when canonical GENESIS thresholds qualify (`>= 9/12` TITAN/CHIMERA or `>= 12/16` SCRIBE).
+4. Complete dual Hugging Face + GitHub publication and Wave I closure BEFORE starting **Wave II | PRISMATIC** (Gemma 4) or **Wave III | NEXUS** (NVIDIA reconnaissance).
+
+---
+
 ## PROJECT GENESIS formally CLOSED — December 12, 2026
 
 SmolLM2-1.7B archive commit `0ead13d2575b0631a2a72315fdcf9b2d195e30a8` passed full

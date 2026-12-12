@@ -54,3 +54,16 @@ CONTINUUM supersedes earlier authorization limits for continued correctness and 
 - **Next — Stage E (`14B`) & Stage F (`27B–32B`) on 8 GB Consumer GPUs:** Add sampled-row fast `MAP-B` Pass 1 screening (10× faster on `7B–32B`), resumable layer-checkpointed disk streaming in Q-Forge, and benchmark `14B` (`~3.4–4.2 GiB` at `2.00–2.25 bpp`) and `27B–32B` (`~6.8–7.6 GiB` at `1.75–2.00 bpp`) live on an 8 GB RTX 4070!
 - **Next — Breaking `< 2.00 bpp` (`1.75–1.50 bpp`) via Hessian-Compensated Lattice/Trellis Quantization:** Combine Wave III's `MATVEC_VQ_WGSL` + `H⁻¹` Cholesky error compensation (QuIP#/QTIP-style E8/trellis + block-128 GPTQ + PV-Tuning coordinate refinement) to push `7B–32B` below `1.75 bpp` cleanly.
 - **Next — Extended Architectures & Hierarchical Activation-Calibrated Q-Genesis:** Add Mistral/Gemma/MoE routing, connect `qml-genesis` to cached `QCAL1`/`QREF1` evaluation, and expand long-context & coding/math capability suites.
+
+---
+
+## PROJECT CONVERGENCE (`v0.12.0`) — Cross-Architecture Expansion
+
+- **Delivered in `v0.12.0 | CONVERGENCE`:**
+  - Native **Gemma 4** admission, tokenizer/chat formatting, PLE, KV sharing, `k_eq_v`, proportional RoPE, and `26B-A4B` dense+fused-3D MoE runtime across CPU, INT8 KV, `GpuHybrid`, and streaming calibration (`docs/GEMMA4_ARCHITECTURE.md`).
+  - **Mathematical Evolution:** Block-Hessian quadratic distortion (`hessian_quadratic_rel_error`), Hessian-weighted `MAP-B` screening, condition-aware GPTQ shrinkage damping, and Gemma 4 PLE role protections (`docs/research/CONVERGENCE_MATHEMATICS.md`).
+  - **Frozen `convergence-suite-v1` (24 Tasks / 8 Categories):** Deterministic cross-domain benchmark integrated into CLI, `qml-campaign`, and Q-Synapse/Desktop campaign selectors (`74` total tasks across 5 suites).
+- **Authorized Wave Progression (Awaiting Explicit Campaign Start After `v0.12.0` Release):**
+  - **Wave I | COGNITION:** `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`
+  - **Wave II | PRISMATIC:** Gemma 4 family compression & scaling studies (`E2B` -> `E4B` -> `12B` / `26B-A4B` / `31B`)
+  - **Wave III | NEXUS:** NVIDIA open-weight / Nemotron architecture reconnaissance first

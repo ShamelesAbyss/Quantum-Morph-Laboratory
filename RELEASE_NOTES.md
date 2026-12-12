@@ -1,8 +1,8 @@
-# v0.11.1 | Divergence
+# v0.12.0 | CONVERGENCE
 
-Divergence adds SmolLM2 checkpoint compatibility and DeepSeek reasoning support, improves GENESIS recovery, and tightens BF16 host-memory and GPU allocation behavior. It also repairs a font dependency mismatch and requires locked dependency resolution in CI.
+CONVERGENCE advances Quantum Morph Laboratory into the cross-architecture era: it introduces native **Gemma 4** support (`E2B`, `E4B`, `12B`, `26B-A4B MoE`, `31B`), upgrades quantization mathematics with **Block-Hessian MAP-B sensitivity** and **condition-aware GPTQ shrinkage damping**, and establishes the frozen 24-task **`convergence-suite-v1`** behavioral benchmark across the expanded 74-task evaluation ecosystem.
 
-See the [version-specific release notes](docs/releases/v0.11.1.md) for changes and validation boundaries. Compiled packages and checksums are distributed through [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases). The [GENESIS Wave II ledger](docs/research/PROJECT_GENESIS_WAVE2.md) remains the record of ongoing experiments; no new model weights or scientific conclusions ship with this software release.
+See the [version-specific release notes](docs/releases/v0.12.0.md), [Gemma 4 specification](docs/GEMMA4_ARCHITECTURE.md), [mathematical evolution note](docs/research/CONVERGENCE_MATHEMATICS.md), and [CONVERGENCE governance](docs/research/PROJECT_CONVERGENCE.md) for implementation details and validation boundaries. Compiled packages and checksums are distributed through [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases). Historical [GENESIS Wave II evidence](docs/research/PROJECT_GENESIS_WAVE2.md) and published archives remain unchanged.
 
 ### In Loving Memory of Ashlan Haley Rapponotti
 

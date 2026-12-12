@@ -1428,3 +1428,13 @@ You now have the complete development directive. Begin or continue implementatio
 QUANTUM MORPH LABORATORY
 
 Don't just compress intelligence. Transform its representation.
+
+
+---
+
+## CONVERGENCE v0.12.0 PERMANENT GOVERNANCE ADDENDUM
+
+1. Preserve the complete PROJECT GENESIS archive (`experiments/genesis-wave2`, `docs/research/PROJECT_GENESIS_*.md`, and all 10 Hugging Face repositories / 31 QMF artifacts / 71,409,615,633 bytes) unmodified.
+2. Execute all production CONVERGENCE campaigns (`Wave I COGNITION`, `Wave II PRISMATIC`, `Wave III NEXUS`) using the verified `v0.12.0` release executable under `docs/research/PROJECT_CONVERGENCE.md`.
+3. Evaluate the expanded 5-suite ecosystem (`TITAN 12 + CHIMERA 12 + SCRIBE 16 + MICRO 10 + CONVERGENCE 24 = 74` tasks per representation) while keeping canonical specialization thresholds (`TITAN >= 9/12`, `CHIMERA >= 9/12`, `SCRIBE >= 12/16`) unchanged until an owner-approved policy migration.
+4. Preserve Ashlan Haley Rapponotti's memorial verbatim in `README.md` and `RELEASE_NOTES.md`, and keep versioned release notes concise under `docs/releases/vX.Y.Z.md`.

@@ -131,3 +131,10 @@ Update architecture, roadmap, changelog, experiment manifests, decision records,
   - `docs/releases/vX.Y.Z.md`: Immutable, version-specific release document (`~300–700` words for major releases; concise for patch releases) and sole source for GitHub Release descriptions (`--notes-file`).
   - **Strict Prohibition:** Never copy `README.md`, dump full historical `RELEASE_NOTES.md`, or duplicate the memorial into GitHub Release bodies.
 - **Scientific & Numerical Accuracy:** State tested hardware, suite size (`titan-suite-v1`, `n = 12`), units, and limitations on all benchmark visuals and tables. Correct numerical errors transparently while preserving raw records.
+
+## Permanent CONVERGENCE Research Governance (`v0.12.0+`)
+
+- **Authoritative Program Specification:** Follow `docs/research/PROJECT_CONVERGENCE.md` for all Wave I (`COGNITION` / `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`), Wave II (`PRISMATIC` / Gemma 4), and Wave III (`NEXUS` / NVIDIA reconnaissance) work, alongside `docs/research/CONVERGENCE_MATHEMATICS.md` and `docs/benchmarks/CONVERGENCE_SUITE_V1.md`.
+- **Frozen Platform & Provenance:** Execute production CONVERGENCE campaigns strictly with the verified `v0.12.0` release executable and record tag, commit, executable SHA-256, model revision, source digests, calibration digest, and frozen `convergence-suite-v1` `spec_sha256`.
+- **Canonical Adaptive Specialization Policy Preserved:** Evaluate all 5 suites (`74` scored tasks: `TITAN 12 + CHIMERA 12 + SCRIBE 16 + MICRO 10 + CONVERGENCE 24`) across authorized representations (`BF16`, `INT3 General`, `QMR-300 General`), while keeping canonical specialization qualification strictly at `TITAN >= 9/12`, `CHIMERA >= 9/12`, or `SCRIBE >= 12/16` (`QMR-275 LaTeX`). Do not activate exploratory `CONVERGENCE >= 18/24` without explicit versioned owner approval.
+- **Wave Sequence Discipline:** Complete the authorized Wave I DeepSeek campaign and dual HF+GitHub publication before beginning Wave II Gemma 4 compression campaigns; never acquire NVIDIA models without prior architecture reconnaissance and explicit owner authorization.

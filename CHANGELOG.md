@@ -2,6 +2,15 @@ GENESIS closure (2026-12-12): SmolLM2-1.7B archive commit `0ead13d2575b0631a2a72
 
 Smol360 closure: both publications and archive CI verified; six redundant staging copies reclaimed2,014,786,068bytes. Original/canonical models and unique evidence retained; campaign paused. No application release.
 
+## v0.12.0 | CONVERGENCE (2026-12-12)
+
+Cross-architecture expansion, Block-Hessian quantization calibration, and the 24-task `convergence-suite-v1` benchmark (`docs/releases/v0.12.0.md`):
+
+- Added native **Gemma 4** architecture support (`E2B`, `E4B`, `12B`, `26B-A4B MoE`, `31B`) across HF admission, SentencePiece `Replace` + `<0xXX>` byte-fallback tokenization, `<|thought>...<thought|>` trace parsing, Per-Layer Embeddings (PLE), KV sharing, `attention_k_eq_v`, proportional RoPE, fused 3D MoE experts, CPU/INT8-KV/`GpuHybrid` inference, and streaming BF16 calibration.
+- Added Block-Hessian quadratic distortion (`hessian_quadratic_rel_error`), calibrated Hessian-weighted `MAP-B` sensitivity screening, condition-aware GPTQ shrinkage damping, and Gemma 4 PLE role protections (`docs/research/CONVERGENCE_MATHEMATICS.md`).
+- Added frozen 24-task **`convergence-suite-v1`** across 8 categories (`spec_sha256: 9a8b5978be127edaff15c19bc8c1221912bc6481f05cac798bdf420e9af98bea`), wired into `qml benchmark`, `qml-campaign` (`74` total tasks across 5 suites), and Q-Synapse/Desktop campaign selectors while keeping canonical GENESIS adaptive specialization thresholds untouched.
+- Established permanent Wave I (`COGNITION` / `DeepSeek-R1-Distill-Qwen-7B`), Wave II (`PRISMATIC` / Gemma 4), and Wave III (`NEXUS` / NVIDIA reconnaissance) governance (`docs/research/PROJECT_CONVERGENCE.md`) and refreshed repository/desktop branding to `v0.12.0 | CONVERGENCE`.
+
 ## Research archive — December 12, 2026 (no application release)
 
 - Published and anonymously verified SmolLM2-1.7B BF16, INT3 General and QMR-300

@@ -1,0 +1,37 @@
+﻿{
+    "schema":  "qml-cognition-cleanup-v1",
+    "model":  "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+    "timestamp":  "2026-12-13T09:55:36.5512572-08:00",
+    "deleted_redundant_staging_files":  [
+                                            {
+                                                "path":  "D:\\QML-GENESIS\\publication-staging\\cognition\\deepseek-r1-qwen-1.5b\\original-bf16.qmf",
+                                                "bytes":  3554522017,
+                                                "sha256":  "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef",
+                                                "recovered_on_hf":  "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF@b58377263b87d47b194c09e1ebc7fd90c6caae8a"
+                                            },
+                                            {
+                                                "path":  "D:\\QML-GENESIS\\publication-staging\\cognition\\deepseek-r1-qwen-1.5b\\int3-general.qmf",
+                                                "bytes":  722556842,
+                                                "sha256":  "915ed610ec51633a716c5dc6304d2b15e1aaa69e5e07a8d17b38eb3da6745e1c",
+                                                "recovered_on_hf":  "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF@b58377263b87d47b194c09e1ebc7fd90c6caae8a"
+                                            },
+                                            {
+                                                "path":  "D:\\QML-GENESIS\\publication-staging\\cognition\\deepseek-r1-qwen-1.5b\\qmr-300-general.qmf",
+                                                "bytes":  666407994,
+                                                "sha256":  "16b9c4ec3973016097cdd59d68f3d79f5721be55dd13063362b4fb54be270237",
+                                                "recovered_on_hf":  "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF@b58377263b87d47b194c09e1ebc7fd90c6caae8a"
+                                            }
+                                        ],
+    "reclaimed_bytes":  4943486853,
+    "c_free_before_bytes":  166526967808,
+    "c_free_after_bytes":  166527000576,
+    "d_free_before_bytes":  509862731776,
+    "d_free_after_bytes":  514806226944,
+    "retained":  [
+                     "source checkpoint",
+                     "canonical original-bf16.qmf",
+                     "campaign dir (int3_hadamard.qmf, qmr-300.qmf, calibration caches)",
+                     "raw benchmark/reasoning/MICRO outputs",
+                     "repository evidence"
+                 ]
+}

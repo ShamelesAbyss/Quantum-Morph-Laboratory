@@ -55,11 +55,16 @@
     }
   ],
   "queued_models": [
-    "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"
+    "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+    "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+    "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+    "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+    "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B"
   ],
   "additional_model_weights_acquired": true,
-  "next_model_acquisition_authorized": false,
+  "next_model_acquisition_authorized": true,
   "application_release_authorized": false,
+  "cognition_wave_i_status": "authorized_sequential_v0_12_0_binary_ceiling_14b",
   "active_representations": [
     "Original BF16",
     "INT3 General",

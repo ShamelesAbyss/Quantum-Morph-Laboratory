@@ -63,7 +63,7 @@ CONTINUUM supersedes earlier authorization limits for continued correctness and 
   - Native **Gemma 4** admission, tokenizer/chat formatting, PLE, KV sharing, `k_eq_v`, proportional RoPE, and `26B-A4B` dense+fused-3D MoE runtime across CPU, INT8 KV, `GpuHybrid`, and streaming calibration (`docs/GEMMA4_ARCHITECTURE.md`).
   - **Mathematical Evolution:** Block-Hessian quadratic distortion (`hessian_quadratic_rel_error`), Hessian-weighted `MAP-B` screening, condition-aware GPTQ shrinkage damping, and Gemma 4 PLE role protections (`docs/research/CONVERGENCE_MATHEMATICS.md`).
   - **Frozen `convergence-suite-v1` (24 Tasks / 8 Categories):** Deterministic cross-domain benchmark integrated into CLI, `qml-campaign`, and Q-Synapse/Desktop campaign selectors (`74` total tasks across 5 suites).
-- **Authorized Wave Progression (Awaiting Explicit Campaign Start After `v0.12.0` Release):**
-  - **Wave I | COGNITION:** `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`
-  - **Wave II | PRISMATIC:** Gemma 4 family compression & scaling studies (`E2B` -> `E4B` -> `12B` / `26B-A4B` / `31B`)
-  - **Wave III | NEXUS:** NVIDIA open-weight / Nemotron architecture reconnaissance first
+- **Authorized Wave Progression (`v0.12.0 | CONVERGENCE`):**
+  - **Wave I | COGNITION (ACTIVE — Owner Authorized 2026-12-12, 14B Ceiling):** Sequential execution of (1) `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`, (2) `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`, (3) `deepseek-ai/DeepSeek-R1-Distill-Llama-8B`, (4) `deepseek-ai/DeepSeek-R1-0528-Qwen3-8B`, and (5) `deepseek-ai/DeepSeek-R1-Distill-Qwen-14B` (superseding prior 7B-first ordering), followed by consolidated family study and mandatory stop.
+  - **Wave II | PRISMATIC (Deferred — Awaiting Explicit Authorization After Wave I):** Gemma 4 family compression & scaling studies (`E2B` -> `E4B` -> `12B` / `26B-A4B` / `31B`)
+  - **Wave III | NEXUS (Deferred):** NVIDIA open-weight / Nemotron architecture reconnaissance first

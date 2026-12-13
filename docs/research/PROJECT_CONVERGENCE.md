@@ -16,15 +16,20 @@ All PROJECT GENESIS results (`SmolLM2-135M`, `SmolLM2-360M`, `SmolLM2-1.7B`, `Qw
 
 ## 2. Authoritative Research Waves
 
-### Wave I | COGNITION — DeepSeek Reasoning Models
-- **Planned Initial Target:** `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`
+### Wave I | COGNITION — DeepSeek Reasoning Models (ACTIVE — Authorized 2026-12-12)
+- **Authorized Sequential Model Queue (14B Ceiling, Superseding Prior 7B-First Order):**
+  1. `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B` (`ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562`, MIT)
+  2. `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` (`916b56a44061fd5cd7d6a8fb632557ed4f724f60`, MIT)
+  3. `deepseek-ai/DeepSeek-R1-Distill-Llama-8B` (`6a6f4aa4197940add57724a7707d069478df56b1`, MIT)
+  4. `deepseek-ai/DeepSeek-R1-0528-Qwen3-8B` (`6e8885a6ff5c1dc5201574c8fd700323f23c25fa`, MIT)
+  5. `deepseek-ai/DeepSeek-R1-Distill-Qwen-14B` (`1df8507178afcc1bef68cd8c393f61a886323761`, MIT)
 - **Primary Research Objectives:**
   - Reasoning trace preservation vs. final-answer correctness (`<think>...</think>`)
   - Reasoning-token efficiency and token-cap truncation rates
   - Compression-induced reasoning collapse and repetition loops (`has_repeated_3gram_loop`)
   - Numerical fidelity (`KL divergence`, `perplexity`) vs. `convergence-suite-v1`, `titan-suite-v1`, `chimera-suite-v1`, `scribe-suite-v1`, and `micro-suite`
   - Adaptive LaTeX specialization (`QMR-275`) where canonical GENESIS thresholds qualify
-- **Execution Gate:** Finish Wave I DeepSeek sequence and full GitHub + HF archival workflow before beginning production Wave II campaigns.
+- **Execution Gate:** Finish Wave I DeepSeek sequence, consolidated DeepSeek family study, and full GitHub + HF archival workflow before stopping for explicit Wave II (`PRISMATIC`) authorization.
 
 ### Wave II | PRISMATIC — Gemma 4 Model Family
 - **Implemented Architecture Support (`v0.12.0`):** `E2B` (`5.1B`), `E4B` (`8.0B`), `12B` (`gemma4_unified`), `26B-A4B` (Sparse MoE + Dense MLP), `31B` (`256K` vocab, `attention_k_eq_v`, proportional RoPE)

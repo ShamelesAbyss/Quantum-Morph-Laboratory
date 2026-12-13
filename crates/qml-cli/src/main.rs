@@ -1499,6 +1499,7 @@ fn run_infer_demo(args: Vec<String>) -> ExitCode {
         head_dim: None,
         rms_norm_eps: 1e-5,
         rope_theta: 10_000.0,
+        rope_scaling: None,
         max_seq_len: 32,
         tie_word_embeddings: false,
         hybrid: None,
@@ -3087,6 +3088,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
+            rope_scaling: None,
             max_seq_len: 64,
             tie_word_embeddings: false,
             hybrid: None,
@@ -3302,7 +3304,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
         let source =
             qml_model::SafetensorsSource::open(&model_p, &budget).map_err(std::io::Error::other)?;
         let mut sha = qml_core::Sha256::new();
-        sha.update(b"AEGIS-cache-v3-liquid-bos-hessian64");
+        sha.update(b"RESONANCE-cache-v4-liquid-bos-hessian64-rope");
         sha.update(
             cfg.execution_identity()
                 .map_err(std::io::Error::other)?

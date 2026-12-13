@@ -225,6 +225,277 @@ impl Default for HybridConfig {
     }
 }
 
+/// Active RoPE frequency scaling and attention magnitude scaling configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "rope_type", rename_all = "snake_case")]
+pub enum RopeScalingConfig {
+    /// Llama 3 / 3.1 smooth wavelength-band frequency scaling (`_compute_llama3_parameters`).
+    Llama3 {
+        factor: f64,
+        low_freq_factor: f64,
+        high_freq_factor: f64,
+        original_max_position_embeddings: usize,
+    },
+    /// YaRN NTK-by-parts frequency interpolation and attention scaling (`_compute_yarn_parameters`).
+    Yarn {
+        factor: f64,
+        original_max_position_embeddings: usize,
+        beta_fast: f64,
+        beta_slow: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attention_factor: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mscale: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mscale_all_dim: Option<f64>,
+        #[serde(default = "default_yarn_truncate")]
+        truncate: bool,
+        /// Non-standard `attn_factor` field preserved for upstream provenance (e.g.
+        /// `DeepSeek-R1-0528-Qwen3-8B`) without aliasing it to Hugging Face `attention_factor`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        legacy_attn_factor: Option<f64>,
+    },
+}
+
+fn default_yarn_truncate() -> bool {
+    true
+}
+
+impl RopeScalingConfig {
+    pub fn validate(&self) -> Result<(), RuntimeError> {
+        match *self {
+            Self::Llama3 {
+                factor,
+                low_freq_factor,
+                high_freq_factor,
+                original_max_position_embeddings,
+            } => {
+                if !factor.is_finite() || factor < 1.0 {
+                    return Err(RuntimeError::InvalidConfig(
+                        "llama3 rope_scaling factor must be finite and >= 1.0".into(),
+                    ));
+                }
+                if !low_freq_factor.is_finite() || low_freq_factor <= 0.0 {
+                    return Err(RuntimeError::InvalidConfig(
+                        "llama3 rope_scaling low_freq_factor must be finite and > 0.0".into(),
+                    ));
+                }
+                if !high_freq_factor.is_finite() || high_freq_factor <= low_freq_factor {
+                    return Err(RuntimeError::InvalidConfig(
+                        "llama3 rope_scaling high_freq_factor must be > low_freq_factor".into(),
+                    ));
+                }
+                if original_max_position_embeddings == 0 {
+                    return Err(RuntimeError::InvalidConfig(
+                        "llama3 rope_scaling original_max_position_embeddings must be positive"
+                            .into(),
+                    ));
+                }
+            }
+            Self::Yarn {
+                factor,
+                original_max_position_embeddings,
+                beta_fast,
+                beta_slow,
+                attention_factor,
+                mscale,
+                mscale_all_dim,
+                truncate: _,
+                legacy_attn_factor,
+            } => {
+                if !factor.is_finite() || factor < 1.0 {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling factor must be finite and >= 1.0".into(),
+                    ));
+                }
+                if original_max_position_embeddings == 0 {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling original_max_position_embeddings must be positive"
+                            .into(),
+                    ));
+                }
+                if !beta_slow.is_finite() || beta_slow <= 0.0 {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling beta_slow must be finite and > 0.0".into(),
+                    ));
+                }
+                if !beta_fast.is_finite() || beta_fast <= beta_slow {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling beta_fast must be finite and > beta_slow".into(),
+                    ));
+                }
+                if let Some(af) = attention_factor
+                    && (!af.is_finite() || af <= 0.0)
+                {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling attention_factor must be finite and > 0.0".into(),
+                    ));
+                }
+                if let Some(ms) = mscale
+                    && (!ms.is_finite() || ms <= 0.0)
+                {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling mscale must be finite and > 0.0".into(),
+                    ));
+                }
+                if let Some(ms) = mscale_all_dim
+                    && (!ms.is_finite() || ms <= 0.0)
+                {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling mscale_all_dim must be finite and > 0.0".into(),
+                    ));
+                }
+                if let Some(laf) = legacy_attn_factor
+                    && (!laf.is_finite() || laf <= 0.0)
+                {
+                    return Err(RuntimeError::InvalidConfig(
+                        "yarn rope_scaling attn_factor must be finite and > 0.0".into(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Precomputed rotary inverse frequencies (`len == rope_angles`) and cos/sin magnitude factor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RopeSchedule {
+    pub inv_freq: Vec<f64>,
+    pub attention_factor: f64,
+}
+
+fn yarn_get_mscale(scale: f64, mscale: f64) -> f64 {
+    if scale <= 1.0 {
+        1.0
+    } else {
+        0.1 * mscale * scale.ln() + 1.0
+    }
+}
+
+/// Compute per-pair inverse frequencies and attention scaling factor matching Hugging Face
+/// `transformers` `modeling_rope_utils.py` (`default`, `llama3`, and `yarn`).
+pub fn compute_rope_schedule(
+    head_dim: usize,
+    theta: f64,
+    partial_rotary_factor: Option<f64>,
+    scaling: Option<&RopeScalingConfig>,
+) -> RopeSchedule {
+    let half = head_dim / 2;
+    let rope_angles = partial_rotary_factor
+        .map(|f| ((f * head_dim as f64) as usize) / 2)
+        .unwrap_or(half)
+        .min(half);
+    if rope_angles == 0 {
+        return RopeSchedule {
+            inv_freq: Vec::new(),
+            attention_factor: 1.0,
+        };
+    }
+    let rotary_dim = rope_angles * 2;
+    let dim_denom = if partial_rotary_factor.is_some() {
+        rotary_dim as f64
+    } else {
+        head_dim as f64
+    };
+
+    match scaling {
+        None => {
+            let inv_freq = (0..rope_angles)
+                .map(|i| 1.0 / theta.powf((2 * i) as f64 / dim_denom))
+                .collect();
+            RopeSchedule {
+                inv_freq,
+                attention_factor: 1.0,
+            }
+        }
+        Some(&RopeScalingConfig::Llama3 {
+            factor,
+            low_freq_factor,
+            high_freq_factor,
+            original_max_position_embeddings,
+        }) => {
+            let old_ctx = original_max_position_embeddings as f64;
+            let low_freq_wavelen = old_ctx / low_freq_factor;
+            let high_freq_wavelen = old_ctx / high_freq_factor;
+            let two_pi = 2.0 * std::f64::consts::PI;
+            let inv_freq = (0..rope_angles)
+                .map(|i| {
+                    let base_inv = 1.0 / theta.powf((2 * i) as f64 / dim_denom);
+                    let wavelen = two_pi / base_inv;
+                    if wavelen < high_freq_wavelen {
+                        base_inv
+                    } else if wavelen > low_freq_wavelen {
+                        base_inv / factor
+                    } else {
+                        let smooth = (old_ctx / wavelen - low_freq_factor)
+                            / (high_freq_factor - low_freq_factor);
+                        (1.0 - smooth) * (base_inv / factor) + smooth * base_inv
+                    }
+                })
+                .collect();
+            RopeSchedule {
+                inv_freq,
+                attention_factor: 1.0,
+            }
+        }
+        Some(&RopeScalingConfig::Yarn {
+            factor,
+            original_max_position_embeddings,
+            beta_fast,
+            beta_slow,
+            attention_factor,
+            mscale,
+            mscale_all_dim,
+            truncate,
+            legacy_attn_factor: _,
+        }) => {
+            let resolved_attn_factor = match attention_factor {
+                Some(af) => af,
+                None => match (mscale, mscale_all_dim) {
+                    (Some(ms), Some(ms_all)) if ms != 0.0 && ms_all != 0.0 => {
+                        yarn_get_mscale(factor, ms) / yarn_get_mscale(factor, ms_all)
+                    }
+                    _ => yarn_get_mscale(factor, 1.0),
+                },
+            };
+
+            let old_ctx = original_max_position_embeddings as f64;
+            let two_pi = 2.0 * std::f64::consts::PI;
+            let two_ln_base = 2.0 * theta.ln();
+            let find_correction_dim = |num_rotations: f64| -> f64 {
+                (rotary_dim as f64 * (old_ctx / (num_rotations * two_pi)).ln()) / two_ln_base
+            };
+            let mut low = find_correction_dim(beta_fast);
+            let mut high = find_correction_dim(beta_slow);
+            if truncate {
+                low = low.floor();
+                high = high.ceil();
+            }
+            low = low.max(0.0);
+            high = high.min((rotary_dim - 1) as f64);
+            if (low - high).abs() == 0.0 {
+                high += 0.001;
+            }
+
+            let inv_freq = (0..rope_angles)
+                .map(|i| {
+                    let pos_freq = theta.powf((2 * i) as f64 / dim_denom);
+                    let inv_extrapolation = 1.0 / pos_freq;
+                    let inv_interpolation = 1.0 / (factor * pos_freq);
+                    let ramp = ((i as f64 - low) / (high - low)).clamp(0.0, 1.0);
+                    let extrap_factor = 1.0 - ramp;
+                    inv_interpolation * (1.0 - extrap_factor) + inv_extrapolation * extrap_factor
+                })
+                .collect();
+            RopeSchedule {
+                inv_freq,
+                attention_factor: resolved_attn_factor,
+            }
+        }
+    }
+}
+
 /// Architecture hyperparameters for a standard or Liquid hybrid decoder model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransformerConfig {
@@ -238,6 +509,8 @@ pub struct TransformerConfig {
     pub head_dim: Option<usize>,
     pub rms_norm_eps: f64,
     pub rope_theta: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rope_scaling: Option<RopeScalingConfig>,
     pub max_seq_len: usize,
     #[serde(default)]
     pub tie_word_embeddings: bool,
@@ -364,14 +637,37 @@ impl TransformerConfig {
             .checked_mul(7)
             .and_then(|n| n.checked_add(1))
             .ok_or_else(|| RuntimeError::InvalidConfig("operator count overflow".into()))?;
-        let largest_angle = (self.max_seq_len - 1).max(1) as f64
-            / f64::from(self.rope_theta as f32)
-                .min(1.0)
-                .powf((head_dim - 2) as f64 / head_dim as f64);
-        if !(largest_angle as f32).is_finite() {
+        if let Some(rs) = &self.rope_scaling {
+            rs.validate()?;
+            if self.gemma4().is_some() {
+                return Err(RuntimeError::InvalidConfig(
+                    "gemma4 uses dedicated proportional/default per-layer RoPE schedules".into(),
+                ));
+            }
+        }
+        let schedule =
+            compute_rope_schedule(head_dim, self.rope_theta, None, self.rope_scaling.as_ref());
+        if !schedule.attention_factor.is_finite()
+            || schedule.attention_factor <= 0.0
+            || !(schedule.attention_factor as f32).is_finite()
+            || schedule.attention_factor as f32 <= 0.0
+        {
             return Err(RuntimeError::InvalidConfig(
-                "RoPE angle exceeds finite GPU precision".into(),
+                "RoPE attention_factor must be positive and finite in both CPU and GPU precision"
+                    .into(),
             ));
+        }
+        for &freq in &schedule.inv_freq {
+            let max_angle = (self.max_seq_len - 1).max(1) as f64 * freq;
+            if !freq.is_finite()
+                || freq <= 0.0
+                || !(freq as f32).is_finite()
+                || !(max_angle as f32).is_finite()
+            {
+                return Err(RuntimeError::InvalidConfig(
+                    "RoPE angle exceeds finite GPU precision".into(),
+                ));
+            }
         }
         if let Some(hyb) = &self.hybrid {
             if hyb.layer_types.len() != self.num_layers {
@@ -1550,6 +1846,16 @@ fn try_build_gpu_full_or_split(
             .unwrap_or_else(|| "no layers eligible for single-submission GpuFull".to_owned()));
     }
 
+    let rope_schedule = compute_rope_schedule(
+        config.head_dim(),
+        config.rope_theta,
+        None,
+        if config.gemma4().is_some() {
+            None
+        } else {
+            config.rope_scaling.as_ref()
+        },
+    );
     let full_cfg = GpuFullConfig {
         vocab_size: config.vocab_size,
         hidden_size: config.hidden_size,
@@ -1560,6 +1866,8 @@ fn try_build_gpu_full_or_split(
         head_dim: config.head_dim(),
         rms_norm_eps: config.rms_norm_eps,
         rope_theta: config.rope_theta,
+        rope_inv_freq: rope_schedule.inv_freq.iter().map(|&f| f as f32).collect(),
+        rope_attention_factor: rope_schedule.attention_factor as f32,
         max_kv_len: config.max_seq_len,
     };
 
@@ -3106,12 +3414,23 @@ impl QCoreModel {
                                     self.config.rms_norm_eps,
                                 );
                             }
+                            let rope_scaling =
+                                if self.config.gemma4().is_some() || sliding_window.is_some() {
+                                    None
+                                } else {
+                                    self.config.rope_scaling.as_ref()
+                                };
+                            let rope_schedule = compute_rope_schedule(
+                                hd_dim,
+                                *rope_theta,
+                                *partial_rotary_factor,
+                                rope_scaling,
+                            );
                             for hd in 0..self.config.num_heads {
-                                apply_rope_partial(
+                                apply_rope_with_schedule(
                                     &mut q[hd * hd_dim..(hd + 1) * hd_dim],
                                     pos,
-                                    *rope_theta,
-                                    *partial_rotary_factor,
+                                    &rope_schedule,
                                 );
                             }
 
@@ -3156,11 +3475,10 @@ impl QCoreModel {
                                     );
                                 }
                                 for kh in 0..n_kv {
-                                    apply_rope_partial(
+                                    apply_rope_with_schedule(
                                         &mut k[kh * hd_dim..(kh + 1) * hd_dim],
                                         pos,
-                                        *rope_theta,
-                                        *partial_rotary_factor,
+                                        &rope_schedule,
                                     );
                                 }
                                 cache.keys[layer_idx].push(k);
@@ -3610,12 +3928,23 @@ impl QCoreModel {
                                 self.config.rms_norm_eps,
                             );
                         }
+                        let rope_scaling =
+                            if self.config.gemma4().is_some() || sliding_window.is_some() {
+                                None
+                            } else {
+                                self.config.rope_scaling.as_ref()
+                            };
+                        let rope_schedule = compute_rope_schedule(
+                            hd_dim,
+                            *rope_theta,
+                            *partial_rotary_factor,
+                            rope_scaling,
+                        );
                         for h in 0..self.config.num_heads {
-                            apply_rope_partial(
+                            apply_rope_with_schedule(
                                 &mut q[h * hd_dim..(h + 1) * hd_dim],
                                 position,
-                                *rope_theta,
-                                *partial_rotary_factor,
+                                &rope_schedule,
                             );
                         }
 
@@ -3660,11 +3989,10 @@ impl QCoreModel {
                                 );
                             }
                             for kh in 0..n_kv {
-                                apply_rope_partial(
+                                apply_rope_with_schedule(
                                     &mut k[kh * hd_dim..(kh + 1) * hd_dim],
                                     position,
-                                    *rope_theta,
-                                    *partial_rotary_factor,
+                                    &rope_schedule,
                                 );
                             }
                             Some((k, v))
@@ -4442,26 +4770,29 @@ fn rms_norm(x: &[f64], weight: &[f64], eps: f64) -> Vec<f64> {
         .collect()
 }
 
+pub(crate) fn apply_rope_with_schedule(head: &mut [f64], pos: usize, schedule: &RopeSchedule) {
+    let half = head.len() / 2;
+    for (i, &freq) in schedule.inv_freq.iter().enumerate() {
+        let angle = (pos as f64) * freq;
+        let (sin_a, cos_a) = angle.sin_cos();
+        let c = cos_a * schedule.attention_factor;
+        let s = sin_a * schedule.attention_factor;
+        let x0 = head[i];
+        let x1 = head[i + half];
+        head[i] = x0 * c - x1 * s;
+        head[i + half] = x0 * s + x1 * c;
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn apply_rope_partial(
     head: &mut [f64],
     pos: usize,
     theta: f64,
     partial_rotary_factor: Option<f64>,
 ) {
-    let half = head.len() / 2;
-    let rope_angles = partial_rotary_factor
-        .map(|f| ((f * head.len() as f64) as usize) / 2)
-        .unwrap_or(half)
-        .min(half);
-    for i in 0..rope_angles {
-        let freq = 1.0 / theta.powf((2 * i) as f64 / head.len() as f64);
-        let angle = (pos as f64) * freq;
-        let (sin_a, cos_a) = angle.sin_cos();
-        let x0 = head[i];
-        let x1 = head[i + half];
-        head[i] = x0 * cos_a - x1 * sin_a;
-        head[i + half] = x0 * sin_a + x1 * cos_a;
-    }
+    let schedule = compute_rope_schedule(head.len(), theta, partial_rotary_factor, None);
+    apply_rope_with_schedule(head, pos, &schedule);
 }
 
 pub(crate) fn add_bias(dst: &mut [f64], bias: &[f64]) {
@@ -4877,6 +5208,7 @@ mod tests {
             head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
+            rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
             hybrid: None,
@@ -4997,6 +5329,7 @@ mod tests {
             head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
+            rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
             hybrid: None,
@@ -5175,6 +5508,7 @@ mod aegis_projection_tests {
             head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10000.0,
+            rope_scaling: None,
             max_seq_len: 8,
             tie_word_embeddings: false,
             hybrid: None,
@@ -5265,6 +5599,7 @@ mod aegis_projection_tests {
             head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10000.0,
+            rope_scaling: None,
             max_seq_len: 8,
             tie_word_embeddings: false,
             hybrid: None,
@@ -5313,6 +5648,7 @@ mod aegis_projection_tests {
             head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
+            rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
             hybrid: None,
@@ -5417,6 +5753,7 @@ mod aegis_projection_tests {
             head_dim: None,
             rms_norm_eps: 1e-6,
             rope_theta: 1_000_000.0,
+            rope_scaling: None,
             max_seq_len: 32_768,
             tie_word_embeddings: false,
             hybrid: None,
@@ -5698,6 +6035,198 @@ mod aegis_projection_tests {
     }
 
     #[test]
+    fn llama3_and_yarn_rope_cpu_gpu_full_fp32_int8_and_prefix_decode_parity() {
+        use qml_forge::{TransformStrategy, forge_safetensors_to_qmf};
+        use qml_model::PayloadBudget;
+        use std::io::Cursor;
+
+        let cases = [
+            (
+                "llama3-scaled",
+                "llama",
+                false,
+                serde_json::json!({
+                    "model_type": "llama",
+                    "architectures": ["LlamaForCausalLM"],
+                    "vocab_size": 32,
+                    "hidden_size": 32,
+                    "intermediate_size": 64,
+                    "num_hidden_layers": 2,
+                    "num_attention_heads": 4,
+                    "num_key_value_heads": 2,
+                    "max_position_embeddings": 128,
+                    "rms_norm_eps": 1e-5,
+                    "rope_theta": 500_000.0,
+                    "rope_scaling": {
+                        "rope_type": "llama3",
+                        "factor": 8.0,
+                        "low_freq_factor": 1.0,
+                        "high_freq_factor": 4.0,
+                        "original_max_position_embeddings": 64
+                    },
+                    "tie_word_embeddings": false
+                }),
+            ),
+            (
+                "qwen3-yarn-scaled",
+                "qwen3",
+                true,
+                serde_json::json!({
+                    "model_type": "qwen3",
+                    "architectures": ["Qwen3ForCausalLM"],
+                    "vocab_size": 32,
+                    "hidden_size": 32,
+                    "intermediate_size": 64,
+                    "num_hidden_layers": 2,
+                    "num_attention_heads": 4,
+                    "num_key_value_heads": 2,
+                    "head_dim": 16,
+                    "max_position_embeddings": 128,
+                    "rms_norm_eps": 1e-6,
+                    "rope_theta": 1_000_000.0,
+                    "rope_scaling": {
+                        "rope_type": "yarn",
+                        "factor": 4.0,
+                        "original_max_position_embeddings": 32,
+                        "attn_factor": 0.8782488562869419
+                    },
+                    "tie_word_embeddings": false
+                }),
+            ),
+        ];
+
+        for (label, arch, with_qk_norm, hf_cfg) in cases {
+            let cfg =
+                TransformerConfig::from_hf_config_bytes(&serde_json::to_vec(&hf_cfg).unwrap())
+                    .expect(label);
+            let st_bytes = build_synthetic_causal_safetensors(&cfg, with_qk_norm);
+            let (archive, _) = forge_safetensors_to_qmf(
+                Cursor::new(&st_bytes),
+                label,
+                "MIT",
+                arch,
+                &TransformStrategy::Fp16,
+                &PayloadBudget::default(),
+                42,
+            )
+            .unwrap();
+
+            let cpu = QCoreModel::from_qmf(&archive, cfg.clone()).unwrap();
+            let hybrid =
+                QCoreModel::from_qmf_with_backend(&archive, cfg.clone(), QCoreBackend::GpuHybrid)
+                    .unwrap();
+            let gpu =
+                QCoreModel::from_qmf_with_backend(&archive, cfg.clone(), QCoreBackend::GpuFull)
+                    .unwrap();
+
+            // Verify streaming BF16 reference logits match CPU resident FP16 reference within FP16 precision.
+            let st_path = qml_core::publication::stage(std::path::Path::new(&format!(
+                "test-streaming-rope-{label}"
+            )))
+            .unwrap();
+            std::fs::write(st_path.path(), &st_bytes).unwrap();
+            let stream_res = stream_calibrate_and_reference(
+                st_path.path(),
+                arch,
+                &cfg,
+                &[],
+                &[vec![1, 7, 15, 22]],
+                32,
+                false,
+                &PayloadBudget::default(),
+                |_, _, _| {},
+            )
+            .unwrap();
+            // Verify streaming F32 reference logits match CPU resident FP16 QMF reference within FP16 weight precision.
+            let mut stream_kv = KvCache::with_mode(cfg.num_layers, KvCacheMode::Fp64);
+            let stream_tokens = [1usize, 7, 15, 22];
+            for (pos, s_logits) in stream_res.eval_logits[0].iter().enumerate() {
+                let c_logits = cpu
+                    .forward_token(stream_tokens[pos], pos, &mut stream_kv)
+                    .unwrap();
+                let mse: f64 = c_logits
+                    .iter()
+                    .zip(s_logits)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f64>()
+                    / c_logits.len() as f64;
+                assert!(
+                    mse.sqrt() < 1e-2,
+                    "{label} streaming vs resident RMSE at pos={pos}: {}",
+                    mse.sqrt()
+                );
+            }
+
+            // Verify scaled RoPE actually diverges from unscaled at non-zero positions.
+            let mut unscaled_cfg = cfg.clone();
+            unscaled_cfg.rope_scaling = None;
+            let cpu_unscaled = QCoreModel::from_qmf(&archive, unscaled_cfg).unwrap();
+            let mut kv_s = KvCache::with_mode(cfg.num_layers, KvCacheMode::Fp64);
+            let mut kv_u = KvCache::with_mode(cfg.num_layers, KvCacheMode::Fp64);
+            let _ = cpu.forward_token(1, 0, &mut kv_s).unwrap();
+            let _ = cpu_unscaled.forward_token(1, 0, &mut kv_u).unwrap();
+            let l_s = cpu.forward_token(7, 1, &mut kv_s).unwrap();
+            let l_u = cpu_unscaled.forward_token(7, 1, &mut kv_u).unwrap();
+            let diff_unscaled: f64 = l_s
+                .iter()
+                .zip(&l_u)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            assert!(
+                diff_unscaled > 1e-4,
+                "{label}: scaled RoPE did not change non-zero position logits (max_diff={diff_unscaled})"
+            );
+
+            // Verify CPU vs GpuHybrid vs GpuFull across short & extended context steps and FP32/INT8 KV caches.
+            for kv_mode in [KvCacheMode::Fp64, KvCacheMode::Int8] {
+                let mut cpu_kv = KvCache::with_mode(cfg.num_layers, kv_mode);
+                let mut hyb_kv = KvCache::with_mode(cfg.num_layers, kv_mode);
+                let mut gpu_kv = KvCache::with_mode(cfg.num_layers, kv_mode);
+                let limit = match kv_mode {
+                    KvCacheMode::Fp64 => 1e-3,
+                    KvCacheMode::Int8 => 2e-2,
+                };
+                let mut last_gpu = Vec::new();
+                for (pos, &tok) in [1usize, 7, 15, 22, 3, 19].iter().enumerate() {
+                    let c_logits = cpu.forward_token(tok, pos, &mut cpu_kv).unwrap();
+                    let h_logits = hybrid.forward_token(tok, pos, &mut hyb_kv).unwrap();
+                    let g_logits = gpu.forward_token(tok, pos, &mut gpu_kv).unwrap();
+                    for (bname, b_logits) in [("GpuHybrid", &h_logits), ("GpuFull", &g_logits)] {
+                        let mse: f64 = c_logits
+                            .iter()
+                            .zip(b_logits)
+                            .map(|(a, b)| (a - b).powi(2))
+                            .sum::<f64>()
+                            / c_logits.len() as f64;
+                        assert!(
+                            mse.sqrt() < limit,
+                            "{label} CPU vs {bname} RMSE ({kv_mode:?}) at pos={pos}: {}",
+                            mse.sqrt()
+                        );
+                    }
+                    last_gpu = g_logits;
+                }
+
+                // Prefix reuse parity: truncate to 4 tokens and re-evaluate pos=4,5.
+                gpu_kv.truncate(4);
+                let _ = gpu.forward_token(3, 4, &mut gpu_kv).unwrap();
+                let resumed = gpu.forward_token(19, 5, &mut gpu_kv).unwrap();
+                let prefix_mse: f64 = last_gpu
+                    .iter()
+                    .zip(&resumed)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f64>()
+                    / last_gpu.len() as f64;
+                assert!(
+                    prefix_mse.sqrt() < 1e-5,
+                    "{label} GPU prefix-reuse divergence ({kv_mode:?}): {}",
+                    prefix_mse.sqrt()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn gpu_split_residency_prefix_plus_cpu_tail_matches_pure_cpu() {
         use qml_forge::{TransformStrategy, forge_safetensors_to_qmf};
         use qml_model::PayloadBudget;
@@ -5713,6 +6242,7 @@ mod aegis_projection_tests {
             head_dim: None,
             rms_norm_eps: 1e-5,
             rope_theta: 10_000.0,
+            rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
             hybrid: None,

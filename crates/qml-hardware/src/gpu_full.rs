@@ -39,7 +39,7 @@ struct StepParams {
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
-    rope_theta: f32,
+    rope_attention_factor: f32,
     inv_sqrt_head_dim: f32,
 }
 
@@ -294,7 +294,7 @@ struct StepParams {
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
-    rope_theta: f32,
+    rope_attention_factor: f32,
     inv_sqrt_head_dim: f32,
 };
 
@@ -304,6 +304,7 @@ struct StepParams {
 @group(0) @binding(3) var<storage, read> v_buf: array<f32>;
 @group(0) @binding(4) var<storage, read_write> kv_k: array<f32>;
 @group(0) @binding(5) var<storage, read_write> kv_v: array<f32>;
+@group(0) @binding(6) var<storage, read> rope_inv_freq: array<f32>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -316,10 +317,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (idx < total_q_pairs) {
         let h = idx / half;
         let i = idx % half;
-        let freq = 1.0 / pow(sp.rope_theta, f32(2u * i) / f32(sp.head_dim));
-        let angle = f32(sp.pos) * freq;
-        let c = cos(angle);
-        let s = sin(angle);
+        let angle = f32(sp.pos) * rope_inv_freq[i];
+        let c = cos(angle) * sp.rope_attention_factor;
+        let s = sin(angle) * sp.rope_attention_factor;
         let off = h * sp.head_dim;
         let x0 = q_buf[off + i];
         let x1 = q_buf[off + i + half];
@@ -331,10 +331,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (idx < total_k_pairs) {
         let kh = idx / half;
         let i = idx % half;
-        let freq = 1.0 / pow(sp.rope_theta, f32(2u * i) / f32(sp.head_dim));
-        let angle = f32(sp.pos) * freq;
-        let c = cos(angle);
-        let s = sin(angle);
+        let angle = f32(sp.pos) * rope_inv_freq[i];
+        let c = cos(angle) * sp.rope_attention_factor;
+        let s = sin(angle) * sp.rope_attention_factor;
         let off = kh * sp.head_dim;
         let x0 = k_buf[off + i];
         let x1 = k_buf[off + i + half];
@@ -362,7 +361,7 @@ struct StepParams {
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
-    rope_theta: f32,
+    rope_attention_factor: f32,
     inv_sqrt_head_dim: f32,
 };
 
@@ -481,7 +480,7 @@ struct StepParams {
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
-    rope_theta: f32,
+    rope_attention_factor: f32,
     inv_sqrt_head_dim: f32,
 };
 
@@ -492,6 +491,7 @@ struct StepParams {
 @group(0) @binding(4) var<storage, read_write> kv_k_i8: array<u32>;
 @group(0) @binding(5) var<storage, read_write> kv_v_i8: array<u32>;
 @group(0) @binding(6) var<storage, read_write> kv_scales: array<f32>;
+@group(0) @binding(7) var<storage, read> rope_inv_freq: array<f32>;
 
 var<workgroup> sh_k: array<f32, 256>;
 var<workgroup> sh_v: array<f32, 256>;
@@ -512,10 +512,9 @@ fn main(
         let q_off = head * sp.head_dim;
         var i = tid;
         while (i < half) {
-            let freq = 1.0 / pow(sp.rope_theta, f32(2u * i) / f32(sp.head_dim));
-            let angle = f32(sp.pos) * freq;
-            let c = cos(angle);
-            let s = sin(angle);
+            let angle = f32(sp.pos) * rope_inv_freq[i];
+            let c = cos(angle) * sp.rope_attention_factor;
+            let s = sin(angle) * sp.rope_attention_factor;
             let x0 = q_buf[q_off + i];
             let x1 = q_buf[q_off + i + half];
             q_buf[q_off + i] = x0 * c - x1 * s;
@@ -529,10 +528,9 @@ fn main(
         let kv_off = head * sp.head_dim;
         var i = tid;
         while (i < half) {
-            let freq = 1.0 / pow(sp.rope_theta, f32(2u * i) / f32(sp.head_dim));
-            let angle = f32(sp.pos) * freq;
-            let c = cos(angle);
-            let s = sin(angle);
+            let angle = f32(sp.pos) * rope_inv_freq[i];
+            let c = cos(angle) * sp.rope_attention_factor;
+            let s = sin(angle) * sp.rope_attention_factor;
             let x0 = k_buf[kv_off + i];
             let x1 = k_buf[kv_off + i + half];
             let r0 = x0 * c - x1 * s;
@@ -611,7 +609,7 @@ struct StepParams {
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
-    rope_theta: f32,
+    rope_attention_factor: f32,
     inv_sqrt_head_dim: f32,
 };
 
@@ -792,6 +790,8 @@ pub struct GpuFullConfig {
     pub head_dim: usize,
     pub rms_norm_eps: f64,
     pub rope_theta: f64,
+    pub rope_inv_freq: Vec<f32>,
+    pub rope_attention_factor: f32,
     pub max_kv_len: usize,
 }
 
@@ -928,6 +928,8 @@ pub struct GpuFullModel {
     bgl_rope_kv_int8: wgpu::BindGroupLayout,
     bgl_gqa_attn_int8: wgpu::BindGroupLayout,
     step_params_buf: wgpu::Buffer,
+    rope_inv_freq_buf: wgpu::Buffer,
+    rope_attention_factor: f32,
     prefill_embed_stage_buf: wgpu::Buffer,
     prefill_step_stage_buf: wgpu::Buffer,
     hidden_buf: wgpu::Buffer,
@@ -1054,7 +1056,7 @@ impl GpuFullModel {
         });
         let bgl_rope_kv = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-rope-kv-bgl"),
-            entries: &[u_entry, rw(1), rw(2), ro(3), rw(4), rw(5)],
+            entries: &[u_entry, rw(1), rw(2), ro(3), rw(4), rw(5), ro(6)],
         });
         let bgl_gqa_attn = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-gqa-attn-bgl"),
@@ -1062,7 +1064,7 @@ impl GpuFullModel {
         });
         let bgl_rope_kv_int8 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-rope-kv-int8-bgl"),
-            entries: &[u_entry, rw(1), rw(2), ro(3), rw(4), rw(5), rw(6)],
+            entries: &[u_entry, rw(1), rw(2), ro(3), rw(4), rw(5), rw(6), ro(7)],
         });
         let bgl_gqa_attn_int8 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-gqa-attn-int8-bgl"),
@@ -1172,6 +1174,34 @@ impl GpuFullModel {
             })
         });
 
+        let half_dim = head_dim / 2;
+        let rope_inv_freq: Vec<f32> = if config.rope_inv_freq.is_empty() {
+            (0..half_dim)
+                .map(|i| {
+                    (1.0_f64 / config.rope_theta.powf((2 * i) as f64 / head_dim as f64)) as f32
+                })
+                .collect()
+        } else {
+            if config.rope_inv_freq.len() != half_dim {
+                return Err(GpuComputeError::DimensionExceedsScratch {
+                    dim: config.rope_inv_freq.len(),
+                    max_dim: half_dim,
+                });
+            }
+            config.rope_inv_freq.clone()
+        };
+        let rope_attention_factor =
+            if config.rope_attention_factor.is_finite() && config.rope_attention_factor > 0.0 {
+                config.rope_attention_factor
+            } else {
+                1.0
+            };
+        let rope_inv_freq_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("full-rope-inv-freq"),
+            contents: bytemuck::cast_slice(&rope_inv_freq),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+
         let step_params_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("full-step-params"),
             size: std::mem::size_of::<StepParams>() as u64,
@@ -1263,7 +1293,8 @@ impl GpuFullModel {
             } else {
                 0
             }
-            + 256) as u64)
+            + 256
+            + half_dim) as u64)
             * f32_sz;
 
         let bind_matvec = |mat: Arc<PersistentGpuMatrix>,
@@ -1711,6 +1742,8 @@ impl GpuFullModel {
             bgl_rope_kv_int8,
             bgl_gqa_attn_int8,
             step_params_buf,
+            rope_inv_freq_buf,
+            rope_attention_factor,
             prefill_embed_stage_buf,
             prefill_step_stage_buf,
             hidden_buf,
@@ -1810,6 +1843,10 @@ impl GpuFullModel {
                                     binding: 5,
                                     resource: vb.as_entire_binding(),
                                 },
+                                wgpu::BindGroupEntry {
+                                    binding: 6,
+                                    resource: self.rope_inv_freq_buf.as_entire_binding(),
+                                },
                             ],
                         });
                     let a_bg = self
@@ -1903,6 +1940,10 @@ impl GpuFullModel {
                                 wgpu::BindGroupEntry {
                                     binding: 6,
                                     resource: sb.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 7,
+                                    resource: self.rope_inv_freq_buf.as_entire_binding(),
                                 },
                             ],
                         });
@@ -2114,7 +2155,7 @@ impl GpuFullModel {
             num_kv_heads: self.config.num_kv_heads as u32,
             head_dim: head_dim as u32,
             kv_dim: kv_dim as u32,
-            rope_theta: self.config.rope_theta as f32,
+            rope_attention_factor: self.rope_attention_factor,
             inv_sqrt_head_dim: 1.0 / (head_dim as f32).sqrt(),
         }
     }

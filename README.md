@@ -12,7 +12,7 @@
 
 <p>
   <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml"><img src="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml/badge.svg?branch=main" alt="Repository Build Status"/></a>
-  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.12.0"/></a>
+  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.12.1"/></a>
   <img src="assets/badges/rust-safe.svg" alt="Pure Safe Rust"/>
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
@@ -27,7 +27,7 @@
   <a href="#native-architecture">Architecture</a> ·
   <a href="#prism--q-synapse-showcase">Screenshots</a> ·
   <a href="#research--documentation-index">Docs</a> ·
-  <a href="docs/releases/v0.12.0.md">v0.12.0 Notes</a>
+  <a href="docs/releases/v0.12.1.md">v0.12.1 Notes</a>
 </p>
 
 </div>
@@ -40,7 +40,7 @@
 
 ## Get Quantum Morph Laboratory
 
-**CONVERGENCE (`v0.12.0`)** opens QML's cross-architecture era: it adds native **Gemma 4** support (`E2B`, `E4B`, `12B`, `26B-A4B MoE`, `31B`), **Block-Hessian MAP-B sensitivity** with **condition-aware GPTQ shrinkage damping**, and the frozen 24-task **`convergence-suite-v1`** cross-domain benchmark across a unified 74-task evaluation workflow. It is a stable software release establishing the frozen platform for upcoming Wave I–III campaigns; the [Wave II GENESIS ledger](docs/research/PROJECT_GENESIS_WAVE2.md) and [PROJECT CONVERGENCE governance](docs/research/PROJECT_CONVERGENCE.md) track experimental campaigns separately.
+**CONVERGENCE / RESONANCE (`v0.12.1`)** opens QML's cross-architecture era: building on `v0.12.0`, it adds native **Llama 3** and **YaRN** RoPE frequency/attention scaling across CPU and `GpuFull`, native **Gemma 4** support (`E2B`, `E4B`, `12B`, `26B-A4B MoE`, `31B`), **Block-Hessian MAP-B sensitivity** with **condition-aware GPTQ shrinkage damping**, and the frozen 24-task **`convergence-suite-v1`** cross-domain benchmark across a unified 74-task evaluation workflow. Models 1–2 of Wave I retain verified historical `v0.12.0` provenance while Models 3–5 advance onto `v0.12.1`; the [Wave II GENESIS ledger](docs/research/PROJECT_GENESIS_WAVE2.md) and [PROJECT CONVERGENCE governance](docs/research/PROJECT_CONVERGENCE.md) track experimental campaigns separately.
 
 For LaTeX work, open **Q-Synapse > SCRIBE**. You can edit a local document, review model-proposed changes and run the frozen benchmark on a compatible QMF. Check counts are not mathematical correctness scores. See the [SCRIBE operator guide and release notes](docs/releases/v0.11.0.md) for compiler availability and reproducible commands.
 
@@ -48,7 +48,7 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
-| **Native Desktop & CLI (`v0.12.0`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.12.0 Release Notes](docs/releases/v0.12.0.md) |
+| **Native Desktop & CLI (`v0.12.1`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.12.1 Release Notes](docs/releases/v0.12.1.md) |
 | **Hugging Face QMF Collection (`36` Artifacts)** | Verified `24B`, `14B`, DeepSeek `7B` & `1.5B` (MIT), `7B`, `1.5B`, SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 - `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.
@@ -290,11 +290,11 @@ qml serve ./out/qmr-300.qmf --backend gpu --context-limit 4096
 
 | Category | Key Documents |
 |---|---|
-| **CONVERGENCE (`v0.12.0`)** | [PROJECT_CONVERGENCE.md](docs/research/PROJECT_CONVERGENCE.md) · [CONVERGENCE_MATHEMATICS.md](docs/research/CONVERGENCE_MATHEMATICS.md) · [CONVERGENCE_SUITE_V1.md](docs/benchmarks/CONVERGENCE_SUITE_V1.md) · [convergence-suite-v1.json](experiments/convergence-suite-v1.json) |
+| **CONVERGENCE (`v0.12.1`)** | [PROJECT_CONVERGENCE.md](docs/research/PROJECT_CONVERGENCE.md) · [CONVERGENCE_MATHEMATICS.md](docs/research/CONVERGENCE_MATHEMATICS.md) · [CONVERGENCE_SUITE_V1.md](docs/benchmarks/CONVERGENCE_SUITE_V1.md) · [convergence-suite-v1.json](experiments/convergence-suite-v1.json) |
 | **Research & Benchmarks** | [PROJECT_GENESIS_WAVE2.md](docs/research/PROJECT_GENESIS_WAVE2.md) · [PROJECT_CHIMERA_RESEARCH.md](docs/PROJECT_CHIMERA_RESEARCH.md) · [CHIMERA_LEDGER.md](docs/CHIMERA_LEDGER.md) · [PROJECT_TITAN_RESEARCH.md](docs/PROJECT_TITAN_RESEARCH.md) · [TITAN_LEDGER.md](docs/TITAN_LEDGER.md) |
 | **LaTeX Specialization** | [PROJECT_SCRIBE.md](docs/PROJECT_SCRIBE.md) · [SCRIBE Suite v1](experiments/scribe-suite-v1.json) · [GENESIS_ADAPTIVE_SPECIALIZATION.md](docs/research/GENESIS_ADAPTIVE_SPECIALIZATION.md) |
 | **Architecture & Runtime** | [GEMMA4_ARCHITECTURE.md](docs/GEMMA4_ARCHITECTURE.md) · [CHIMERA_ARCHITECTURE.md](docs/CHIMERA_ARCHITECTURE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [CAPABILITIES.md](docs/CAPABILITIES.md) · [RUNTIME_ADMISSION.md](docs/RUNTIME_ADMISSION.md) · [VALIDATION_BASELINE.md](docs/VALIDATION_BASELINE.md) |
-| **Hub & Releases** | [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) · [chimera-archival-manifest.json](experiments/chimera-archival-manifest.json) · [v0.12.0 Notes](docs/releases/v0.12.0.md) · [v0.11.1 Notes](docs/releases/v0.11.1.md) · [v0.11.0 Notes](docs/releases/v0.11.0.md) · [RELEASE_NOTES.md](RELEASE_NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
+| **Hub & Releases** | [QSYNAPSE_HF_DISCOVERY.md](docs/QSYNAPSE_HF_DISCOVERY.md) · [chimera-archival-manifest.json](experiments/chimera-archival-manifest.json) · [v0.12.1 Notes](docs/releases/v0.12.1.md) · [v0.12.0 Notes](docs/releases/v0.12.0.md) · [v0.11.1 Notes](docs/releases/v0.11.1.md) · [v0.11.0 Notes](docs/releases/v0.11.0.md) · [RELEASE_NOTES.md](RELEASE_NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
 | **Governance & Continuity** | [AGENTS.md](AGENTS.md) · [HANDOFF.md](HANDOFF.md) · [CHIMERA_HANDOFF.md](docs/CHIMERA_HANDOFF.md) · [RELEASE_PROTOCOL.md](docs/RELEASE_PROTOCOL.md) · [GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md) · [ROADMAP.md](ROADMAP.md) |
 
 ### In Loving Memory of Ashlan Haley Rapponotti

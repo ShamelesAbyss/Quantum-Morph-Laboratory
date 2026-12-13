@@ -21,8 +21,8 @@
 use crate::gemma4;
 use crate::{
     ArchitectureFamily, LayerKind, RuntimeError, TransformerConfig, add_bias, apply_head_rmsnorm,
-    apply_rope_partial, compute_lfm2_moe_routing, rms_norm, short_conv_causal_step, sigmoid, silu,
-    softmax,
+    apply_rope_with_schedule, compute_lfm2_moe_routing, compute_rope_schedule, rms_norm,
+    short_conv_causal_step, sigmoid, silu, softmax,
 };
 use qml_hardware::{PersistentGpuMatrix, WgpuMatvecEngine};
 use qml_model::{PayloadBudget, SafetensorsSource};
@@ -933,12 +933,22 @@ where
                                     config.rms_norm_eps,
                                 );
                             }
+                            let rope_scaling = if is_gemma4 || sliding_window.is_some() {
+                                None
+                            } else {
+                                config.rope_scaling.as_ref()
+                            };
+                            let rope_schedule = compute_rope_schedule(
+                                layer_head_dim,
+                                *rope_theta,
+                                *partial_rotary_factor,
+                                rope_scaling,
+                            );
                             for hd in 0..config.num_heads {
-                                apply_rope_partial(
+                                apply_rope_with_schedule(
                                     &mut q[hd * layer_head_dim..(hd + 1) * layer_head_dim],
                                     pos,
-                                    *rope_theta,
-                                    *partial_rotary_factor,
+                                    &rope_schedule,
                                 );
                             }
 
@@ -990,11 +1000,10 @@ where
                                         );
                                     }
                                     for kh in 0..layer_num_kv_heads {
-                                        apply_rope_partial(
+                                        apply_rope_with_schedule(
                                             &mut k[kh * layer_head_dim..(kh + 1) * layer_head_dim],
                                             pos,
-                                            *rope_theta,
-                                            *partial_rotary_factor,
+                                            &rope_schedule,
                                         );
                                     }
                                     k_cache.push(k);

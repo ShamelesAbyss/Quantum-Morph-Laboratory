@@ -1,7 +1,7 @@
 //! Admission for decoder and Liquid hybrid families, not a universal HF adapter.
 use crate::{
-    ArchitectureFamily, Gemma4Config, HybridConfig, LayerKind, RuntimeError, TransformerConfig,
-    VisionConfig, VisionLayerKind,
+    ArchitectureFamily, Gemma4Config, HybridConfig, LayerKind, RopeScalingConfig, RuntimeError,
+    TransformerConfig, VisionConfig, VisionLayerKind,
 };
 use serde::{
     Deserialize, Deserializer,
@@ -41,6 +41,14 @@ struct RopeConfig {
     factor: Option<f64>,
     partial_rotary_factor: Option<f64>,
     attention_factor: Option<f64>,
+    attn_factor: Option<f64>,
+    low_freq_factor: Option<f64>,
+    high_freq_factor: Option<f64>,
+    beta_fast: Option<f64>,
+    beta_slow: Option<f64>,
+    mscale: Option<f64>,
+    mscale_all_dim: Option<f64>,
+    truncate: Option<bool>,
     rope_theta: Option<f64>,
     original_max_position_embeddings: Option<usize>,
     #[serde(flatten, deserialize_with = "unique_extra")]
@@ -48,7 +56,7 @@ struct RopeConfig {
 }
 
 enum RopeParametersField {
-    Flat(RopeConfig),
+    Flat(Box<RopeConfig>),
     PerLayer(BTreeMap<String, RopeConfig>),
 }
 
@@ -65,7 +73,7 @@ impl<'de> Deserialize<'de> for RopeParametersField {
                 .map_err(D::Error::custom)
         } else {
             serde_json::from_value::<RopeConfig>(raw)
-                .map(Self::Flat)
+                .map(|v| Self::Flat(Box::new(v)))
                 .map_err(D::Error::custom)
         }
     }
@@ -310,7 +318,9 @@ fn validate_rope(
     theta: &mut Option<f64>,
     allow_partial_rotary: bool,
     partial_out: &mut Option<f64>,
-) -> Result<(), RuntimeError> {
+    allow_scaled_rope: bool,
+    max_pos_hint: Option<usize>,
+) -> Result<Option<RopeScalingConfig>, RuntimeError> {
     if let (Some(a), Some(b)) = (&value.legacy_type, &value.rope_type)
         && a != b
     {
@@ -321,19 +331,6 @@ fn validate_rope(
         .as_deref()
         .or(value.legacy_type.as_deref())
         .unwrap_or("default");
-    if kind != "default" && !(kind == "linear" && value.factor == Some(1.0)) {
-        return Err(invalid(format!(
-            "unsupported active {name} rope_type {kind:?}"
-        )));
-    }
-    for (key, factor) in [
-        ("factor", value.factor),
-        ("attention_factor", value.attention_factor),
-    ] {
-        if let Some(factor) = factor {
-            require_unit(factor, &format!("{name}.{key}"))?;
-        }
-    }
     if let Some(partial) = value.partial_rotary_factor {
         if allow_partial_rotary {
             if !partial.is_finite() || partial <= 0.0 || partial > 1.0 {
@@ -362,7 +359,153 @@ fn validate_rope(
     if let Some(key) = value.extra.keys().next() {
         return Err(invalid(format!("unsupported RoPE parameter {name}.{key}")));
     }
-    Ok(())
+
+    match kind {
+        "default" => {
+            for (key, factor) in [
+                ("factor", value.factor),
+                ("attention_factor", value.attention_factor),
+            ] {
+                if let Some(factor) = factor {
+                    require_unit(factor, &format!("{name}.{key}"))?;
+                }
+            }
+            for (field, present) in [
+                ("low_freq_factor", value.low_freq_factor.is_some()),
+                ("high_freq_factor", value.high_freq_factor.is_some()),
+                ("beta_fast", value.beta_fast.is_some()),
+                ("beta_slow", value.beta_slow.is_some()),
+                ("mscale", value.mscale.is_some()),
+                ("mscale_all_dim", value.mscale_all_dim.is_some()),
+                ("truncate", value.truncate.is_some()),
+                ("attn_factor", value.attn_factor.is_some()),
+            ] {
+                if present {
+                    return Err(invalid(format!(
+                        "unsupported RoPE parameter {name}.{field} for default rope_type"
+                    )));
+                }
+            }
+            Ok(None)
+        }
+        "linear" if value.factor == Some(1.0) => {
+            if let Some(factor) = value.attention_factor {
+                require_unit(factor, &format!("{name}.attention_factor"))?;
+            }
+            for (field, present) in [
+                ("low_freq_factor", value.low_freq_factor.is_some()),
+                ("high_freq_factor", value.high_freq_factor.is_some()),
+                ("beta_fast", value.beta_fast.is_some()),
+                ("beta_slow", value.beta_slow.is_some()),
+                ("mscale", value.mscale.is_some()),
+                ("mscale_all_dim", value.mscale_all_dim.is_some()),
+                ("truncate", value.truncate.is_some()),
+                ("attn_factor", value.attn_factor.is_some()),
+            ] {
+                if present {
+                    return Err(invalid(format!(
+                        "unsupported RoPE parameter {name}.{field} for linear rope_type"
+                    )));
+                }
+            }
+            Ok(None)
+        }
+        "llama3" if allow_scaled_rope => {
+            if let Some(af) = value.attention_factor {
+                require_unit(af, &format!("{name}.attention_factor"))?;
+            }
+            for (field, present) in [
+                ("beta_fast", value.beta_fast.is_some()),
+                ("beta_slow", value.beta_slow.is_some()),
+                ("mscale", value.mscale.is_some()),
+                ("mscale_all_dim", value.mscale_all_dim.is_some()),
+                ("truncate", value.truncate.is_some()),
+                ("attn_factor", value.attn_factor.is_some()),
+            ] {
+                if present {
+                    return Err(invalid(format!(
+                        "unsupported RoPE parameter {name}.{field} for llama3 rope_type"
+                    )));
+                }
+            }
+            let factor = value
+                .factor
+                .ok_or_else(|| invalid(format!("{name}.factor is required for llama3 RoPE")))?;
+            let low_freq_factor = value.low_freq_factor.ok_or_else(|| {
+                invalid(format!(
+                    "{name}.low_freq_factor is required for llama3 RoPE"
+                ))
+            })?;
+            let high_freq_factor = value.high_freq_factor.ok_or_else(|| {
+                invalid(format!(
+                    "{name}.high_freq_factor is required for llama3 RoPE"
+                ))
+            })?;
+            let original_max_position_embeddings =
+                value.original_max_position_embeddings.ok_or_else(|| {
+                    invalid(format!(
+                        "{name}.original_max_position_embeddings is required for llama3 RoPE"
+                    ))
+                })?;
+            let cfg = RopeScalingConfig::Llama3 {
+                factor,
+                low_freq_factor,
+                high_freq_factor,
+                original_max_position_embeddings,
+            };
+            cfg.validate()?;
+            Ok(Some(cfg))
+        }
+        "yarn" if allow_scaled_rope => {
+            for (field, present) in [
+                ("low_freq_factor", value.low_freq_factor.is_some()),
+                ("high_freq_factor", value.high_freq_factor.is_some()),
+            ] {
+                if present {
+                    return Err(invalid(format!(
+                        "unsupported RoPE parameter {name}.{field} for yarn rope_type"
+                    )));
+                }
+            }
+            if value.attention_factor.is_some() && value.attn_factor.is_some() {
+                return Err(invalid(format!(
+                    "conflicting {name}.attention_factor and {name}.attn_factor"
+                )));
+            }
+            let original_max_position_embeddings = value
+                .original_max_position_embeddings
+                .or(max_pos_hint)
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "{name}.original_max_position_embeddings is required for yarn RoPE"
+                    ))
+                })?;
+            let factor = match value.factor {
+                Some(f) => f,
+                None => max_pos_hint
+                    .map(|m| m as f64 / original_max_position_embeddings as f64)
+                    .ok_or_else(|| invalid(format!("{name}.factor is required for yarn RoPE")))?,
+            };
+            let beta_fast = value.beta_fast.unwrap_or(32.0);
+            let beta_slow = value.beta_slow.unwrap_or(1.0);
+            let cfg = RopeScalingConfig::Yarn {
+                factor,
+                original_max_position_embeddings,
+                beta_fast,
+                beta_slow,
+                attention_factor: value.attention_factor,
+                mscale: value.mscale,
+                mscale_all_dim: value.mscale_all_dim,
+                truncate: value.truncate.unwrap_or(true),
+                legacy_attn_factor: value.attn_factor,
+            };
+            cfg.validate()?;
+            Ok(Some(cfg))
+        }
+        _ => Err(invalid(format!(
+            "unsupported active {name} rope_type {kind:?}"
+        ))),
+    }
 }
 
 #[derive(Deserialize)]
@@ -660,25 +803,37 @@ fn parse_text_hf_config(raw: HfConfig) -> Result<TransformerConfig, RuntimeError
     let mut theta = raw.rope_theta;
     let mut full_partial_rotary = None;
     let mut sliding_theta = None;
+    let mut rope_scaling: Option<RopeScalingConfig> = None;
 
     if let Some(rs) = &raw.rope_scaling {
-        validate_rope(
+        rope_scaling = validate_rope(
             rs,
             "rope_scaling",
             &mut theta,
             false,
             &mut full_partial_rotary,
+            true,
+            raw.max_position_embeddings,
         )?;
     }
     match &raw.rope_parameters {
         Some(RopeParametersField::Flat(rp)) => {
-            validate_rope(
+            let param_scaling = validate_rope(
                 rp,
                 "rope_parameters",
                 &mut theta,
                 family == "lfm3",
                 &mut full_partial_rotary,
+                true,
+                raw.max_position_embeddings,
             )?;
+            match (&rope_scaling, param_scaling) {
+                (Some(a), Some(b)) if a != &b => {
+                    return Err(invalid("conflicting rope_scaling and rope_parameters"));
+                }
+                (None, Some(b)) => rope_scaling = Some(b),
+                _ => {}
+            }
         }
         Some(RopeParametersField::PerLayer(map)) => {
             if family != "lfm3" {
@@ -688,21 +843,27 @@ fn parse_text_hf_config(raw: HfConfig) -> Result<TransformerConfig, RuntimeError
             }
             for (k, v) in map {
                 match k.as_str() {
-                    "full_attention" => validate_rope(
-                        v,
-                        "rope_parameters.full_attention",
-                        &mut theta,
-                        true,
-                        &mut full_partial_rotary,
-                    )?,
+                    "full_attention" => {
+                        let _ = validate_rope(
+                            v,
+                            "rope_parameters.full_attention",
+                            &mut theta,
+                            true,
+                            &mut full_partial_rotary,
+                            false,
+                            raw.max_position_embeddings,
+                        )?;
+                    }
                     "sliding_attention" => {
                         let mut dummy_partial = None;
-                        validate_rope(
+                        let _ = validate_rope(
                             v,
                             "rope_parameters.sliding_attention",
                             &mut sliding_theta,
                             false,
                             &mut dummy_partial,
+                            false,
+                            raw.max_position_embeddings,
                         )?;
                     }
                     _ => {
@@ -823,6 +984,7 @@ fn parse_text_hf_config(raw: HfConfig) -> Result<TransformerConfig, RuntimeError
             .filter(|&hd| hd.saturating_mul(raw.num_attention_heads) != raw.hidden_size),
         rms_norm_eps,
         rope_theta: theta.unwrap_or(if liquid { 1_000_000.0 } else { 10_000.0 }),
+        rope_scaling,
         max_seq_len: raw.max_position_embeddings.unwrap_or(match family {
             "qwen2" | "mistral" => 32768,
             "qwen3" => 40960,
@@ -1330,6 +1492,7 @@ fn parse_gemma4_text_value(
         head_dim: Some(raw.head_dim),
         rms_norm_eps: raw.rms_norm_eps.unwrap_or(1e-6),
         rope_theta: full_theta,
+        rope_scaling: None,
         max_seq_len: raw.max_position_embeddings.unwrap_or(131_072),
         tie_word_embeddings: raw.tie_word_embeddings.unwrap_or(top_tie),
         hybrid: Some(HybridConfig {

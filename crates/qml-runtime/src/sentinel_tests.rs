@@ -32,6 +32,7 @@ fn config() -> TransformerConfig {
         head_dim: None,
         rms_norm_eps: 1e-6,
         rope_theta: 10000.0,
+        rope_scaling: None,
         max_seq_len: 8,
         tie_word_embeddings: false,
         hybrid: None,
@@ -329,9 +330,12 @@ fn sentinel_accepts_only_unscaled_full_head_rope() {
     for rope in [
         json!({"type":"linear","factor":2.0}),
         json!({"rope_type":"dynamic","factor":1.0}),
-        json!({"rope_type":"yarn","factor":1.0}),
+        json!({"rope_type":"yarn","factor":0.5}),
+        json!({"rope_type":"yarn","factor":4.0,"original_max_position_embeddings":32768,"attn_factor":0.87,"attention_factor":1.13}),
+        json!({"rope_type":"yarn","factor":4.0,"original_max_position_embeddings":32768,"beta_fast":2.0,"beta_slow":4.0}),
         json!({"rope_type":"longrope"}),
         json!({"rope_type":"llama3","factor":8.0}),
+        json!({"rope_type":"llama3","factor":8.0,"low_freq_factor":4.0,"high_freq_factor":1.0,"original_max_position_embeddings":8192}),
         json!({"rope_type":"unknown"}),
         json!({"type":"linear","rope_type":"default","factor":1.0}),
         json!({"rope_type":"default","factor":0.0}),
@@ -938,4 +942,212 @@ fn sentinel_admits_mistral_24b_full_attention_and_rejects_active_mistral_sliding
     active_sw["sliding_window"] = json!(4096);
     let err = parse(&active_sw).expect_err("Mistral active sliding_window must be rejected");
     assert!(err.to_string().contains("sliding-window"), "{err}");
+}
+
+#[test]
+fn sentinel_admits_llama3_and_yarn_rope_scaling_and_matches_transformers_fixtures() {
+    let deepseek_llama_8b = json!({
+        "architectures": ["LlamaForCausalLM"],
+        "attention_bias": false,
+        "attention_dropout": 0.0,
+        "bos_token_id": 128000,
+        "eos_token_id": 128001,
+        "hidden_act": "silu",
+        "hidden_size": 4096,
+        "initializer_range": 0.02,
+        "intermediate_size": 14336,
+        "max_position_embeddings": 131072,
+        "mlp_bias": false,
+        "model_type": "llama",
+        "num_attention_heads": 32,
+        "num_hidden_layers": 32,
+        "num_key_value_heads": 8,
+        "pretraining_tp": 1,
+        "rms_norm_eps": 1e-5,
+        "rope_scaling": {
+            "factor": 8.0,
+            "low_freq_factor": 1.0,
+            "high_freq_factor": 4.0,
+            "original_max_position_embeddings": 8192,
+            "rope_type": "llama3"
+        },
+        "rope_theta": 500000.0,
+        "tie_word_embeddings": false,
+        "torch_dtype": "bfloat16",
+        "transformers_version": "4.43.0.dev0",
+        "use_cache": true,
+        "vocab_size": 128256
+    });
+    let llama_cfg = parse(&deepseek_llama_8b).expect("DeepSeek Llama-8B config must admit");
+    let llama_sched = compute_rope_schedule(
+        llama_cfg.head_dim(),
+        llama_cfg.rope_theta,
+        None,
+        llama_cfg.rope_scaling.as_ref(),
+    );
+    assert_eq!(llama_sched.inv_freq.len(), 64);
+    assert!((llama_sched.attention_factor - 1.0).abs() < 1e-15);
+    for &(idx, expected) in &[
+        (0, 1.0_f64),
+        (20, 0.016560440080994446),
+        (30, 0.0013718935677611381),
+        (40, 3.428102195952591e-05),
+        (63, 3.068925988914511e-07),
+    ] {
+        assert!(
+            (llama_sched.inv_freq[idx] - expected).abs() < 1e-13,
+            "llama3 inv_freq[{idx}]={} != {expected}",
+            llama_sched.inv_freq[idx]
+        );
+    }
+
+    // Bounded evaluation context override (max_position_embeddings = 2048 <= 8192) must keep exact Llama 3 scaling.
+    let mut llama_2048 = deepseek_llama_8b.clone();
+    llama_2048["max_position_embeddings"] = json!(2048);
+    let llama_2048_cfg = parse(&llama_2048).expect("bounded 2048 llama3 config must admit");
+    assert_eq!(llama_2048_cfg.rope_scaling, llama_cfg.rope_scaling);
+
+    // Exact DeepSeek-R1-0528-Qwen3-8B config (records legacy `attn_factor` without substituting `attention_factor`).
+    let deepseek_qwen3_8b = json!({
+        "architectures": ["Qwen3ForCausalLM"],
+        "attention_bias": false,
+        "attention_dropout": 0.0,
+        "bos_token_id": 151643,
+        "eos_token_id": 151645,
+        "head_dim": 128,
+        "hidden_act": "silu",
+        "hidden_size": 4096,
+        "initializer_range": 0.02,
+        "intermediate_size": 12288,
+        "max_position_embeddings": 131072,
+        "max_window_layers": 36,
+        "model_type": "qwen3",
+        "num_attention_heads": 32,
+        "num_hidden_layers": 36,
+        "num_key_value_heads": 8,
+        "rms_norm_eps": 1e-6,
+        "rope_scaling": {
+            "rope_type": "yarn",
+            "factor": 4.0,
+            "original_max_position_embeddings": 32768,
+            "attn_factor": 0.8782488562869419
+        },
+        "rope_theta": 1000000.0,
+        "sliding_window": null,
+        "tie_word_embeddings": false,
+        "torch_dtype": "bfloat16",
+        "transformers_version": "4.51.0",
+        "use_cache": true,
+        "use_sliding_window": false,
+        "vocab_size": 151936
+    });
+    let qwen3_cfg = parse(&deepseek_qwen3_8b).expect("DeepSeek Qwen3-8B YaRN config must admit");
+    match &qwen3_cfg.rope_scaling {
+        Some(RopeScalingConfig::Yarn {
+            attention_factor,
+            legacy_attn_factor,
+            ..
+        }) => {
+            assert_eq!(*attention_factor, None);
+            assert_eq!(*legacy_attn_factor, Some(0.8782488562869419));
+        }
+        other => panic!("unexpected rope_scaling: {other:?}"),
+    }
+    let yarn_sched = compute_rope_schedule(
+        qwen3_cfg.head_dim(),
+        qwen3_cfg.rope_theta,
+        None,
+        qwen3_cfg.rope_scaling.as_ref(),
+    );
+    assert!(
+        (yarn_sched.attention_factor - 1.138629436111989).abs() < 1e-13,
+        "yarn attention_factor={} != transformers get_mscale(4.0)",
+        yarn_sched.attention_factor
+    );
+    for &(idx, expected) in &[
+        (0, 1.0_f64),
+        (20, 0.01333521432163324),
+        (30, 0.0010643609812470017),
+        (40, 4.445698525097307e-05),
+        (63, 3.102344401879299e-07),
+    ] {
+        assert!(
+            (yarn_sched.inv_freq[idx] - expected).abs() < 1e-13,
+            "yarn inv_freq[{idx}]={} != {expected}",
+            yarn_sched.inv_freq[idx]
+        );
+    }
+
+    // Modern `rope_parameters` admission + YaRN `mscale`/`mscale_all_dim` + omitted `factor` fallback.
+    let modern_yarn = json!({
+        "architectures": ["Qwen3ForCausalLM"],
+        "model_type": "qwen3",
+        "vocab_size": 151936,
+        "hidden_size": 4096,
+        "intermediate_size": 12288,
+        "num_hidden_layers": 36,
+        "num_attention_heads": 32,
+        "num_key_value_heads": 8,
+        "head_dim": 128,
+        "max_position_embeddings": 131072,
+        "rope_parameters": {
+            "rope_type": "yarn",
+            "rope_theta": 1000000.0,
+            "original_max_position_embeddings": 32768,
+            "mscale": 1.0,
+            "mscale_all_dim": 1.0
+        }
+    });
+    let modern_cfg = parse(&modern_yarn).expect("modern rope_parameters yarn must admit");
+    let modern_sched = compute_rope_schedule(
+        modern_cfg.head_dim(),
+        modern_cfg.rope_theta,
+        None,
+        modern_cfg.rope_scaling.as_ref(),
+    );
+    assert!((modern_sched.attention_factor - 1.0).abs() < 1e-13);
+
+    // Execution identity must distinguish unscaled vs llama3 vs yarn configs.
+    let mut unscaled_llama = config();
+    let mut scaled_llama = config();
+    scaled_llama.rope_scaling = llama_cfg.rope_scaling.clone();
+    assert_ne!(
+        unscaled_llama.execution_identity().unwrap(),
+        scaled_llama.execution_identity().unwrap()
+    );
+    unscaled_llama.rope_scaling = qwen3_cfg.rope_scaling.clone();
+    assert_ne!(
+        unscaled_llama.execution_identity().unwrap(),
+        scaled_llama.execution_identity().unwrap()
+    );
+
+    // Fail closed on conflicting `rope_scaling` + `rope_parameters` and cross-family parameter mixing.
+    let mut conflict = deepseek_llama_8b.clone();
+    conflict["rope_parameters"] =
+        json!({"rope_type": "yarn", "factor": 4.0, "original_max_position_embeddings": 8192});
+    assert!(parse(&conflict).is_err());
+    let mut mixed_params = deepseek_llama_8b.clone();
+    mixed_params["rope_scaling"]["beta_fast"] = json!(32.0);
+    assert!(parse(&mixed_params).is_err());
+    let mut gemma4_invalid = parse(&json!({
+        "model_type": "gemma4_text",
+        "architectures": ["Gemma4ForCausalLM"],
+        "vocab_size": 100,
+        "hidden_size": 32,
+        "intermediate_size": 64,
+        "num_hidden_layers": 2,
+        "num_attention_heads": 2,
+        "num_key_value_heads": 1,
+        "head_dim": 16,
+        "global_head_dim": 16,
+        "sliding_window": 4,
+        "layer_types": ["sliding_attention", "full_attention"],
+        "hidden_activation": "gelu_pytorch_tanh",
+        "rope_parameters": {
+            "sliding_attention": {"rope_type": "default", "rope_theta": 10000.0},
+            "full_attention": {"rope_type": "proportional", "rope_theta": 1000000.0, "partial_rotary_factor": 0.25}
+        }
+    })).unwrap();
+    gemma4_invalid.rope_scaling = llama_cfg.rope_scaling.clone();
+    assert!(gemma4_invalid.validate().is_err());
 }

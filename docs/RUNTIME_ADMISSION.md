@@ -20,6 +20,10 @@ The parser accepts at most 1 MiB of configuration JSON. Root controls and nested
 
 Primary semantic references: [HF Llama defaults](https://github.com/huggingface/transformers/blob/v4.43.1/src/transformers/models/llama/configuration_llama.py), [HF Qwen2 defaults](https://github.com/huggingface/transformers/blob/v4.43.1/src/transformers/models/qwen2/configuration_qwen2.py), [HF Qwen2 layer-type controls](https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen2/configuration_qwen2.py), and [HF rotary parameter definitions](https://github.com/huggingface/transformers/blob/main/src/transformers/modeling_rope_utils.py). These references explain the admitted semantics; HF library execution is not a runtime dependency.
 
+## v0.12.1 | RESONANCE RoPE Addendum
+
+Building on the historical v0.6.4 SENTINEL contract above and v0.12.0 CONVERGENCE (Gemma 4, Qwen3 `head_dim`), **v0.12.1 | RESONANCE** adds mathematically faithful native support for `llama3` wavelength-band RoPE scaling and `yarn` NTK-by-parts RoPE scaling (`legacy_attn_factor` provenance tracking for upstream `attn_factor` without aliasing Hugging Face `attention_factor`) across CPU, `GpuHybrid`, streaming BF16 reference/calibration, and `GpuFull`. Unsupported active variants (`dynamic`, `longrope`, unknown) and conflicting parameter combinations remain strictly fail-closed.
+
 ## Optional q/k/v attention biases
 
 All three loaders use the same distinction:

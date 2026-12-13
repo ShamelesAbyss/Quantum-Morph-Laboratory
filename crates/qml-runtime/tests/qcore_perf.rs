@@ -94,6 +94,7 @@ fn bench_config() -> TransformerConfig {
         head_dim: None,
         rms_norm_eps: 1e-5,
         rope_theta: 10_000.0,
+        rope_scaling: None,
         max_seq_len: 256,
         tie_word_embeddings: false,
         hybrid: None,

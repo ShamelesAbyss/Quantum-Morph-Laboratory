@@ -1,3 +1,11 @@
+## v0.12.1 | RESONANCE (2026-12-13)
+
+Native Llama 3 and YaRN rotary positional mathematics (`docs/releases/v0.12.1.md`):
+
+- Implemented native **Llama 3** wavelength-band RoPE scaling (`llama3`) and **YaRN** NTK-by-parts RoPE scaling (`yarn`, with `mscale` attention magnitude scaling and explicit `attn_factor` provenance tracking vs Hugging Face `attention_factor`) across CPU inference, `GpuHybrid`, streaming BF16 reference & calibration, and `GpuFull` WGPU/Vulkan (`ROPE_AND_KV_APPEND_WGSL` + `ROPE_AND_KV_APPEND_INT8_WGSL` via precomputed `rope_inv_freq` storage buffer and `rope_attention_factor` uniform params).
+- Updated `admission.rs` (`rope_scaling` + flat `rope_parameters`) with strict validation and fail-closed rejection for conflicting/malformed/unsupported (`dynamic`, `longrope`, unknown) configs, preserved Gemma 4 proportional RoPE, and advanced cache provenance to `RESONANCE-cache-v4-liquid-bos-hessian64-rope`.
+- Verified `< 1e-13` `inv_freq` parity against `transformers v4.51.0` reference fixtures (`DeepSeek-R1-Distill-Llama-8B` and `DeepSeek-R1-0528-Qwen3-8B`), CPU/`GpuHybrid`/`GpuFull`/streaming parity, and `32/32` (`1.5B`/`7B` QMR-300) + `11/11` (`SmolLM2-135M`) bit-exact greedy regressions vs `v0.12.0`.
+
 ## Research archive — COGNITION Model 2 (`DeepSeek-R1-Distill-Qwen-7B`, 2026-12-13, no application release)
 
 - Published and anonymously verified `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF` (rev `7a5fdf562b2e3da9fdba9d7dfac2fe33d3036f4a`, MIT): `int3-general.qmf` (`3,095,137,383` B, `3.2514` bpp, PPL `14.0076 -> 15.3374`, Top-1 `82.39%`) and `qmr-300-general.qmf` (`2,855,844,437` B, `3.0000` bpp, PPL `18.9421`, Top-1 `75.00%`), reconciling the master collection to **12 repositories, 36 QMFs, `82,304,084,306` weight bytes**.

@@ -1,3 +1,8 @@
+## Research archive — COGNITION Model 2 (`DeepSeek-R1-Distill-Qwen-7B`, 2026-12-13, no application release)
+
+- Published and anonymously verified `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF` (rev `7a5fdf562b2e3da9fdba9d7dfac2fe33d3036f4a`, MIT): `int3-general.qmf` (`3,095,137,383` B, `3.2514` bpp, PPL `14.0076 -> 15.3374`, Top-1 `82.39%`) and `qmr-300-general.qmf` (`2,855,844,437` B, `3.0000` bpp, PPL `18.9421`, Top-1 `75.00%`), reconciling the master collection to **12 repositories, 36 QMFs, `82,304,084,306` weight bytes**.
+- Executed all 74 standard tasks + 12 supplemental `8K/4K` reasoning cases **100% GPU-resident (`--backend gpu`, `GpuFull`, `INT8` KV)** at `~23–32 tok/s` decode (`8.85–9.00×` faster than `gpu-hybrid`, `128/128` bit-exact parity on `qmr-300`), refusing `14.19 GiB` resident BF16 cleanly under the 6 GiB RAM floor (`skip-specialization` under canonical policy). Archived under `experiments/cognition/deepseek-r1-qwen-7b/` and [`docs/research/COGNITION_DEEPSEEK_R1_QWEN_7B.md`](docs/research/COGNITION_DEEPSEEK_R1_QWEN_7B.md).
+
 ## Research archive — COGNITION Model 1 (`DeepSeek-R1-Distill-Qwen-1.5B`, 2026-12-13, no application release)
 
 - Published and anonymously verified `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF` (rev `b58377263b87d47b194c09e1ebc7fd90c6caae8a`, MIT): `original-bf16.qmf` (`3,554,522,017` B), `int3-general.qmf` (`722,556,842` B), and `qmr-300-general.qmf` (`666,407,994` B), reconciling the master Hugging Face collection to **11 repositories, 34 QMFs, `76,353,102,486` weight bytes**.

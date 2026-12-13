@@ -1,0 +1,42 @@
+[
+  {
+    "label": "INT3_HADAMARD_GPTQ",
+    "target_bpp": 3.25,
+    "complete_qmf_bytes": 3095137383,
+    "complete_qmf_bpp": 3.251358445502567,
+    "vram_weight_mib": 2742.4785919189453,
+    "gpu_resident_ops": 197,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 19.43159965410869,
+    "generation_tok_per_sec": 17.301995958253745,
+    "ref_perplexity": 14.007602821353606,
+    "cand_perplexity": 15.337372301921853,
+    "perplexity_ratio": 1.0949319806913076,
+    "mean_logit_kl": 0.26063858327333306,
+    "top1_agreement": 0.8238636363636364,
+    "final_layer_cosine": 0.9300276211267796,
+    "composite_numerical_fidelity_pct": 86.85811889347985,
+    "catastrophic_failure": false,
+    "sample_output": "Okay, so I need to explain binary search in one sentence. Hmm, binary search is something I"
+  },
+  {
+    "label": "QMR-300_GPTQ",
+    "target_bpp": 3.0,
+    "complete_qmf_bytes": 2855844437,
+    "complete_qmf_bpp": 2.9999876516891506,
+    "vram_weight_mib": 2514.2706451416016,
+    "gpu_resident_ops": 197,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 18.288256210821697,
+    "generation_tok_per_sec": 14.896292014991628,
+    "ref_perplexity": 14.007602821353606,
+    "cand_perplexity": 18.94210469577751,
+    "perplexity_ratio": 1.352273114633262,
+    "mean_logit_kl": 0.46575934243415595,
+    "top1_agreement": 0.75,
+    "final_layer_cosine": 0.8548924736349716,
+    "composite_numerical_fidelity_pct": 74.47477932448582,
+    "catastrophic_failure": false,
+    "sample_output": "Okay, so I need to explain binary search in one sentence. Hmm, binary search is a method"
+  }
+]

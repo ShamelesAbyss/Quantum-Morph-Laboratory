@@ -1,0 +1,22 @@
+{
+  "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF",
+  "pinned_commit": "7a5fdf562b2e3da9fdba9d7dfac2fe33d3036f4a",
+  "anonymous_public_access": true,
+  "collection_slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+  "collection_membership_verified": true,
+  "artifact_full_readbacks": [
+    {
+      "filename": "int3-general.qmf",
+      "size_bytes": 3095137383,
+      "sha256": "92f9f429e3159a8f4df7c3005e374553285cd8f9b90a87f72ded6fabab641a45",
+      "full_anonymous_readback": true
+    },
+    {
+      "filename": "qmr-300-general.qmf",
+      "size_bytes": 2855844437,
+      "sha256": "aaf88218b99e7dc5279d090643adf8e6f5ff928849055c9e87a886adc99c1f9a",
+      "full_anonymous_readback": true
+    }
+  ],
+  "total_weight_bytes": 5950981820
+}

@@ -1,0 +1,645 @@
+{
+  "suite": "divergence-micro-v1",
+  "source_model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+  "representation": "int3-general",
+  "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+  "objective_passed": 0,
+  "objective_total": 10,
+  "unscored_total": 2,
+  "cases": [
+    {
+      "id": "M01",
+      "category": "exact_copy",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 15,
+      "native_elapsed_ms": 5218.952,
+      "native_tokens_per_second": 24.52599679016017,
+      "native_prefill_ms": 1290.406,
+      "native_time_to_first_token_ms": 1290.735,
+      "native_decode_ms": 3928.545,
+      "native_decode_tokens_per_second": 32.58203737006958,
+      "process_wall_ms": 21835.3704,
+      "sampled_peak_process_working_set_bytes": 6463111168,
+      "sampled_minimum_free_ram_bytes": 10664677376,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 51,
+          "sha256": "6eca243441adc2704c53810c2089ec7932a8d1427f081c60cf1b07fab0a4542c"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2762,
+          "sha256": "c6e6565289b5180fdcde881de3286791d8e71a25640cbb7267ae5538eb9b0d97"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 582,
+          "sha256": "bdc163e4e48bebe3ae5ba3ef6a66a958316d383285491502dc0dfd29934c3014"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "category": "addition",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": true,
+        "generation_complete": true,
+        "finish_reason": "eos_token",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 78,
+      "prompt_tokens": 19,
+      "native_elapsed_ms": 3728.091,
+      "native_tokens_per_second": 20.92223607202721,
+      "native_prefill_ms": 1402.267,
+      "native_time_to_first_token_ms": 1402.613,
+      "native_decode_ms": 2325.823,
+      "native_decode_tokens_per_second": 33.53651589136405,
+      "process_wall_ms": 17505.4786,
+      "sampled_peak_process_working_set_bytes": 6526763008,
+      "sampled_minimum_free_ram_bytes": 10720153600,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 43,
+          "sha256": "a093341cc89c32dd9025eed223a3bf46dc082038ad03e8599e39caad5a3526fd"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 1934,
+          "sha256": "18633eebb02a715aed1bfd7f24b99eb70215e9222106eb98f730bf4d59cfa538"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 229,
+          "sha256": "df8854b320fb6d075bef31978e6ea481f9bcef909796cb5ba0daec934e739606"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "category": "subtraction",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": true,
+        "generation_complete": true,
+        "finish_reason": "eos_token",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 83,
+      "prompt_tokens": 19,
+      "native_elapsed_ms": 4027.363,
+      "native_tokens_per_second": 20.609018854272634,
+      "native_prefill_ms": 1547.011,
+      "native_time_to_first_token_ms": 1547.328,
+      "native_decode_ms": 2480.345,
+      "native_decode_tokens_per_second": 33.463086788329846,
+      "process_wall_ms": 18043.9587,
+      "sampled_peak_process_working_set_bytes": 6526754816,
+      "sampled_minimum_free_ram_bytes": 10644606976,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 43,
+          "sha256": "40086f4ff1fe5f9494e6b698e391659314cc91cf15ce29bbcc3f1222d89fcac0"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 1991,
+          "sha256": "46a2a1187603e0a1adc5e736c52c0bdb09add1f1326f06de7c53ead2bdf193af"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 231,
+          "sha256": "aa75efd6c23033131aa3494500aedc77a37617cf92537dfa255d97fbe0d080b5"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "category": "basic_vocabulary",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 19,
+      "native_elapsed_ms": 5435.511,
+      "native_tokens_per_second": 23.54884388974652,
+      "native_prefill_ms": 1521.546,
+      "native_time_to_first_token_ms": 1521.85,
+      "native_decode_ms": 3913.965,
+      "native_decode_tokens_per_second": 32.70340945818371,
+      "process_wall_ms": 18968.7408,
+      "sampled_peak_process_working_set_bytes": 6455042048,
+      "sampled_minimum_free_ram_bytes": 10649772032,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 65,
+          "sha256": "a6d2b2532c4877681cf297d670ed58a12eee60e9af334c28f817d5feea275fc9"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2800,
+          "sha256": "9da68271357d51e0f386653733966829d16c8dc637f1faea3d1131290eca6246"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 534,
+          "sha256": "cdbf97271f5ca727e4839baf2ff415191a523ac9116b90dceaa251b9e17c54fa"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "category": "one_hop_logic",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 29,
+      "native_elapsed_ms": 5670.151,
+      "native_tokens_per_second": 22.574354721770195,
+      "native_prefill_ms": 1722.604,
+      "native_time_to_first_token_ms": 1722.918,
+      "native_decode_ms": 3947.547,
+      "native_decode_tokens_per_second": 32.42519975062995,
+      "process_wall_ms": 18987.3747,
+      "sampled_peak_process_working_set_bytes": 6488064000,
+      "sampled_minimum_free_ram_bytes": 10676817920,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 94,
+          "sha256": "b7ae09cd730ff8e9a42a5899e315febed13fe45560afd09a2bec3f55f838deef"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2907,
+          "sha256": "7a30aebd1978f0b456799d0a1a48fa5777728f0c5ff6c4717d4b48d5ab991d2f"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 516,
+          "sha256": "dbf1c07da0a9aa731d7ccabdce28cadb6456e6b40b7dca3b734d4cfc495a4bdf"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "category": "tiny_json",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 24,
+      "native_elapsed_ms": 5626.756,
+      "native_tokens_per_second": 22.74845399373991,
+      "native_prefill_ms": 1685.239,
+      "native_time_to_first_token_ms": 1685.558,
+      "native_decode_ms": 3941.516,
+      "native_decode_tokens_per_second": 32.474814259285004,
+      "process_wall_ms": 19027.7333,
+      "sampled_peak_process_working_set_bytes": 6432165888,
+      "sampled_minimum_free_ram_bytes": 10676248576,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 88,
+          "sha256": "bfe9997fdcb5592bf838050c00d575c8c97d36a0a03be21aa7a09c7dfadd6f2a"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2899,
+          "sha256": "9ba4ead0a14c43473b4151b6d4a48dd0aa6f54c86cf6c68c60c148f01017a047"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 579,
+          "sha256": "064c3694557b9c6fb5c4e66fb91f0369638a47e1c1c085e343e2c8080fcae7bf"
+        }
+      ]
+    },
+    {
+      "id": "M07",
+      "category": "three_line_format",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 33,
+      "native_elapsed_ms": 5938.196,
+      "native_tokens_per_second": 21.555367993915997,
+      "native_prefill_ms": 1965.527,
+      "native_time_to_first_token_ms": 1965.624,
+      "native_decode_ms": 3972.669,
+      "native_decode_tokens_per_second": 32.22015224525376,
+      "process_wall_ms": 19311.5436,
+      "sampled_peak_process_working_set_bytes": 6427324416,
+      "sampled_minimum_free_ram_bytes": 10696720384,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 121,
+          "sha256": "ff4c165ee2d47ec15e0ec0ac9ec9701c4db7bc67f041db6e85e2e874c5936436"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 3059,
+          "sha256": "d69266594b849dc32b510e8f7271ff9d7a3447bea2da07836cc33e29633239f3"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 579,
+          "sha256": "0cdfc76f66d29cc8b858912cba263268c5add4ead62913e70bdde2c874f5d938"
+        }
+      ]
+    },
+    {
+      "id": "M08",
+      "category": "python_static_trace",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 26,
+      "native_elapsed_ms": 5641.749,
+      "native_tokens_per_second": 22.687999767448,
+      "native_prefill_ms": 1662.948,
+      "native_time_to_first_token_ms": 1663.257,
+      "native_decode_ms": 3978.8,
+      "native_decode_tokens_per_second": 32.170503669448074,
+      "process_wall_ms": 18961.695,
+      "sampled_peak_process_working_set_bytes": 6729703424,
+      "sampled_minimum_free_ram_bytes": 10652831744,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 88,
+          "sha256": "4878bbd56def32f976ba8343c8eea6f70b18ac167b509c4a0b5dd94c8f74dc9b"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2792,
+          "sha256": "de502a43fd3913d8c5ea97dcac60c2c9cb1d959e4877712f4023ff23daf2acd9"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 488,
+          "sha256": "5b7e79a5a0ba8e7c17fa3e0df468c8b252814a79ebf585b4c8a95aa905b80fb7"
+        }
+      ]
+    },
+    {
+      "id": "M09",
+      "category": "letter_sequence",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 23,
+      "native_elapsed_ms": 5610.032,
+      "native_tokens_per_second": 22.816269140710784,
+      "native_prefill_ms": 1652.87,
+      "native_time_to_first_token_ms": 1653.178,
+      "native_decode_ms": 3957.162,
+      "native_decode_tokens_per_second": 32.3464139198749,
+      "process_wall_ms": 19269.9574,
+      "sampled_peak_process_working_set_bytes": 6445813760,
+      "sampled_minimum_free_ram_bytes": 10675253248,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 82,
+          "sha256": "8b95ff39e7b8fbb33cce4357aadbf57aa6dc0f5898200b5ce8ce4494e04cde0e"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2817,
+          "sha256": "4de4705c9d5faf4fff2b4db066d9027c915ef703f600c749ee366b727bd51ac9"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 531,
+          "sha256": "5dbd64bdbcc94f5f2dcea934783852b5b3a6549b1588b19a11e82b91c7589266"
+        }
+      ]
+    },
+    {
+      "id": "M10",
+      "category": "number_copy",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": true,
+        "passed": false,
+        "text_contract_match": false,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 19,
+      "native_elapsed_ms": 5461.441,
+      "native_tokens_per_second": 23.437037953902642,
+      "native_prefill_ms": 1513.621,
+      "native_time_to_first_token_ms": 1513.935,
+      "native_decode_ms": 3947.82,
+      "native_decode_tokens_per_second": 32.422957480330915,
+      "process_wall_ms": 18886.3793,
+      "sampled_peak_process_working_set_bytes": 6337605632,
+      "sampled_minimum_free_ram_bytes": 10508980224,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 60,
+          "sha256": "b9de99ef3f3bbc46c4217e6d1042c4a258f76724641947034f376020f74bc7d4"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2786,
+          "sha256": "e295e05557d063fb982166b3d5acdcb901e62fb7e593044790e15323bac46ddc"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 567,
+          "sha256": "b63b84148a2cd2d452db0407cd56b04a2beb1c7aa64e6a664908d210f7f41ac8"
+        }
+      ]
+    },
+    {
+      "id": "M11",
+      "category": "coherence_unscored",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": false,
+        "passed": null,
+        "text_contract_match": null,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 13,
+      "native_elapsed_ms": 5245.471,
+      "native_tokens_per_second": 24.402003175691945,
+      "native_prefill_ms": 1323.046,
+      "native_time_to_first_token_ms": 1323.395,
+      "native_decode_ms": 3922.424,
+      "native_decode_tokens_per_second": 32.63288211575291,
+      "process_wall_ms": 18612.6937,
+      "sampled_peak_process_working_set_bytes": 6448562176,
+      "sampled_minimum_free_ram_bytes": 10720186368,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 37,
+          "sha256": "e9b0aa4b6ce606a1f154ddb3bdd0f7726b75aa976d9cc273b6477d6fe76e9f87"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2679,
+          "sha256": "04e150467ccc9e4a4f5b6acfc87cd8995198fb174cdf3d6f5013a9c1d0c8dcad"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 548,
+          "sha256": "9eb4e5358efd6d23225154f599b4c86e4fe1eac7bfbe7e62d7782e1ef06ee654"
+        }
+      ]
+    },
+    {
+      "id": "M12",
+      "category": "explanation_unscored",
+      "run_identity_sha256": "1405862cd95f719edd11c8931d758c3ac5ef0b07e7528b5023ba0cf552b6a04f",
+      "native_exit_code": 0,
+      "score": {
+        "scored": false,
+        "passed": null,
+        "text_contract_match": null,
+        "completion_guard_passed": false,
+        "generation_complete": false,
+        "finish_reason": "max_tokens",
+        "completion_evidence": "observed_native_finish_reason",
+        "native_token_schema": "actual_ids_and_finish_reason"
+      },
+      "generated_tokens": 128,
+      "prompt_tokens": 16,
+      "native_elapsed_ms": 5396.325,
+      "native_tokens_per_second": 23.71984637693245,
+      "native_prefill_ms": 1460.845,
+      "native_time_to_first_token_ms": 1461.151,
+      "native_decode_ms": 3935.48,
+      "native_decode_tokens_per_second": 32.52462215536605,
+      "process_wall_ms": 18804.7358,
+      "sampled_peak_process_working_set_bytes": 6388797440,
+      "sampled_minimum_free_ram_bytes": 10756300800,
+      "native_json_file": "attempt-0001/native.json",
+      "raw_response_file": "attempt-0001/response.txt",
+      "prompt_file": "attempt-0001/prompt.txt",
+      "files": [
+        {
+          "path": "attempt-0001/prompt.txt",
+          "bytes": 54,
+          "sha256": "d1af7f6bf76adc01edd017111151e1305a2cab61081cb2c8be859aa4abdc2314"
+        },
+        {
+          "path": "attempt-0001/native.json",
+          "bytes": 2831,
+          "sha256": "95b4c8e7fafc0a13a564cbe815a816805689fdcca797bb6558ee279902efc1e2"
+        },
+        {
+          "path": "attempt-0001/native-stderr.txt",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "attempt-0001/response.txt",
+          "bytes": 627,
+          "sha256": "6213dd383bc98f80d7725ba9c3d023889011f55d8b3f9a1037aaca74858ab2d6"
+        }
+      ]
+    }
+  ],
+  "limitations": {
+    "objective_cases": 10,
+    "unscored_cases": 2,
+    "exact": "Trim outer whitespace only, then compare the complete response with ordinal case sensitivity. No substring, case folding, reasoning removal, wrapper removal or interior newline normalization.",
+    "json_object": "Entire trimmed response must be one shallow JSON object with exactly the expected unique case-sensitive keys and exact primitive types/values. Reject duplicate keys, extra keys, fences and trailing text.",
+    "completion": "Modern native telemetry requires eos_token with a matching actual terminal EOS ID. The separately pinned legacy Smol baseline has no token IDs/finish reason: successful native exit, generated_tokens below 128 and prompt_tokens+128 within 2048 permit a conservative legacy_inferred_not_capped guard, never an observed-EOS claim. Reaching a cap or leaving insufficient full-budget context fails objective scoring.",
+    "unscored": "Preserve raw coherence/explanation outputs without assigning correctness, quality or semantic scores.",
+    "interpretation": "Ten elementary contracts measure floor-sensitive instruction behavior only. They do not measure retained intelligence, broad coding ability, mathematical expertise or specialization. No generated code is executed."
+  },
+  "completed_at": "2026-12-13T12:51:34.5159071-08:00"
+}

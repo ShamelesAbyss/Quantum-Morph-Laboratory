@@ -1,9 +1,28 @@
 {
   "collection_slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
-  "model_repositories": 11,
-  "qmf_count": 34,
-  "qmf_bytes": 76353102486,
+  "model_repositories": 12,
+  "qmf_count": 36,
+  "qmf_bytes": 82304084306,
   "repositories": [
+    {
+      "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF",
+      "pinned_commit": "7a5fdf562b2e3da9fdba9d7dfac2fe33d3036f4a",
+      "upstream_model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+      "upstream_revision": "916b56a44061fd5cd7d6a8fb632557ed4f724f60",
+      "artifacts": [
+        {
+          "filename": "int3-general.qmf",
+          "bytes": 3095137383,
+          "sha256": "92f9f429e3159a8f4df7c3005e374553285cd8f9b90a87f72ded6fabab641a45"
+        },
+        {
+          "filename": "qmr-300-general.qmf",
+          "bytes": 2855844437,
+          "sha256": "aaf88218b99e7dc5279d090643adf8e6f5ff928849055c9e87a886adc99c1f9a"
+        }
+      ],
+      "anonymous_readback_verified": true
+    },
     {
       "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF",
       "pinned_commit": "b58377263b87d47b194c09e1ebc7fd90c6caae8a",

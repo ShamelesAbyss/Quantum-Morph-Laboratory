@@ -1,0 +1,13 @@
+{
+  "release_tag": "v0.12.0",
+  "release_name": "v0.12.0 | CONVERGENCE",
+  "source_commit": "f769ae53b443b06705269286e6ae4a06f871571e",
+  "portable_zip_path": "D:\\QML-GENESIS\\tools\\v0.12.0\\Quantum-Morph-Laboratory-v0.12.0-Windows-x64-Portable.zip",
+  "portable_zip_bytes": 31119318,
+  "portable_zip_sha256": "677747fb5561830fb0b784e8b790c9582b1411411ef27eea888f46e847e3cbe8",
+  "qml_exe_path": "D:\\QML-GENESIS\\tools\\v0.12.0\\portable\\qml.exe",
+  "qml_exe_bytes": 18200576,
+  "qml_exe_sha256": "2c852ed6c019ff8b11ce51184a3cd084f44be1964c9ce8d6fb6fb65ec51ac1f0",
+  "qml_version": "qml 0.12.0",
+  "verified_at": "2026-12-12T16:40:24.9527745-08:00"
+}

@@ -24,8 +24,9 @@ Search is public, identifier-text search rather than semantic discovery. The cur
 
 ### Wave I | COGNITION (`v0.12.0 | CONVERGENCE`)
 
-**Current Collection Inventory:** **11 repositories, 34 QMF files, 76,353,102,486 weight bytes** ([official collection](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)).
+**Current Collection Inventory:** **12 repositories, 36 QMF files, 82,304,084,306 weight bytes** ([official collection](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)).
 
+- [`ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF`](https://huggingface.co/ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF) (pinned commit `7a5fdf562b2e3da9fdba9d7dfac2fe33d3036f4a`, MIT) — `int3-general.qmf` (`3,095,137,383` B), `qmr-300-general.qmf` (`2,855,844,437` B); both passed full anonymous curl SHA-256 readbacks. See [`COGNITION_DEEPSEEK_R1_QWEN_7B.md`](research/COGNITION_DEEPSEEK_R1_QWEN_7B.md) and [`public-verification.json`](../experiments/cognition/deepseek-r1-qwen-7b/public-verification.json).
 - [`ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF`](https://huggingface.co/ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF) (pinned commit `b58377263b87d47b194c09e1ebc7fd90c6caae8a`, MIT) — `original-bf16.qmf` (`3,554,522,017` bytes), `int3-general.qmf` (`722,556,842` bytes), `qmr-300-general.qmf` (`666,407,994` bytes); all three passed full anonymous HTTP SHA-256 readbacks. See [`COGNITION_DEEPSEEK_R1_QWEN_1_5B.md`](research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md) and [`public-verification.json`](../experiments/cognition/deepseek-r1-qwen-1.5b/public-verification.json).
 
 ### Historical GENESIS / CHIMERA / TITAN Archives (Preserved)

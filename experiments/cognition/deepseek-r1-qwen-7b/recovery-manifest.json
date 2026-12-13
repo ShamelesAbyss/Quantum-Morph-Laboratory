@@ -1,0 +1,31 @@
+{
+  "schema": "qml-cognition-hf-bundle-v1",
+  "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF",
+  "base_model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+  "base_revision": "916b56a44061fd5cd7d6a8fb632557ed4f724f60",
+  "license": "mit",
+  "qml_version": "0.12.0",
+  "qml_source_commit": "f769ae53b443b06705269286e6ae4a06f871571e",
+  "qml_exe_sha256": "2c852ed6c019ff8b11ce51184a3cd084f44be1964c9ce8d6fb6fb65ec51ac1f0",
+  "source_safetensors_redistributed": false,
+  "original_precision_weights_redistributed_as_qmf": false,
+  "streaming_bf16_reference_note": "14.19 GiB resident BF16 refused under 6 GiB host RAM floor and 7.76 GiB VRAM cap; bounded streaming_reference=true used for exact reference logits.",
+  "artifacts": [
+    {
+      "id": "int3-general",
+      "label": "INT3 General (Hadamard + GPTQ)",
+      "filename": "int3-general.qmf",
+      "bytes": 3095137383,
+      "sha256": "92f9f429e3159a8f4df7c3005e374553285cd8f9b90a87f72ded6fabab641a45",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "id": "qmr-300-general",
+      "label": "QMR-300 General (CONVERGENCE MAP-B + GPTQ)",
+      "filename": "qmr-300-general.qmf",
+      "bytes": 2855844437,
+      "sha256": "aaf88218b99e7dc5279d090643adf8e6f5ff928849055c9e87a886adc99c1f9a",
+      "whole_file_crc32": "verified"
+    }
+  ]
+}

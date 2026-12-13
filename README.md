@@ -17,7 +17,7 @@
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
   <img src="assets/badges/platforms.svg" alt="Windows and Linux x64"/>
-  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="31 Verified QMF Models on Hugging Face"/></a>
+  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="34 Verified QMF Models on Hugging Face"/></a>
 </p>
 
 <p>
@@ -49,11 +49,12 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
 | **Native Desktop & CLI (`v0.12.0`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.12.0 Release Notes](docs/releases/v0.12.0.md) |
-| **Hugging Face QMF Collection (`31` Artifacts)** | Verified `24B`, `14B`, `7B`, `1.5B` and SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
+| **Hugging Face QMF Collection (`34` Artifacts)** | Verified `24B`, `14B`, `7B`, DeepSeek `1.5B` (MIT), SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 - `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.
 
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
+- `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF` *(MIT)* — BF16 reference (`3.31 GiB`), `int3-general.qmf` (`689.1 MiB`), `qmr-300-general.qmf` (`635.5 MiB`); [COGNITION Model 1 report](docs/research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md).
 - `ShamelesAbyss/SmolLM2-360M-Instruct-QMF` *(Apache-2.0)* — BF16 reference,INT3General,QMR300General; [measurements and recovery](docs/research/GENESIS_SMOL360.md).
 - `ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF` *(Apache-2.0)* — BF16 reference, INT3 General and QMR-300 General; [full results and recovery](docs/research/GENESIS_SMOL1700.md).
 - `ShamelesAbyss/LFM2.5-8B-A1B-QMF` *(LFM Open License v1.0)* — `int3_hadamard.qmf` (`3.21 GiB`), `qmr-225.qmf` (`2.22 GiB`) *(collapsed `qmr-175-v2.qmf` withheld)*
@@ -81,6 +82,21 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
 ## Scientific Highlights
+
+### Wave I | COGNITION — DeepSeek-R1-Distill-Qwen-1.5B (2026-12-13)
+
+First checkpoint of the 5-model `v0.12.0 | CONVERGENCE` Wave I study (`deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`, rev `ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562`, MIT, `1,777,088,000` parameters). Evaluated natively on Windows 11 (`i9-14900HX`, `RTX 4070 8 GiB`, `int8` KV, greedy):
+
+| Variant | Complete QMF Bytes | BPP | PPL | Top-1 | TITAN `/12` | CHIMERA `/12` | SCRIBE `/16` | CONVERGENCE `/24` | MICRO `/10` | Reasoning (`8K/4K`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `original-bf16` | `3,554,522,017` | `16.0016` | `14.7575` | `100.00%` | `5` | `4` | `0` | `4` | `0` | `0/12` strict (`3/12` `\boxed{}` match) |
+| `int3-general` | `722,556,842` | `3.2528` | `17.5278` | `72.73%` | `4` | `1` | `1` | `0` | `0` | `0/12` strict (`6/12` capped) |
+| `qmr-300-general` | `666,407,994` | `3.0000` | `19.4548` | `74.43%` | `2` (`2/12` `GpuFull` @ `56.36 tok/s`) | `1` | `0` | `0` | `0` | `0/12` strict `GpuFull` (`2/12` `\boxed{}`) |
+
+- **Collection Reconciled:** **11 repositories, 34 QMF artifacts, `76,353,102,486` weight bytes**. No representation qualified for conditional `QMR-275 LaTeX` specialization (`skip-specialization`).
+- **Execution Optimization & Raw Audit:** Matched `GpuFull` (`--backend gpu`) validation on `qmr-300` matched `gpu-hybrid` accuracy (`2/12`) at **`56.36 tok/s`** (`9.15×` speedup), establishing `GpuFull` as preferred default wherever VRAM permits. Full archive: [`COGNITION_DEEPSEEK_R1_QWEN_1_5B.md`](docs/research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md) and [`FINAL_RESULTS.json`](experiments/cognition/deepseek-r1-qwen-1.5b/FINAL_RESULTS.json).
+
+---
 
 **SmolLM2-1.7B — verified three-representation archive (2026-12-12).**
 All 218 BF16/source tensors match exactly. Matched results on Windows 11,

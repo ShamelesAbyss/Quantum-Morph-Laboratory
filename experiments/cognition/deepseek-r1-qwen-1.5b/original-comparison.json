@@ -1,0 +1,14 @@
+{
+  "qmf_model_id": "model",
+  "transformation": "bf16",
+  "qmf_sha256": "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef",
+  "tensors_compared": 198,
+  "source_file_bytes": 3554214621,
+  "qmf_file_bytes": 3554522017,
+  "total_parameters": 1777088000,
+  "effective_qmf_bpp": 16.001557680880182,
+  "mean_rel_frobenius_error": 0.0,
+  "max_rel_frobenius_error": 0.0,
+  "mean_matvec_rel_error": 0.0,
+  "max_matvec_rel_error": 0.0
+}

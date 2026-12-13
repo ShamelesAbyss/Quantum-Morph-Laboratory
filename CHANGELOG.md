@@ -1,3 +1,9 @@
+## Research archive — COGNITION Model 1 (`DeepSeek-R1-Distill-Qwen-1.5B`, 2026-12-13, no application release)
+
+- Published and anonymously verified `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF` (rev `b58377263b87d47b194c09e1ebc7fd90c6caae8a`, MIT): `original-bf16.qmf` (`3,554,522,017` B), `int3-general.qmf` (`722,556,842` B), and `qmr-300-general.qmf` (`666,407,994` B), reconciling the master Hugging Face collection to **11 repositories, 34 QMFs, `76,353,102,486` weight bytes**.
+- Completed all 74 standard tasks (`TITAN`, `CHIMERA`, `SCRIBE`, `CONVERGENCE`, `MICRO`) + supplemental `8K/4K` DeepSeek reasoning evaluation across all representations (`skip-specialization` under canonical Adaptive Specialization policy).
+- Verified `GpuFull` (`--backend gpu`) matched `TITAN` score parity (`2/12`) on `qmr-300-general` at `56.36 tok/s` decode (`9.15×` speedup over `gpu-hybrid`) and completed `R01–R12` reasoning on `GpuFull`, preserving `experiments/cognition/deepseek-r1-qwen-1.5b/` and [`docs/research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md`](docs/research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md).
+
 GENESIS closure (2026-12-12): SmolLM2-1.7B archive commit `0ead13d2575b0631a2a72315fdcf9b2d195e30a8` passed CI (`49033093249`); audited staging cleanup reclaimed `4,760,411,942` bytes across 3 redundant files (`cleanup-manifest.json`). PROJECT GENESIS SmolLM2 campaign sequence (`135M`, `360M`, `1.7B`) is formally closed; DeepSeek R1 Distill Qwen 7B is transferred to PROJECT CONVERGENCE Wave I. No application release.
 
 Smol360 closure: both publications and archive CI verified; six redundant staging copies reclaimed2,014,786,068bytes. Original/canonical models and unique evidence retained; campaign paused. No application release.

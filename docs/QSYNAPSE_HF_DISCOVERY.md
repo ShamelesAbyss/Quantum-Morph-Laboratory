@@ -22,6 +22,14 @@ Search is public, identifier-text search rather than semantic discovery. The cur
 
 ## Published Quantum Morph Laboratory Model Archives
 
+### Wave I | COGNITION (`v0.12.0 | CONVERGENCE`)
+
+**Current Collection Inventory:** **11 repositories, 34 QMF files, 76,353,102,486 weight bytes** ([official collection](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)).
+
+- [`ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF`](https://huggingface.co/ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF) (pinned commit `b58377263b87d47b194c09e1ebc7fd90c6caae8a`, MIT) — `original-bf16.qmf` (`3,554,522,017` bytes), `int3-general.qmf` (`722,556,842` bytes), `qmr-300-general.qmf` (`666,407,994` bytes); all three passed full anonymous HTTP SHA-256 readbacks. See [`COGNITION_DEEPSEEK_R1_QWEN_1_5B.md`](research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md) and [`public-verification.json`](../experiments/cognition/deepseek-r1-qwen-1.5b/public-verification.json).
+
+### Historical GENESIS / CHIMERA / TITAN Archives (Preserved)
+
 The [SmolLM2-1.7B archive](https://huggingface.co/ShamelesAbyss/SmolLM2-1.7B-Instruct-QMF),
 revision `c036c0f10f4623efc3d54da6c82704e21b795310`, contains BF16 reference
 3,422,990,473 bytes, INT3 General 695,676,779 bytes and QMR-300 General

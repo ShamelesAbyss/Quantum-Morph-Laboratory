@@ -1,0 +1,210 @@
+{
+  "schema": "qml-cognition-final-results-v1",
+  "wave": "PROJECT CONVERGENCE Wave I | COGNITION",
+  "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+  "revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562",
+  "license": "mit",
+  "parameters": 1777088000,
+  "source_safetensors_bytes": 3554214621,
+  "source_safetensors_sha256": "58858233513d76b8703e72eed6ce16807b523328188e13329257fb9594462945",
+  "platform": {
+    "release_tag": "v0.12.0",
+    "release_name": "v0.12.0 | CONVERGENCE",
+    "source_commit": "f769ae53b443b06705269286e6ae4a06f871571e",
+    "portable_zip_path": "D:\\QML-GENESIS\\tools\\v0.12.0\\Quantum-Morph-Laboratory-v0.12.0-Windows-x64-Portable.zip",
+    "portable_zip_bytes": 31119318,
+    "portable_zip_sha256": "677747fb5561830fb0b784e8b790c9582b1411411ef27eea888f46e847e3cbe8",
+    "qml_exe_path": "D:\\QML-GENESIS\\tools\\v0.12.0\\portable\\qml.exe",
+    "qml_exe_bytes": 18200576,
+    "qml_exe_sha256": "2c852ed6c019ff8b11ce51184a3cd084f44be1964c9ce8d6fb6fb65ec51ac1f0",
+    "qml_version": "qml 0.12.0",
+    "verified_at": "2026-12-12T16:40:24.9527745-08:00"
+  },
+  "calibration": {
+    "corpus": "general",
+    "documents": 6,
+    "execution_cache_identity": "d3bb015832f79a3775ce794d78f9b98b4b2a32c49a4929bff90b8712098788a2",
+    "normalized_text_sha256": "0aed21d641953c10a7f84dfcf05bf72967a1a668763d3728b7e97c40f406751b",
+    "origin": "original QML fixtures under repository license",
+    "tokens": 197
+  },
+  "adaptive_specialization": {
+    "qualifies": false,
+    "action": "skip-specialization",
+    "independent_qualifiers": 0,
+    "note": "No initial representation reached TITAN >= 9/12, CHIMERA >= 9/12, or SCRIBE >= 12/16."
+  },
+  "representations": [
+    {
+      "id": "original-bf16",
+      "filename": "original-bf16.qmf",
+      "bytes": 3554522017,
+      "sha256": "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef",
+      "effective_bpp": 16.001557680880182,
+      "compression_ratio_vs_safetensors": 0.999913519736682,
+      "vram_weight_bytes": 3087141968,
+      "mean_rel_frobenius_error": 0.0,
+      "mean_matvec_rel_error": 0.0,
+      "ref_perplexity": 14.75753155236455,
+      "cand_perplexity": 14.75753155236455,
+      "perplexity_ratio": 1.0,
+      "mean_logit_kl": 0.0,
+      "top1_agreement": 1.0,
+      "backend_primary": "gpu-hybrid",
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 5,
+          "total": 12,
+          "decode_tok_s": 7.845760011184894
+        },
+        "chimera-suite-v1": {
+          "passed": 4,
+          "total": 12,
+          "decode_tok_s": 7.011071377263241
+        },
+        "scribe-suite-v1": {
+          "passed": 0,
+          "total": 16,
+          "decode_tok_s": 6.293681937333461
+        },
+        "convergence-suite-v1": {
+          "passed": 4,
+          "total": 24,
+          "decode_tok_s": 5.772323576853655
+        },
+        "micro-suite-v1": {
+          "passed": 0,
+          "total": 10
+        }
+      },
+      "reasoning_eval": {
+        "backend": "gpu-hybrid",
+        "strict_passed": 0,
+        "total": 12,
+        "boxed_matches_expected": 3,
+        "think_closed": 11,
+        "capped": 2,
+        "loops": 2
+      }
+    },
+    {
+      "id": "int3-general",
+      "filename": "int3-general.qmf",
+      "bytes": 722556842,
+      "sha256": "915ed610ec51633a716c5dc6304d2b15e1aaa69e5e07a8d17b38eb3da6745e1c",
+      "effective_bpp": 3.252767862930817,
+      "compression_ratio_vs_safetensors": 4.918941202137285,
+      "vram_weight_bytes": 627078224,
+      "mean_rel_frobenius_error": 0.23102246920831165,
+      "ref_perplexity": 14.75753155236455,
+      "cand_perplexity": 17.52781414602514,
+      "perplexity_ratio": 1.1877199166968215,
+      "mean_logit_kl": 0.32351316569842575,
+      "top1_agreement": 0.7272727272727273,
+      "final_layer_cosine": 0.9194272933576538,
+      "composite_numerical_fidelity_pct": 78.46110336499427,
+      "backend_primary": "gpu-hybrid",
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 4,
+          "total": 12,
+          "decode_tok_s": 19.86881497438093
+        },
+        "chimera-suite-v1": {
+          "passed": 1,
+          "total": 12,
+          "decode_tok_s": 6.28317495044647
+        },
+        "scribe-suite-v1": {
+          "passed": 1,
+          "total": 16,
+          "decode_tok_s": 5.537777698004743
+        },
+        "convergence-suite-v1": {
+          "passed": 0,
+          "total": 24,
+          "decode_tok_s": 5.331645436992244
+        },
+        "micro-suite-v1": {
+          "passed": 0,
+          "total": 10
+        }
+      },
+      "reasoning_eval": {
+        "backend": "gpu-hybrid",
+        "strict_passed": 0,
+        "total": 12,
+        "boxed_matches_expected": 0,
+        "think_closed": 6,
+        "capped": 6,
+        "loops": 4
+      }
+    },
+    {
+      "id": "qmr-300-general",
+      "filename": "qmr-300-general.qmf",
+      "bytes": 666407994,
+      "sha256": "16b9c4ec3973016097cdd59d68f3d79f5721be55dd13063362b4fb54be270237",
+      "effective_bpp": 2.99999997298952,
+      "compression_ratio_vs_safetensors": 5.333391335338633,
+      "vram_weight_bytes": 570929008,
+      "mean_rel_frobenius_error": 0.2416633548933771,
+      "ref_perplexity": 14.75753155236455,
+      "cand_perplexity": 19.454794532024742,
+      "perplexity_ratio": 1.318295980800906,
+      "mean_logit_kl": 0.509866875077225,
+      "top1_agreement": 0.7443181818181818,
+      "final_layer_cosine": 0.8791565649410206,
+      "composite_numerical_fidelity_pct": 75.14365879824221,
+      "backend_primary": "gpu-hybrid",
+      "backend_gpufull_titan_parity": {
+        "backend": "gpu",
+        "passed": 2,
+        "total": 12,
+        "decode_tok_s": 56.36421065995312,
+        "vram_weight_bytes": 573434224,
+        "vram_kv_bytes_peak": 30277632
+      },
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 2,
+          "total": 12,
+          "decode_tok_s": 6.1630042528958695
+        },
+        "chimera-suite-v1": {
+          "passed": 1,
+          "total": 12,
+          "decode_tok_s": 6.074101068933835
+        },
+        "scribe-suite-v1": {
+          "passed": 0,
+          "total": 16,
+          "decode_tok_s": 5.4198105697420615
+        },
+        "convergence-suite-v1": {
+          "passed": 0,
+          "total": 24,
+          "decode_tok_s": 4.607593447871978
+        },
+        "micro-suite-v1": {
+          "passed": 0,
+          "total": 10
+        }
+      },
+      "reasoning_eval": {
+        "backend": "gpu (GpuFull)",
+        "strict_passed": 0,
+        "total": 12,
+        "boxed_matches_expected": 2,
+        "think_closed": 7,
+        "capped": 5,
+        "loops": 4
+      },
+      "reasoning_eval_partial_hybrid": {
+        "backend": "gpu-hybrid (R01-R04 only)",
+        "strict_passed": 0,
+        "completed": 4
+      }
+    }
+  ]
+}

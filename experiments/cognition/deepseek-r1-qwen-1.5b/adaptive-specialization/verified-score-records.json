@@ -1,0 +1,103 @@
+{
+  "source_revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562",
+  "format": "genesis-adaptive-input-v1",
+  "model_id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+  "results": [
+    {
+      "suite": "titan-suite-v1",
+      "total": 12,
+      "representation": "original-bf16",
+      "completed": true,
+      "passed": 5,
+      "report_sha256": "d026eeae040a81530f706511fe75f9c7d0f503a507ee6c0b0ff03cee60b58ad1",
+      "artifact_sha256": "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef"
+    },
+    {
+      "suite": "chimera-suite-v1",
+      "total": 12,
+      "representation": "original-bf16",
+      "completed": true,
+      "passed": 4,
+      "report_sha256": "0bb96b26fce659cbb4a85b35297bea5b7be776fc230ccf1eb2ae80738297e69b",
+      "artifact_sha256": "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef"
+    },
+    {
+      "suite": "scribe-suite-v1",
+      "total": 16,
+      "representation": "original-bf16",
+      "completed": true,
+      "passed": 0,
+      "report_sha256": "32fd4114bae6355080f77df2e9b2fd21c9bd726e9c7ec2e688bee05544906606",
+      "artifact_sha256": "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef"
+    },
+    {
+      "suite": "titan-suite-v1",
+      "total": 12,
+      "representation": "int3-general",
+      "completed": true,
+      "passed": 4,
+      "report_sha256": "6994ec6dcdd58d6c9c150ce93037014baa473a8af67bf1826256d728edc78ced",
+      "artifact_sha256": "915ed610ec51633a716c5dc6304d2b15e1aaa69e5e07a8d17b38eb3da6745e1c"
+    },
+    {
+      "suite": "chimera-suite-v1",
+      "total": 12,
+      "representation": "int3-general",
+      "completed": true,
+      "passed": 1,
+      "report_sha256": "6dff5ae506341a04ccc7f4e7da7cf5031e9bdf936f33fc193ac6d57432ae525a",
+      "artifact_sha256": "915ed610ec51633a716c5dc6304d2b15e1aaa69e5e07a8d17b38eb3da6745e1c"
+    },
+    {
+      "suite": "scribe-suite-v1",
+      "total": 16,
+      "representation": "int3-general",
+      "completed": true,
+      "passed": 1,
+      "report_sha256": "0d750fed7ce4fb680b1a61737f22db0a6782c39a86365f72d7fbed6340015031",
+      "artifact_sha256": "915ed610ec51633a716c5dc6304d2b15e1aaa69e5e07a8d17b38eb3da6745e1c"
+    },
+    {
+      "suite": "titan-suite-v1",
+      "total": 12,
+      "representation": "qmr-300-general",
+      "completed": true,
+      "passed": 2,
+      "report_sha256": "396973a597eed32cc9fa1d5e0c2e73ee4654fc28928330dd339cdf3b0c9fa502",
+      "artifact_sha256": "16b9c4ec3973016097cdd59d68f3d79f5721be55dd13063362b4fb54be270237"
+    },
+    {
+      "suite": "chimera-suite-v1",
+      "total": 12,
+      "representation": "qmr-300-general",
+      "completed": true,
+      "passed": 1,
+      "report_sha256": "26ca70fa27dcf99b09fbe90abbfd859a36dab6099659490c14aa77495f7cf5ad",
+      "artifact_sha256": "16b9c4ec3973016097cdd59d68f3d79f5721be55dd13063362b4fb54be270237"
+    },
+    {
+      "suite": "scribe-suite-v1",
+      "total": 16,
+      "representation": "qmr-300-general",
+      "completed": true,
+      "passed": 0,
+      "report_sha256": "ec67921c4e4744560684bf34d5d7b22cd21225ba8e29753ab116683b3e8a24f7",
+      "artifact_sha256": "16b9c4ec3973016097cdd59d68f3d79f5721be55dd13063362b4fb54be270237"
+    }
+  ],
+  "initial_representations": [
+    {
+      "artifact_sha256": "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef",
+      "id": "original-bf16"
+    },
+    {
+      "artifact_sha256": "915ed610ec51633a716c5dc6304d2b15e1aaa69e5e07a8d17b38eb3da6745e1c",
+      "id": "int3-general"
+    },
+    {
+      "artifact_sha256": "16b9c4ec3973016097cdd59d68f3d79f5721be55dd13063362b4fb54be270237",
+      "id": "qmr-300-general"
+    }
+  ],
+  "campaign_index_sha256": "5791767f858017b8914d47ec0da3f20f8a2f73d5b5176b4e0ff394d009e2686d"
+}

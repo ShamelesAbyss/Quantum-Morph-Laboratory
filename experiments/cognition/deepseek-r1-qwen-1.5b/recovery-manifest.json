@@ -1,0 +1,38 @@
+{
+  "schema": "qml-cognition-hf-bundle-v1",
+  "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF",
+  "base_model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+  "base_revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562",
+  "license": "mit",
+  "qml_version": "0.12.0",
+  "qml_source_commit": "f769ae53b443b06705269286e6ae4a06f871571e",
+  "qml_exe_sha256": "2c852ed6c019ff8b11ce51184a3cd084f44be1964c9ce8d6fb6fb65ec51ac1f0",
+  "source_safetensors_redistributed": false,
+  "original_precision_weights_redistributed_as_qmf": true,
+  "artifacts": [
+    {
+      "id": "original-bf16",
+      "label": "Original BF16 Reference",
+      "filename": "original-bf16.qmf",
+      "bytes": 3554522017,
+      "sha256": "3d78aa88ec7fb5ac4640b0765719119c9bbe44222591f50347759afb2112b6ef",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "id": "int3-general",
+      "label": "INT3 General (Hadamard + GPTQ)",
+      "filename": "int3-general.qmf",
+      "bytes": 722556842,
+      "sha256": "915ed610ec51633a716c5dc6304d2b15e1aaa69e5e07a8d17b38eb3da6745e1c",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "id": "qmr-300-general",
+      "label": "QMR-300 General (CONVERGENCE MAP-B + GPTQ)",
+      "filename": "qmr-300-general.qmf",
+      "bytes": 666407994,
+      "sha256": "16b9c4ec3973016097cdd59d68f3d79f5721be55dd13063362b4fb54be270237",
+      "whole_file_crc32": "verified"
+    }
+  ]
+}

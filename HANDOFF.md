@@ -9,10 +9,10 @@
 - **Frozen `convergence-suite-v1` (`docs/benchmarks/CONVERGENCE_SUITE_V1.md`):** 24 tasks across 8 categories (`spec_sha256: 9a8b5978be127edaff15c19bc8c1221912bc6481f05cac798bdf420e9af98bea`), wired into `qml benchmark`, `qml-campaign` (`74` total tasks across 5 suites), and Desktop selectors; canonical GENESIS specialization thresholds preserved untouched.
 
 ### Active Authorized Sequence — Wave I | COGNITION (Sequential 1–5)
-1. **Use exclusively the verified `v0.12.0` release executable** (`qml.exe` SHA-256 `2c852ed6c019ff8b11ce51184a3cd084f44be1964c9ce8d6fb6fb65ec51ac1f0`).
-2. **Exact Authorized Model Order (`14B` ceiling):**
-   1. `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B` (revision `ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562`, MIT)
-   2. `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` (revision `916b56a44061fd5cd7d6a8fb632557ed4f724f60`, MIT)
+1. **Use exclusively the verified `v0.12.0` release executable** (`qml.exe` SHA-256 `2c852ed6c019ff8b11ce51184a3cd084f44be1964c9ce8d6fb6fb65ec51ac1f0`), preferring **`GpuFull` (`--backend gpu`, INT8 KV)** wherever VRAM fit and parity pass.
+2. **Exact Authorized Model Status (`14B` ceiling):**
+   1. **`deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B` (`ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562`, MIT) — COMPLETE & PUBLISHED:** HF [`ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF`](https://huggingface.co/ShamelesAbyss/DeepSeek-R1-Distill-Qwen-1.5B-QMF) (`b58377263b87d47b194c09e1ebc7fd90c6caae8a`), **11 repos / 34 QMFs / `76,353,102,486` bytes**. Archived in [`experiments/cognition/deepseek-r1-qwen-1.5b/`](experiments/cognition/deepseek-r1-qwen-1.5b/) and [`docs/research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md`](docs/research/COGNITION_DEEPSEEK_R1_QWEN_1_5B.md).
+   2. `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` (revision `916b56a44061fd5cd7d6a8fb632557ed4f724f60`, MIT) — **NEXT**
    3. `deepseek-ai/DeepSeek-R1-Distill-Llama-8B` (revision `6a6f4aa4197940add57724a7707d069478df56b1`, MIT)
    4. `deepseek-ai/DeepSeek-R1-0528-Qwen3-8B` (revision `6e8885a6ff5c1dc5201574c8fd700323f23c25fa`, MIT)
    5. `deepseek-ai/DeepSeek-R1-Distill-Qwen-14B` (revision `1df8507178afcc1bef68cd8c393f61a886323761`, MIT)

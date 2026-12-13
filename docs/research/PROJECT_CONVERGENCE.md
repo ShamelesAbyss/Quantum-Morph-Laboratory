@@ -83,3 +83,15 @@ Initial campaign representations remain **Original BF16**, **INT3 General**, and
 12–13. Evaluate canonical specialization qualification (`>= 9/12` TITAN/CHIMERA or `>= 12/16` SCRIBE); run `QMR-275 LaTeX` across all 5 suites when qualified.
 14–22. Analyze results, publish validated bundles + cards to Hugging Face & official master collection, push immutable evidence to GitHub, reconcile repository/collection totals, verify green CI, and verify both permanent memorials byte-for-byte.
 23–25. Perform audited redundant staging cleanup, deliver completion report, and pause for explicit owner authorization.
+
+---
+
+## 6. Permanent Execution Optimization Directive (`GpuFull` Preferred Default)
+
+Effective across all active and future QML research campaigns, **`GpuFull` (`--backend gpu`) with INT8 KV caching** is the preferred execution backend wherever numerical validation, architecture compatibility, and hardware VRAM capacity permit:
+
+1. **Mandatory Pre-Workload Backend Benchmarking:** Before launching multi-suite or long-context evaluations for any model or compressed artifact, run a bounded native backend preflight benchmarking `gpu` vs `gpu-hybrid` at the intended context length and KV-cache precision (`int8`).
+2. **Numerical & Throughput Admission:** Verify numerical correctness (parity against validated `gpu-hybrid` / reference outputs), zero unexpected CPU operator fallbacks, safe VRAM headroom, and sustained decode throughput before committing to multi-hour runs.
+3. **Hybrid Fallback Criteria:** Retain `gpu-hybrid` (or bounded streaming paths) ONLY when full GPU residency is unsupported by the architecture kernels, exceeds safe VRAM bounds, or proves demonstrably less suitable.
+4. **Bottleneck Investigation:** Investigate sustained low GPU utilization (`< 25%`) or avoidable host CPU attention bottlenecks immediately rather than letting multi-hour workloads run uninspected.
+5. **Provenance & Attribution Discipline:** Record the selected backend and justification in every campaign manifest and model report, clearly distinguish mixed-backend results, and never present unmatched cross-backend throughput numbers as controlled comparisons.

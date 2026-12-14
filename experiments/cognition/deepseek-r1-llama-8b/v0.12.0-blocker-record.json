@@ -1,0 +1,224 @@
+{
+  "format": "qml-research-campaign-v1",
+  "qml_version": "0.12.0",
+  "campaign_id": "cognition-deepseek-r1-llama-8b-general-1797200895",
+  "directory": "D:/QML-GENESIS/compressed-artifacts/cognition\\cognition-deepseek-r1-llama-8b-general-1797200895",
+  "config": {
+    "name": "cognition-deepseek-r1-llama-8b-general",
+    "source": "D:/QML-GENESIS/source-models/cognition/DeepSeek-R1-Distill-Llama-8B/model.safetensors.index.json",
+    "config_json": "D:/QML-GENESIS/calibration-caches/cognition/deepseek-r1-llama-8b-context2048.json",
+    "tokenizer_json": "D:/QML-GENESIS/source-models/cognition/DeepSeek-R1-Distill-Llama-8B/tokenizer.json",
+    "source_model_id": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+    "source_revision": "6a6f4aa4197940add57724a7707d069478df56b1",
+    "profiles": [
+      "int3",
+      "qmr-300"
+    ],
+    "streaming_reference": true,
+    "calibrate": true,
+    "calibration_corpus": "general",
+    "calibration_file": null,
+    "run_benchmarks": true,
+    "benchmark_suite": "titan-suite-v1",
+    "benchmark_suites": [
+      "titan-suite-v1",
+      "chimera-suite-v1",
+      "scribe-suite-v1",
+      "convergence-suite-v1"
+    ],
+    "backend": "gpu",
+    "kv_cache": "int8",
+    "context_limit": 2048,
+    "max_generation_tokens": 1024,
+    "output_root": "D:/QML-GENESIS/compressed-artifacts/cognition",
+    "scratch_dir": "D:/QML-GENESIS/scratch/cognition/deepseek-r1-llama-8b-general",
+    "use_checkpoints": true,
+    "max_threads": 10,
+    "min_free_ram_gib": 6.0,
+    "max_temp_gib": 32.0,
+    "hash_source": true,
+    "hash_artifacts": true
+  },
+  "stages": [
+    {
+      "stage": "source_inspection",
+      "status": {
+        "state": "completed",
+        "detail": "2 file(s), 14.96 GiB, 8030261248 parameters, SHA-256 recorded"
+      },
+      "started_unix": 1797200897,
+      "finished_unix": 1797201052,
+      "progress": 1.0
+    },
+    {
+      "stage": "architecture_admission",
+      "status": {
+        "state": "failed",
+        "error": "unsupported architecture: invalid transformer config: unsupported active rope_scaling rope_type \"llama3\""
+      },
+      "started_unix": 1797201052,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "reference_evaluation",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 2 (Architecture admission)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "calibration",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 2 (Architecture admission)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "compression",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 3 (Reference evaluation)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "integrity_verification",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 5 (Compression)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "numerical_evaluation",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "model_benchmarks",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "runtime_performance",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "report_generation",
+      "status": {
+        "state": "completed",
+        "detail": "campaign-report.md, profiles.csv, results.json (0 of 2 profile(s) with measurements)"
+      },
+      "started_unix": 1797201052,
+      "finished_unix": 1797201052,
+      "progress": 1.0
+    },
+    {
+      "stage": "recovery_bundle",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797201052,
+      "progress": null
+    },
+    {
+      "stage": "research_archival",
+      "status": {
+        "state": "completed",
+        "detail": "5 file(s), 0.00 GiB indexed"
+      },
+      "started_unix": 1797201052,
+      "finished_unix": 1797201052,
+      "progress": 1.0
+    }
+  ],
+  "profiles": [
+    {
+      "key": "int3",
+      "label": "INT3_HADAMARD",
+      "status": "pending",
+      "artifact": null,
+      "artifact_bytes": null,
+      "artifact_sha256": null,
+      "effective_bpp": null,
+      "total_parameters": null,
+      "mean_rel_frobenius_error": null,
+      "compression_millis": null,
+      "integrity_copy_attempts": null,
+      "integrity_recovered_reads": null,
+      "integrity_verified_blobs": null,
+      "ladder_row": null,
+      "benchmark_summary": null,
+      "suite_results": {},
+      "benchmark_report": null,
+      "error": null
+    },
+    {
+      "key": "qmr-300",
+      "label": "QMR-300",
+      "status": "pending",
+      "artifact": null,
+      "artifact_bytes": null,
+      "artifact_sha256": null,
+      "effective_bpp": null,
+      "total_parameters": null,
+      "mean_rel_frobenius_error": null,
+      "compression_millis": null,
+      "integrity_copy_attempts": null,
+      "integrity_recovered_reads": null,
+      "integrity_verified_blobs": null,
+      "ladder_row": null,
+      "benchmark_summary": null,
+      "suite_results": {},
+      "benchmark_report": null,
+      "error": null
+    }
+  ],
+  "created_unix": 1797200895,
+  "updated_unix": 1797201052,
+  "runs": 1,
+  "warnings": [],
+  "live": {
+    "current_profile": null,
+    "current_operation": null,
+    "current_tensor": null,
+    "forge_percent": null,
+    "completed_tensors": null,
+    "total_tensors": null,
+    "threads": null,
+    "host_free_ram_bytes": null,
+    "host_total_ram_bytes": null,
+    "scratch_bytes": null,
+    "pressure_warning": false
+  },
+  "active": false
+}

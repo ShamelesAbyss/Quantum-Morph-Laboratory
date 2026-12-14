@@ -1,0 +1,86 @@
+{
+  "format": "genesis-adaptive-qualification-v1",
+  "policy_id": "adaptive-specialization",
+  "policy_version": 1,
+  "policy_path": "experiments/genesis/policies/adaptive-specialization-v1.json",
+  "policy_sha256": "01c3aeaaa48347a1f2fe18566ef3aed1fc065d20b6223fd575ab60592c5e5e2e",
+  "policy": "independent-any-suite-any-initial-representation",
+  "model_id": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+  "source_revision": "6a6f4aa4197940add57724a7707d069478df56b1",
+  "initial_evaluation_complete": true,
+  "qualifies": false,
+  "qualifiers": [],
+  "all_initial_outcomes": [
+    {
+      "representation": "int3-general",
+      "suite": "titan-suite-v1",
+      "passed": 5,
+      "total": 12,
+      "threshold": 9,
+      "qualified": false,
+      "artifact_sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9",
+      "native_report_sha256": "433c2b2c7ede55f1732373062bc61eba244e149eef2ffeeae5ff30927bbccb62",
+      "reason": "Below this suite threshold; other independent qualifiers remain valid"
+    },
+    {
+      "representation": "int3-general",
+      "suite": "chimera-suite-v1",
+      "passed": 3,
+      "total": 12,
+      "threshold": 9,
+      "qualified": false,
+      "artifact_sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9",
+      "native_report_sha256": "5da5d7ef9b990b37c586a5b03237b365543f8b94a939617e0af5320d4aba84ba",
+      "reason": "Below this suite threshold; other independent qualifiers remain valid"
+    },
+    {
+      "representation": "int3-general",
+      "suite": "scribe-suite-v1",
+      "passed": 1,
+      "total": 16,
+      "threshold": 12,
+      "qualified": false,
+      "artifact_sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9",
+      "native_report_sha256": "39df78cd77690d4462d55e58563dcd7a59c3e59a95e22d2bf75a252a4cae10d1",
+      "reason": "Below this suite threshold; other independent qualifiers remain valid"
+    },
+    {
+      "representation": "qmr-300-general",
+      "suite": "titan-suite-v1",
+      "passed": 5,
+      "total": 12,
+      "threshold": 9,
+      "qualified": false,
+      "artifact_sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589",
+      "native_report_sha256": "2633b68657e5b219ff129c752b06c5007fb54bd1e2f854e62f7a263a8bdf471a",
+      "reason": "Below this suite threshold; other independent qualifiers remain valid"
+    },
+    {
+      "representation": "qmr-300-general",
+      "suite": "chimera-suite-v1",
+      "passed": 3,
+      "total": 12,
+      "threshold": 9,
+      "qualified": false,
+      "artifact_sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589",
+      "native_report_sha256": "a4bada20cbb023e2635b9a8d7f13fba4a66291b294bf921d9cd820c0f440fa93",
+      "reason": "Below this suite threshold; other independent qualifiers remain valid"
+    },
+    {
+      "representation": "qmr-300-general",
+      "suite": "scribe-suite-v1",
+      "passed": 1,
+      "total": 16,
+      "threshold": 12,
+      "qualified": false,
+      "artifact_sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589",
+      "native_report_sha256": "b612f5bdebeacf033485fc4bb6c7c7dbfa2f3c59e1b3a0bca69e0c3ab00b9bc6",
+      "reason": "Below this suite threshold; other independent qualifiers remain valid"
+    }
+  ],
+  "next_stage": "Skip specialized compression; finish normal publication, verification and cleanup",
+  "scope": "Does not authorize another model, matched-bit general profile, extra calibration strategy or application release",
+  "scientific_limit": "Benchmark proxies and exploratory transfer observations do not establish increased intelligence or independently confirmed generalization",
+  "input_sha256": "fb2786117df2713fbe9ccc5b322e50668d408ef5fee6266d6af163bed0b3716f",
+  "evaluator_sha256": "a06b779758af4145662d83f135907c7f07e9f6443b3b9cb733d5f260036b5c19"
+}

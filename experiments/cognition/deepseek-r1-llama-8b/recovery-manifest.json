@@ -1,0 +1,31 @@
+{
+  "schema": "qml-cognition-hf-bundle-v1",
+  "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Llama-8B-QMF",
+  "base_model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+  "base_revision": "6a6f4aa4197940add57724a7707d069478df56b1",
+  "license": "mit",
+  "qml_version": "0.12.1",
+  "qml_source_commit": "c85f8d71986f6b1eccc9c1fc16aa61f0b03d1027",
+  "qml_exe_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+  "source_safetensors_redistributed": false,
+  "original_precision_weights_redistributed_as_qmf": false,
+  "streaming_bf16_reference_note": "Refuse resident BF16 QMF/inference (14.96 GiB exceeds 7.76 GiB VRAM and violates 6 GiB RAM headroom floor); use bounded streaming_reference=true for exact BF16 reference logits/PPL/KL.",
+  "artifacts": [
+    {
+      "id": "int3-general",
+      "label": "INT3 General (Hadamard + GPTQ)",
+      "filename": "int3-general.qmf",
+      "bytes": 3263344138,
+      "sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9",
+      "whole_file_crc32": "verified"
+    },
+    {
+      "id": "qmr-300-general",
+      "label": "QMR-300 General (CONVERGENCE MAP-B + GPTQ)",
+      "filename": "qmr-300-general.qmf",
+      "bytes": 3011288482,
+      "sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589",
+      "whole_file_crc32": "verified"
+    }
+  ]
+}

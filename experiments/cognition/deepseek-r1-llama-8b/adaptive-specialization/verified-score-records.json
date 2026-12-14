@@ -1,0 +1,72 @@
+{
+  "format": "genesis-adaptive-input-v1",
+  "source_revision": "6a6f4aa4197940add57724a7707d069478df56b1",
+  "results": [
+    {
+      "passed": 5,
+      "suite": "titan-suite-v1",
+      "completed": true,
+      "report_sha256": "433c2b2c7ede55f1732373062bc61eba244e149eef2ffeeae5ff30927bbccb62",
+      "representation": "int3-general",
+      "total": 12,
+      "artifact_sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9"
+    },
+    {
+      "passed": 3,
+      "suite": "chimera-suite-v1",
+      "completed": true,
+      "report_sha256": "5da5d7ef9b990b37c586a5b03237b365543f8b94a939617e0af5320d4aba84ba",
+      "representation": "int3-general",
+      "total": 12,
+      "artifact_sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9"
+    },
+    {
+      "passed": 1,
+      "suite": "scribe-suite-v1",
+      "completed": true,
+      "report_sha256": "39df78cd77690d4462d55e58563dcd7a59c3e59a95e22d2bf75a252a4cae10d1",
+      "representation": "int3-general",
+      "total": 16,
+      "artifact_sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9"
+    },
+    {
+      "passed": 5,
+      "suite": "titan-suite-v1",
+      "completed": true,
+      "report_sha256": "2633b68657e5b219ff129c752b06c5007fb54bd1e2f854e62f7a263a8bdf471a",
+      "representation": "qmr-300-general",
+      "total": 12,
+      "artifact_sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589"
+    },
+    {
+      "passed": 3,
+      "suite": "chimera-suite-v1",
+      "completed": true,
+      "report_sha256": "a4bada20cbb023e2635b9a8d7f13fba4a66291b294bf921d9cd820c0f440fa93",
+      "representation": "qmr-300-general",
+      "total": 12,
+      "artifact_sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589"
+    },
+    {
+      "passed": 1,
+      "suite": "scribe-suite-v1",
+      "completed": true,
+      "report_sha256": "b612f5bdebeacf033485fc4bb6c7c7dbfa2f3c59e1b3a0bca69e0c3ab00b9bc6",
+      "representation": "qmr-300-general",
+      "total": 16,
+      "artifact_sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589"
+    }
+  ],
+  "campaign_index_sha256": "6590a3c4f640b4f4272a76600fffe732023a7c940f2af44d95fe34ec654983fc",
+  "initial_representations": [
+    {
+      "artifact_sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9",
+      "id": "int3-general"
+    },
+    {
+      "artifact_sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589",
+      "id": "qmr-300-general"
+    }
+  ],
+  "model_id": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
+}

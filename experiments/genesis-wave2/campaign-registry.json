@@ -80,9 +80,9 @@
     "applies_to_active_smol1700": true
   },
   "collection_totals": {
-    "qmf_bytes": 82304084306,
-    "qmf_artifacts": 36,
-    "repositories": 12
+    "qmf_bytes": 88578716926,
+    "qmf_artifacts": 38,
+    "repositories": 13
   },
   "cognition_completed_models": [
     {
@@ -100,6 +100,14 @@
       "hf_commit": "7a5fdf562b2e3da9fdba9d7dfac2fe33d3036f4a",
       "artifacts": 2,
       "weight_bytes": 5950981820
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+      "revision": "6a6f4aa4197940add57724a7707d069478df56b1",
+      "hf_repo": "ShamelesAbyss/DeepSeek-R1-Distill-Llama-8B-QMF",
+      "hf_commit": "17ffd95a8995d98120616668c505fe7caaac33ed",
+      "artifacts": 2,
+      "weight_bytes": 6274632620
     }
   ],
   "queued_models_execution_authorized": false,

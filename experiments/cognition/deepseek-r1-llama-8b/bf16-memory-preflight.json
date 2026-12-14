@@ -1,0 +1,12 @@
+{
+    "safetensors_bytes":  16060556354,
+    "safety_floor_bytes":  6442450944,
+    "host_free_ram_bytes":  17531375616,
+    "resident_bf16_admitted":  false,
+    "resident_bf16_vram_fits_8gb":  false,
+    "recorded_at":  "2026-12-13T14:22:17.9094634-08:00",
+    "decision":  "Refuse resident BF16 QMF/inference (14.96 GiB exceeds 7.76 GiB VRAM and violates 6 GiB RAM headroom floor); use bounded streaming_reference=true for exact BF16 reference logits/PPL/KL.",
+    "model":  "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+    "schema":  "qml-bf16-memory-preflight-v1",
+    "resident_bf16_ram_headroom_bytes":  1470819262
+}

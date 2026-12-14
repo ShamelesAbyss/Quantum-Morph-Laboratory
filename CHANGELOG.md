@@ -1,3 +1,8 @@
+## Research archive — COGNITION Model 3 (`DeepSeek-R1-Distill-Llama-8B`, 2026-12-14, no new application release)
+
+- Published and anonymously verified `ShamelesAbyss/DeepSeek-R1-Distill-Llama-8B-QMF` (rev `17ffd95a8995d98120616668c505fe7caaac33ed`, MIT, executed on published `v0.12.1 | RESONANCE` with native `llama3` RoPE scaling): `int3-general.qmf` (`3,263,344,138` B, `3.2510` bpp, PPL `14.5628 -> 17.3555`, Top-1 `84.12%`) and `qmr-300-general.qmf` (`3,011,288,482` B, `2.9999` bpp, PPL `17.6285`, Top-1 `78.82%`), reconciling the master collection to **13 repositories, 38 QMFs, `88,578,716,926` weight bytes**.
+- Executed all 74 standard tasks + 12 supplemental `8K/4K` reasoning cases **100% GPU-resident (`--backend gpu`, `GpuFull`, `INT8` KV, `225/225` GPU ops)** (`7.89–8.25×` faster than `gpu-hybrid`), refusing `14.96 GiB` resident BF16 cleanly under the 6 GiB RAM floor (`skip-specialization` under canonical policy); `int3-general` achieved `3/12` strict `<final>` reasoning passes while `qmr-300-general` closed `11/12` `</think>` with `4/12` `\boxed{...}` matches. Archived under `experiments/cognition/deepseek-r1-llama-8b/` and [`docs/research/COGNITION_DEEPSEEK_R1_LLAMA_8B.md`](docs/research/COGNITION_DEEPSEEK_R1_LLAMA_8B.md).
+
 ## v0.12.1 | RESONANCE (2026-12-13)
 
 Native Llama 3 and YaRN rotary positional mathematics (`docs/releases/v0.12.1.md`):

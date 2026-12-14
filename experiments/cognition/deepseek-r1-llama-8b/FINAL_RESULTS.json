@@ -1,0 +1,179 @@
+{
+  "schema": "qml-cognition-final-results-v1",
+  "wave": "PROJECT CONVERGENCE Wave I | COGNITION",
+  "model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+  "revision": "6a6f4aa4197940add57724a7707d069478df56b1",
+  "license": "mit",
+  "parameters": 8030261248,
+  "source_safetensors_bytes": 16060556354,
+  "source_shards": [
+    {
+      "filename": "model-00001-of-000002.safetensors",
+      "bytes": 8667826246,
+      "sha256": "7e6b24744354ef4ba547547cc758339090f46ba2da917845cfc69f7d4ded9edb",
+      "lfs_sha256": null
+    },
+    {
+      "filename": "model-00002-of-000002.safetensors",
+      "bytes": 7392730108,
+      "sha256": "19fb83b79bd0d06d49b7cf6f86b83f5183cd292aa2c028d633ca4fceac1ae742",
+      "lfs_sha256": null
+    }
+  ],
+  "bf16_resident_admission": {
+    "safetensors_bytes": 16060556354,
+    "safety_floor_bytes": 6442450944,
+    "host_free_ram_bytes": 17531375616,
+    "resident_bf16_admitted": false,
+    "resident_bf16_vram_fits_8gb": false,
+    "recorded_at": "2026-12-13T14:22:17.9094634-08:00",
+    "decision": "Refuse resident BF16 QMF/inference (14.96 GiB exceeds 7.76 GiB VRAM and violates 6 GiB RAM headroom floor); use bounded streaming_reference=true for exact BF16 reference logits/PPL/KL.",
+    "model": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+    "schema": "qml-bf16-memory-preflight-v1",
+    "resident_bf16_ram_headroom_bytes": 1470819262
+  },
+  "platform": {
+    "qml_exe_bytes": 18264576,
+    "portable_zip_sha256": "0acefcf4d12de320dcc046af7092c41dcd947993c80419652440267903225820",
+    "portable_zip_bytes": 32095340,
+    "verified_at": "2026-12-13T15:54:13.9633884-08:00",
+    "source_commit": "c85f8d71986f6b1eccc9c1fc16aa61f0b03d1027",
+    "release_tag": "v0.12.1",
+    "qml_exe_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+    "portable_zip_path": "D:\\QML-GENESIS\\tools\\v0.12.1\\Quantum-Morph-Laboratory-v0.12.1-Windows-x64-Portable.zip",
+    "release_name": "v0.12.1 | RESONANCE",
+    "qml_exe_path": "D:\\QML-GENESIS\\tools\\v0.12.1\\portable\\qml.exe",
+    "qml_version": "qml 0.12.1"
+  },
+  "calibration": {
+    "corpus": "general",
+    "documents": 6,
+    "execution_cache_identity": "f5ea8e679d0763d0c88b5e27bd7639f413bdc80c4ecd10bbd7740a3872f631db",
+    "normalized_text_sha256": "0aed21d641953c10a7f84dfcf05bf72967a1a668763d3728b7e97c40f406751b",
+    "origin": "original QML fixtures under repository license",
+    "tokens": 199
+  },
+  "adaptive_specialization": {
+    "qualifies": false,
+    "action": "skip-specialization",
+    "independent_qualifiers": 0
+  },
+  "representations": [
+    {
+      "id": "int3-general",
+      "filename": "int3-general.qmf",
+      "bytes": 3263344138,
+      "sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9",
+      "effective_bpp": 3.2510465472716836,
+      "compression_ratio_vs_safetensors": 4.92150250627352,
+      "vram_weight_bytes": 3052146448,
+      "vram_kv_bytes_peak_ctx2048": 138412032,
+      "mean_rel_frobenius_error": 0.22233605143721372,
+      "ref_perplexity": 14.562753602808392,
+      "cand_perplexity": 17.35548198238834,
+      "perplexity_ratio": 1.191771999702129,
+      "mean_logit_kl": 0.23869664492875464,
+      "top1_agreement": 0.8411764705882353,
+      "final_layer_cosine": 0.9354068060914056,
+      "composite_numerical_fidelity_pct": 84.01315708691855,
+      "backend_primary": "gpu (GpuFull)",
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 5,
+          "total": 12,
+          "decode_tok_s": 26.59197829970604,
+          "repetition_failures": 2
+        },
+        "chimera-suite-v1": {
+          "passed": 3,
+          "total": 12,
+          "decode_tok_s": 25.751269435180205,
+          "repetition_failures": 2
+        },
+        "scribe-suite-v1": {
+          "passed": 1,
+          "total": 16,
+          "decode_tok_s": 25.06461328969355,
+          "repetition_failures": 1
+        },
+        "convergence-suite-v1": {
+          "passed": 4,
+          "total": 24,
+          "decode_tok_s": 22.78197459221944,
+          "repetition_failures": 5
+        },
+        "micro-suite-v1": {
+          "passed": 0,
+          "total": 10
+        }
+      },
+      "reasoning_eval": {
+        "backend": "gpu (GpuFull)",
+        "strict_passed": 3,
+        "total": 12,
+        "boxed_matches_expected": 0,
+        "think_closed": 8,
+        "capped": 4,
+        "loops": 3
+      }
+    },
+    {
+      "id": "qmr-300-general",
+      "filename": "qmr-300-general.qmf",
+      "bytes": 3011288482,
+      "sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589",
+      "effective_bpp": 2.9999407381671275,
+      "compression_ratio_vs_safetensors": 5.333449933476018,
+      "vram_weight_bytes": 2800090192,
+      "vram_kv_bytes_peak_ctx2048": 138412032,
+      "mean_rel_frobenius_error": 0.2302440382095632,
+      "ref_perplexity": 14.562753602808392,
+      "cand_perplexity": 17.628459816594777,
+      "perplexity_ratio": 1.2105169322644564,
+      "mean_logit_kl": 0.3525026184674859,
+      "top1_agreement": 0.788235294117647,
+      "final_layer_cosine": 0.9214987801488652,
+      "composite_numerical_fidelity_pct": 80.71643270954867,
+      "backend_primary": "gpu (GpuFull)",
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 5,
+          "total": 12,
+          "decode_tok_s": 23.39523703343961,
+          "repetition_failures": 2
+        },
+        "chimera-suite-v1": {
+          "passed": 3,
+          "total": 12,
+          "decode_tok_s": 23.57975365254573,
+          "repetition_failures": 3
+        },
+        "scribe-suite-v1": {
+          "passed": 1,
+          "total": 16,
+          "decode_tok_s": 22.6175933209113,
+          "repetition_failures": 2
+        },
+        "convergence-suite-v1": {
+          "passed": 3,
+          "total": 24,
+          "decode_tok_s": 21.396485695731865,
+          "repetition_failures": 9
+        },
+        "micro-suite-v1": {
+          "passed": 0,
+          "total": 10
+        }
+      },
+      "reasoning_eval": {
+        "backend": "gpu (GpuFull)",
+        "strict_passed": 0,
+        "total": 12,
+        "boxed_matches_expected": 4,
+        "think_closed": 11,
+        "capped": 1,
+        "loops": 2
+      }
+    }
+  ]
+}

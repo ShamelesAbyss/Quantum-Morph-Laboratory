@@ -1,0 +1,22 @@
+{
+  "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Llama-8B-QMF",
+  "pinned_commit": "17ffd95a8995d98120616668c505fe7caaac33ed",
+  "anonymous_public_access": true,
+  "collection_slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+  "collection_membership_verified": true,
+  "artifact_full_readbacks": [
+    {
+      "filename": "int3-general.qmf",
+      "size_bytes": 3263344138,
+      "sha256": "359a8813cadd4addf3c719a08a69727e2ec694863b869b02fc35f82b767bdef9",
+      "full_anonymous_readback": true
+    },
+    {
+      "filename": "qmr-300-general.qmf",
+      "size_bytes": 3011288482,
+      "sha256": "2c82a2a192691633b7f8a0da88472cef4339faf8e08f9c3ac1284557e75a7589",
+      "full_anonymous_readback": true
+    }
+  ],
+  "total_weight_bytes": 6274632620
+}

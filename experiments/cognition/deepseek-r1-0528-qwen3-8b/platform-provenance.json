@@ -1,0 +1,13 @@
+{
+    "qml_exe_bytes":  18264576,
+    "portable_zip_sha256":  "0acefcf4d12de320dcc046af7092c41dcd947993c80419652440267903225820",
+    "portable_zip_bytes":  32095340,
+    "verified_at":  "2026-12-13T15:54:13.9633884-08:00",
+    "source_commit":  "c85f8d71986f6b1eccc9c1fc16aa61f0b03d1027",
+    "release_tag":  "v0.12.1",
+    "qml_exe_sha256":  "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+    "portable_zip_path":  "D:\\QML-GENESIS\\tools\\v0.12.1\\Quantum-Morph-Laboratory-v0.12.1-Windows-x64-Portable.zip",
+    "release_name":  "v0.12.1 | RESONANCE",
+    "qml_exe_path":  "D:\\QML-GENESIS\\tools\\v0.12.1\\portable\\qml.exe",
+    "qml_version":  "qml 0.12.1"
+}

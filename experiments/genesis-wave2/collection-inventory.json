@@ -1,9 +1,28 @@
 {
   "collection_slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
-  "model_repositories": 13,
-  "qmf_count": 38,
-  "qmf_bytes": 88578716926,
+  "model_repositories": 14,
+  "qmf_count": 40,
+  "qmf_bytes": 94978934601,
   "repositories": [
+    {
+      "repo_id": "ShamelesAbyss/DeepSeek-R1-0528-Qwen3-8B-QMF",
+      "pinned_commit": "4298dcf16323f7d40fe807113ab6362eb72497df",
+      "upstream_model": "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+      "upstream_revision": "6e8885a6ff5c1dc5201574c8fd700323f23c25fa",
+      "artifacts": [
+        {
+          "filename": "int3-general.qmf",
+          "bytes": 3328710471,
+          "sha256": "a70f9ac03b3afbec4b6386c94a625ec33182518f02802e7478a646627fb7acf9"
+        },
+        {
+          "filename": "qmr-300-general.qmf",
+          "bytes": 3071507204,
+          "sha256": "f4c5024745415f45def9c645d87e875ae39ce0be68c61307460092cd2448fa6a"
+        }
+      ],
+      "anonymous_readback_verified": true
+    },
     {
       "repo_id": "ShamelesAbyss/DeepSeek-R1-Distill-Llama-8B-QMF",
       "pinned_commit": "17ffd95a8995d98120616668c505fe7caaac33ed",

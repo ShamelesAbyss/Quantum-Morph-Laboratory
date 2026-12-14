@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="830" viewBox="0 0 1440 830" role="img" aria-labelledby="t1 d1">
+<title id="t1">PROJECT CONVERGENCE Wave I | COGNITION — DeepSeek 1.5B to 14B</title>
+<desc id="d1">Five-checkpoint native Rust QMF study on Windows 11 i9-14900HX + RTX 4070 8 GiB VRAM. Models 1-2 run on v0.12.0; Models 3-5 on v0.12.1 RESONANCE.</desc>
+<rect width="1440" height="830" fill="#0b0d17"/><g font-family="Segoe UI,Arial,sans-serif">
+<rect x="24" y="20" width="1392" height="790" rx="18" fill="#111524" stroke="#5e3f91" stroke-width="2"/>
+<text x="54" y="68" font-size="19" fill="#ad8af4">QUANTUM MORPH LABORATORY · WAVE I | COGNITION</text>
+<text x="54" y="108" font-size="30" fill="#e9e9f5">DEEPSEEK R1 FAMILY (1.5B → 14B) · 8 GiB VRAM FIT &amp; BENCHMARKS</text>
+<text x="54" y="138" font-size="15" fill="#a8b1c9">1.5B/7B measured on v0.12.0 · Llama-8B/Qwen3-8B-0528/14B on v0.12.1 · Hardware: RTX 4070 Laptop 8 GiB / Vulkan, INT8 KV</text>
+<text x="54" y="176" font-size="14" fill="#a8b1c9">MODEL · PROFILE (VER)</text>
+<text x="315" y="176" font-size="14" fill="#a8b1c9">QMF / VRAM (GiB)</text>
+<text x="570" y="176" font-size="14" fill="#a8b1c9">PPL RATIO</text>
+<text x="695" y="176" font-size="14" fill="#a8b1c9">TOP-1</text>
+<text x="805" y="176" font-size="14" fill="#a8b1c9">COMP. FID</text>
+<text x="920" y="176" font-size="14" fill="#a8b1c9">TITAN /12</text>
+<text x="1030" y="176" font-size="14" fill="#a8b1c9">CHIMERA /12</text>
+<text x="1150" y="176" font-size="14" fill="#a8b1c9">CONV /24</text>
+<text x="1265" y="176" font-size="14" fill="#a8b1c9">DECODE TOK/S</text>
+<rect x="44" y="196" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="226" font-size="16" font-weight="600" fill="#ad8af4">1.5B Qwen2.5 · INT3 (v0.12.0)</text>
+<rect x="315" y="210" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="210" width="21.4" height="8" rx="4" fill="#ad8af4"/>
+<text x="315" y="236" font-size="13" fill="#cbd5e1">0.67 GiB QMF · 0.58 GiB VRAM</text>
+<text x="570" y="227" font-size="16" fill="#e9e9f5">1.1877x</text>
+<text x="695" y="227" font-size="16" fill="#e9e9f5">72.7%</text>
+<text x="805" y="227" font-size="16" fill="#e9e9f5">78.5%</text>
+<text x="920" y="227" font-size="16" fill="#e9e9f5">4/12</text>
+<text x="1030" y="227" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1150" y="227" font-size="16" fill="#e9e9f5">0/24</text>
+<text x="1265" y="227" font-size="16" fill="#e9e9f5">19.87</text>
+<rect x="44" y="252" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="282" font-size="16" font-weight="600" fill="#62d6e8">1.5B Qwen2.5 · QMR-300 (v0.12.0)</text>
+<rect x="315" y="266" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="266" width="19.5" height="8" rx="4" fill="#62d6e8"/>
+<text x="315" y="292" font-size="13" fill="#cbd5e1">0.62 GiB QMF · 0.53 GiB VRAM</text>
+<text x="570" y="283" font-size="16" fill="#e9e9f5">1.3183x</text>
+<text x="695" y="283" font-size="16" fill="#e9e9f5">74.4%</text>
+<text x="805" y="283" font-size="16" fill="#e9e9f5">75.1%</text>
+<text x="920" y="283" font-size="16" fill="#e9e9f5">2/12</text>
+<text x="1030" y="283" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1150" y="283" font-size="16" fill="#e9e9f5">0/24</text>
+<text x="1265" y="283" font-size="16" fill="#e9e9f5">6.16</text>
+<rect x="44" y="308" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="338" font-size="16" font-weight="600" fill="#ad8af4">7B Qwen2.5 · INT3 (v0.12.0)</text>
+<rect x="315" y="322" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="322" width="98.2" height="8" rx="4" fill="#ad8af4"/>
+<text x="315" y="348" font-size="13" fill="#cbd5e1">2.88 GiB QMF · 2.68 GiB VRAM</text>
+<text x="570" y="339" font-size="16" fill="#e9e9f5">1.0949x</text>
+<text x="695" y="339" font-size="16" fill="#e9e9f5">82.4%</text>
+<text x="805" y="339" font-size="16" fill="#e9e9f5">86.9%</text>
+<text x="920" y="339" font-size="16" fill="#e9e9f5">6/12</text>
+<text x="1030" y="339" font-size="16" fill="#e9e9f5">5/12</text>
+<text x="1150" y="339" font-size="16" fill="#e9e9f5">8/24</text>
+<text x="1265" y="339" font-size="16" fill="#e9e9f5">25.54</text>
+<rect x="44" y="364" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="394" font-size="16" font-weight="600" fill="#62d6e8">7B Qwen2.5 · QMR-300 (v0.12.0)</text>
+<rect x="315" y="378" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="378" width="90.0" height="8" rx="4" fill="#62d6e8"/>
+<text x="315" y="404" font-size="13" fill="#cbd5e1">2.66 GiB QMF · 2.46 GiB VRAM</text>
+<text x="570" y="395" font-size="16" fill="#e9e9f5">1.3523x</text>
+<text x="695" y="395" font-size="16" fill="#e9e9f5">75.0%</text>
+<text x="805" y="395" font-size="16" fill="#e9e9f5">74.5%</text>
+<text x="920" y="395" font-size="16" fill="#e9e9f5">5/12</text>
+<text x="1030" y="395" font-size="16" fill="#e9e9f5">4/12</text>
+<text x="1150" y="395" font-size="16" fill="#e9e9f5">5/24</text>
+<text x="1265" y="395" font-size="16" fill="#e9e9f5">25.44</text>
+<rect x="44" y="420" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="450" font-size="16" font-weight="600" fill="#ad8af4">8B Llama3 · INT3 (v0.12.1)</text>
+<rect x="315" y="434" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="434" width="104.2" height="8" rx="4" fill="#ad8af4"/>
+<text x="315" y="460" font-size="13" fill="#cbd5e1">3.04 GiB QMF · 2.84 GiB VRAM</text>
+<text x="570" y="451" font-size="16" fill="#e9e9f5">1.1918x</text>
+<text x="695" y="451" font-size="16" fill="#e9e9f5">84.1%</text>
+<text x="805" y="451" font-size="16" fill="#e9e9f5">84.0%</text>
+<text x="920" y="451" font-size="16" fill="#e9e9f5">5/12</text>
+<text x="1030" y="451" font-size="16" fill="#e9e9f5">3/12</text>
+<text x="1150" y="451" font-size="16" fill="#e9e9f5">4/24</text>
+<text x="1265" y="451" font-size="16" fill="#e9e9f5">26.59</text>
+<rect x="44" y="476" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="506" font-size="16" font-weight="600" fill="#62d6e8">8B Llama3 · QMR-300 (v0.12.1)</text>
+<rect x="315" y="490" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="490" width="95.6" height="8" rx="4" fill="#62d6e8"/>
+<text x="315" y="516" font-size="13" fill="#cbd5e1">2.80 GiB QMF · 2.61 GiB VRAM</text>
+<text x="570" y="507" font-size="16" fill="#e9e9f5">1.2105x</text>
+<text x="695" y="507" font-size="16" fill="#e9e9f5">78.8%</text>
+<text x="805" y="507" font-size="16" fill="#e9e9f5">80.7%</text>
+<text x="920" y="507" font-size="16" fill="#e9e9f5">5/12</text>
+<text x="1030" y="507" font-size="16" fill="#e9e9f5">3/12</text>
+<text x="1150" y="507" font-size="16" fill="#e9e9f5">3/24</text>
+<text x="1265" y="507" font-size="16" fill="#e9e9f5">23.40</text>
+<rect x="44" y="532" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="562" font-size="16" font-weight="600" fill="#ad8af4">8B Qwen3-0528 · INT3 (v0.12.1)</text>
+<rect x="315" y="546" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="546" width="105.1" height="8" rx="4" fill="#ad8af4"/>
+<text x="315" y="572" font-size="13" fill="#cbd5e1">3.10 GiB QMF · 2.87 GiB VRAM</text>
+<text x="570" y="563" font-size="16" fill="#e9e9f5">1.0685x</text>
+<text x="695" y="563" font-size="16" fill="#e9e9f5">83.5%</text>
+<text x="805" y="563" font-size="16" fill="#e9e9f5">88.5%</text>
+<text x="920" y="563" font-size="16" fill="#e9e9f5">2/12</text>
+<text x="1030" y="563" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1150" y="563" font-size="16" fill="#e9e9f5">4/24</text>
+<text x="1265" y="563" font-size="16" fill="#e9e9f5">22.83</text>
+<rect x="44" y="588" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="618" font-size="16" font-weight="600" fill="#62d6e8">8B Qwen3-0528 · QMR-300 (v0.12.1)</text>
+<rect x="315" y="602" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="602" width="96.3" height="8" rx="4" fill="#62d6e8"/>
+<text x="315" y="628" font-size="13" fill="#cbd5e1">2.86 GiB QMF · 2.63 GiB VRAM</text>
+<text x="570" y="619" font-size="16" fill="#e9e9f5">1.0116x</text>
+<text x="695" y="619" font-size="16" fill="#e9e9f5">80.1%</text>
+<text x="805" y="619" font-size="16" fill="#e9e9f5">89.5%</text>
+<text x="920" y="619" font-size="16" fill="#e9e9f5">2/12</text>
+<text x="1030" y="619" font-size="16" fill="#e9e9f5">4/12</text>
+<text x="1150" y="619" font-size="16" fill="#e9e9f5">0/24</text>
+<text x="1265" y="619" font-size="16" fill="#e9e9f5">20.60</text>
+<rect x="44" y="644" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="674" font-size="16" font-weight="600" fill="#ad8af4">14B Qwen2.5 · INT3 (v0.12.1)</text>
+<rect x="315" y="658" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="658" width="194.3" height="8" rx="4" fill="#ad8af4"/>
+<text x="315" y="684" font-size="13" fill="#cbd5e1">5.59 GiB QMF · 5.30 GiB VRAM</text>
+<text x="570" y="675" font-size="16" fill="#e9e9f5">1.0838x</text>
+<text x="695" y="675" font-size="16" fill="#e9e9f5">89.2%</text>
+<text x="805" y="675" font-size="16" fill="#e9e9f5">90.7%</text>
+<text x="920" y="675" font-size="16" fill="#e9e9f5">6/12</text>
+<text x="1030" y="675" font-size="16" fill="#e9e9f5">5/12</text>
+<text x="1150" y="675" font-size="16" fill="#e9e9f5">8/24</text>
+<text x="1265" y="675" font-size="16" fill="#e9e9f5">4.71</text>
+<rect x="44" y="700" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="730" font-size="16" font-weight="600" fill="#62d6e8">14B Qwen2.5 · QMR-300 (v0.12.1)</text>
+<rect x="315" y="714" width="220" height="8" rx="4" fill="#272d44"/>
+<rect x="315" y="714" width="178.4" height="8" rx="4" fill="#62d6e8"/>
+<text x="315" y="740" font-size="13" fill="#cbd5e1">5.16 GiB QMF · 4.87 GiB VRAM</text>
+<text x="570" y="731" font-size="16" fill="#e9e9f5">1.1362x</text>
+<text x="695" y="731" font-size="16" fill="#e9e9f5">85.2%</text>
+<text x="805" y="731" font-size="16" fill="#e9e9f5">86.6%</text>
+<text x="920" y="731" font-size="16" fill="#e9e9f5">5/12</text>
+<text x="1030" y="731" font-size="16" fill="#e9e9f5">5/12</text>
+<text x="1150" y="731" font-size="16" fill="#e9e9f5">4/24</text>
+<text x="1265" y="731" font-size="16" fill="#e9e9f5">5.59</text>
+<text x="54" y="788" font-size="13" fill="#94a3b8">Notes: 1.5B campaign suites ran on gpu-hybrid (GpuFull verified 56.36 tok/s TITAN parity); 7B–14B suites ran 100% GPU-resident (GpuFull). Calibration prompt PPL is 4-prompt/176-position probe.</text>
+</g></svg>

@@ -1,0 +1,12 @@
+{
+    "schema":  "qml-bf16-memory-preflight-v1",
+    "model":  "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+    "safetensors_bytes":  29540133872,
+    "host_free_ram_bytes":  17007681536,
+    "safety_floor_bytes":  6442450944,
+    "resident_bf16_vram_fits_8gb":  false,
+    "resident_bf16_ram_headroom_bytes":  -12532452336,
+    "resident_bf16_admitted":  false,
+    "decision":  "Refuse resident BF16 QMF/inference (27.51 GiB exceeds 7.76 GiB VRAM and 15.85 GiB host free RAM under 6 GiB safety floor); use bounded streaming_reference=true for exact BF16 reference logits/PPL/KL.",
+    "recorded_at":  "2026-12-14T04:04:21.1275395-08:00"
+}

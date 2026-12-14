@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="840" viewBox="0 0 1440 840" role="img" aria-labelledby="t2 d2">
+<title id="t2">COGNITION Fidelity vs 8K/4K Reasoning Behavior</title>
+<desc id="d2">Comparison of calibration composite fidelity against closed think spans, 4096-token budget caps, strict final-tag passes, and diagnostic mathematical correctness across DeepSeek models.</desc>
+<rect width="1440" height="840" fill="#0b0d17"/><g font-family="Segoe UI,Arial,sans-serif">
+<rect x="24" y="20" width="1392" height="800" rx="18" fill="#111524" stroke="#22d3ee" stroke-width="2"/>
+<text x="54" y="68" font-size="19" fill="#62d6e8">QUANTUM MORPH LABORATORY · WAVE I | NUMERICAL VS. BEHAVIORAL</text>
+<text x="54" y="108" font-size="30" fill="#e9e9f5">CALIBRATION FIDELITY VS. 8K/4K REASONING COMPLETION &amp; COLLAPSE</text>
+<text x="54" y="138" font-size="15" fill="#a8b1c9">Demonstrates that low PPL distortion (1.01x on 0528-Qwen3-8B) does not prevent 4096-token overthinking/loop saturation</text>
+<text x="54" y="176" font-size="14" fill="#a8b1c9">MODEL · PROFILE</text>
+<text x="340" y="176" font-size="14" fill="#a8b1c9">COMPOSITE FIDELITY (%)</text>
+<text x="640" y="176" font-size="14" fill="#a8b1c9">CLOSED &lt;/think&gt; (/12)</text>
+<text x="900" y="176" font-size="14" fill="#a8b1c9">4096-TOK CAPS</text>
+<text x="1060" y="176" font-size="14" fill="#a8b1c9">STRICT &lt;final&gt;</text>
+<text x="1220" y="176" font-size="14" fill="#a8b1c9">DIAGNOSTIC MATCH</text>
+<rect x="44" y="196" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="227" font-size="16" font-weight="600" fill="#ad8af4">1.5B Qwen2.5 · INT3</text>
+<rect x="340" y="214" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="214" width="180.5" height="10" rx="5" fill="#ad8af4"/>
+<text x="582" y="225" font-size="14" fill="#e9e9f5">78.5%</text>
+<rect x="640" y="214" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="214" width="90.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="225" font-size="14" fill="#e9e9f5">6/12</text>
+<text x="900" y="227" font-size="16" fill="#f87171">6/12</text>
+<text x="1060" y="227" font-size="16" fill="#e9e9f5">0/12</text>
+<text x="1220" y="227" font-size="15" fill="#e9e9f5">0/12 (\boxed)</text>
+<rect x="44" y="252" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="283" font-size="16" font-weight="600" fill="#62d6e8">1.5B Qwen2.5 · QMR-300</text>
+<rect x="340" y="270" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="270" width="172.8" height="10" rx="5" fill="#62d6e8"/>
+<text x="582" y="281" font-size="14" fill="#e9e9f5">75.1%</text>
+<rect x="640" y="270" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="270" width="105.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="281" font-size="14" fill="#e9e9f5">7/12</text>
+<text x="900" y="283" font-size="16" fill="#f87171">5/12</text>
+<text x="1060" y="283" font-size="16" fill="#e9e9f5">0/12</text>
+<text x="1220" y="283" font-size="15" fill="#e9e9f5">2/12 (\boxed)</text>
+<rect x="44" y="308" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="339" font-size="16" font-weight="600" fill="#ad8af4">7B Qwen2.5 · INT3</text>
+<rect x="340" y="326" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="326" width="199.8" height="10" rx="5" fill="#ad8af4"/>
+<text x="582" y="337" font-size="14" fill="#e9e9f5">86.9%</text>
+<rect x="640" y="326" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="326" width="180.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="337" font-size="14" fill="#e9e9f5">12/12</text>
+<text x="900" y="339" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1060" y="339" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1220" y="339" font-size="15" fill="#e9e9f5">4/12 (\boxed)</text>
+<rect x="44" y="364" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="395" font-size="16" font-weight="600" fill="#62d6e8">7B Qwen2.5 · QMR-300</text>
+<rect x="340" y="382" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="382" width="171.3" height="10" rx="5" fill="#62d6e8"/>
+<text x="582" y="393" font-size="14" fill="#e9e9f5">74.5%</text>
+<rect x="640" y="382" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="382" width="165.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="393" font-size="14" fill="#e9e9f5">11/12</text>
+<text x="900" y="395" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1060" y="395" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1220" y="395" font-size="15" fill="#e9e9f5">4/12 (\boxed)</text>
+<rect x="44" y="420" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="451" font-size="16" font-weight="600" fill="#ad8af4">8B Llama3 · INT3</text>
+<rect x="340" y="438" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="438" width="193.2" height="10" rx="5" fill="#ad8af4"/>
+<text x="582" y="449" font-size="14" fill="#e9e9f5">84.0%</text>
+<rect x="640" y="438" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="438" width="120.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="449" font-size="14" fill="#e9e9f5">8/12</text>
+<text x="900" y="451" font-size="16" fill="#e9e9f5">4/12</text>
+<text x="1060" y="451" font-size="16" fill="#e9e9f5">3/12</text>
+<text x="1220" y="451" font-size="15" fill="#e9e9f5">0/12 (\boxed)</text>
+<rect x="44" y="476" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="507" font-size="16" font-weight="600" fill="#62d6e8">8B Llama3 · QMR-300</text>
+<rect x="340" y="494" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="494" width="185.7" height="10" rx="5" fill="#62d6e8"/>
+<text x="582" y="505" font-size="14" fill="#e9e9f5">80.7%</text>
+<rect x="640" y="494" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="494" width="165.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="505" font-size="14" fill="#e9e9f5">11/12</text>
+<text x="900" y="507" font-size="16" fill="#e9e9f5">1/12</text>
+<text x="1060" y="507" font-size="16" fill="#e9e9f5">0/12</text>
+<text x="1220" y="507" font-size="15" fill="#e9e9f5">4/12 (\boxed)</text>
+<rect x="44" y="532" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="563" font-size="16" font-weight="600" fill="#ad8af4">8B Qwen3-0528 · INT3</text>
+<rect x="340" y="550" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="550" width="203.7" height="10" rx="5" fill="#ad8af4"/>
+<text x="582" y="561" font-size="14" fill="#e9e9f5">88.5%</text>
+<rect x="640" y="550" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="550" width="60.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="561" font-size="14" fill="#e9e9f5">4/12</text>
+<text x="900" y="563" font-size="16" fill="#f87171">8/12</text>
+<text x="1060" y="563" font-size="16" fill="#e9e9f5">0/12</text>
+<text x="1220" y="563" font-size="15" fill="#e9e9f5">0/12 (\boxed)</text>
+<rect x="44" y="588" width="1352" height="50" rx="8" fill="#101525"/>
+<text x="58" y="619" font-size="16" font-weight="600" fill="#62d6e8">8B Qwen3-0528 · QMR-300</text>
+<rect x="340" y="606" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="606" width="205.8" height="10" rx="5" fill="#62d6e8"/>
+<text x="582" y="617" font-size="14" fill="#e9e9f5">89.5%</text>
+<rect x="640" y="606" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="606" width="60.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="617" font-size="14" fill="#e9e9f5">4/12</text>
+<text x="900" y="619" font-size="16" fill="#f87171">8/12</text>
+<text x="1060" y="619" font-size="16" fill="#e9e9f5">0/12</text>
+<text x="1220" y="619" font-size="15" fill="#e9e9f5">0/12 (\boxed)</text>
+<rect x="44" y="644" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="675" font-size="16" font-weight="600" fill="#ad8af4">14B Qwen2.5 · INT3</text>
+<rect x="340" y="662" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="662" width="208.7" height="10" rx="5" fill="#ad8af4"/>
+<text x="582" y="673" font-size="14" fill="#e9e9f5">90.7%</text>
+<text x="640" y="675" font-size="14" fill="#94a3b8">Refused by 6 GiB host RAM floor (5.82 GiB min)</text>
+<rect x="44" y="700" width="1352" height="50" rx="8" fill="#141a2e"/>
+<text x="58" y="731" font-size="16" font-weight="600" fill="#62d6e8">14B Qwen2.5 · QMR-300</text>
+<rect x="340" y="718" width="230" height="10" rx="5" fill="#272d44"/>
+<rect x="340" y="718" width="199.2" height="10" rx="5" fill="#62d6e8"/>
+<text x="582" y="729" font-size="14" fill="#e9e9f5">86.6%</text>
+<rect x="640" y="718" width="180" height="10" rx="5" fill="#272d44"/>
+<rect x="640" y="718" width="150.0" height="10" rx="5" fill="#34d399"/>
+<text x="832" y="729" font-size="14" fill="#e9e9f5">10/12</text>
+<text x="900" y="731" font-size="16" fill="#e9e9f5">2/12</text>
+<text x="1060" y="731" font-size="16" fill="#e9e9f5">0/12</text>
+<text x="1220" y="731" font-size="15" fill="#e9e9f5">10/12 (raw ans)</text>
+<text x="54" y="796" font-size="13" fill="#94a3b8">14B INT3 Reasoning refused cleanly under immutable 6 GiB host free RAM safety floor. 14B QMR-300 achieved 10/12 raw ground-truth solutions (echoing &lt;final&gt;ANSWER&lt;/final&gt; tag).</text>
+</g></svg>

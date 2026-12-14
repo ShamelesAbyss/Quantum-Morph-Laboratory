@@ -1,0 +1,24 @@
+{
+  "schema": "qml-ctx8192-vram-preflight-v1",
+  "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+  "qml_version": "0.12.1",
+  "context_limit": 8192,
+  "kv_cache": "int8",
+  "recorded_at": "2026-12-14T11:57:12.5971238-08:00",
+  "checks": [
+    {
+      "representation": "int3-general",
+      "gpufull_ctx8192_admitted": true,
+      "chosen_reasoning_backend": "gpu",
+      "tokens_per_second": 2.1431047479949914,
+      "error": null
+    },
+    {
+      "representation": "qmr-300-general",
+      "gpufull_ctx8192_admitted": true,
+      "chosen_reasoning_backend": "gpu",
+      "tokens_per_second": 2.5806131117403863,
+      "error": null
+    }
+  ]
+}

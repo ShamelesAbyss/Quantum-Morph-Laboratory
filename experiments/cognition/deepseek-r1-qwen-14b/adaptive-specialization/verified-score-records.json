@@ -1,0 +1,72 @@
+{
+  "format": "genesis-adaptive-input-v1",
+  "initial_representations": [
+    {
+      "id": "int3-general",
+      "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a"
+    },
+    {
+      "id": "qmr-300-general",
+      "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81"
+    }
+  ],
+  "campaign_index_sha256": "78c35afa1544cc4f9671abe0a67821e9a6097512f99c801c9f77d797b1a65249",
+  "results": [
+    {
+      "suite": "titan-suite-v1",
+      "report_sha256": "b2cfaa65fad1c7d8cb012d6fa87824acea27e64baff7d189899ba1cf26e7a0d6",
+      "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+      "representation": "int3-general",
+      "passed": 6,
+      "total": 12,
+      "completed": true
+    },
+    {
+      "suite": "chimera-suite-v1",
+      "report_sha256": "7ff25d8049cb9b9e6ad78e3d606c6c4a9097db2231b535dc5855a732cca7c4f3",
+      "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+      "representation": "int3-general",
+      "passed": 5,
+      "total": 12,
+      "completed": true
+    },
+    {
+      "suite": "scribe-suite-v1",
+      "report_sha256": "49d96f5e0007875a75470a6c0b4215b52a97dbede8400d28b6b7c8427d0a6720",
+      "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+      "representation": "int3-general",
+      "passed": 1,
+      "total": 16,
+      "completed": true
+    },
+    {
+      "suite": "titan-suite-v1",
+      "report_sha256": "a99cefd8b33dd583b91603a82c25edc1f87b0e02e254402dde369f115d1aa220",
+      "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+      "representation": "qmr-300-general",
+      "passed": 5,
+      "total": 12,
+      "completed": true
+    },
+    {
+      "suite": "chimera-suite-v1",
+      "report_sha256": "30a24a88e221a8821ce116f3b01d64bb48390f3dc5374c0f33e6353f1d5ac25e",
+      "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+      "representation": "qmr-300-general",
+      "passed": 5,
+      "total": 12,
+      "completed": true
+    },
+    {
+      "suite": "scribe-suite-v1",
+      "report_sha256": "40edf72ab4028a5ff6322702ef52a221e9525b6e6d229760c4720bde8c2d06a1",
+      "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+      "representation": "qmr-300-general",
+      "passed": 1,
+      "total": 16,
+      "completed": true
+    }
+  ],
+  "model_id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+  "source_revision": "1df8507178afcc1bef68cd8c393f61a886323761"
+}

@@ -17,7 +17,7 @@
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
   <img src="assets/badges/platforms.svg" alt="Windows and Linux x64"/>
-  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="40 Verified QMF Models on Hugging Face"/></a>
+  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="42 Verified QMF Models on Hugging Face"/></a>
 </p>
 
 <p>
@@ -49,11 +49,12 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
 | **Native Desktop & CLI (`v0.12.1`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.12.1 Release Notes](docs/releases/v0.12.1.md) |
-| **Hugging Face QMF Collection (`40` Artifacts)** | Verified `24B`, `14B`, DeepSeek `0528-Qwen3-8B` / `Llama-8B` / `Qwen-7B` / `Qwen-1.5B` (`MIT`), `7B`, `1.5B`, SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
+| **Hugging Face QMF Collection (`42` Artifacts)** | Verified `24B`, `14B`, DeepSeek `14B` / `0528-Qwen3-8B` / `Llama-8B` / `Qwen-7B` / `Qwen-1.5B` (`MIT`), `7B`, `1.5B`, SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 - `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.
 
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
+- `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-14B-QMF` *(MIT)* — `int3-general.qmf` (`5.59 GiB`), `qmr-300-general.qmf` (`5.16 GiB`); [COGNITION Model 5 report](docs/research/COGNITION_DEEPSEEK_R1_QWEN_14B.md) · [Family Study](docs/research/COGNITION_DEEPSEEK_FAMILY.md).
 - `ShamelesAbyss/DeepSeek-R1-0528-Qwen3-8B-QMF` *(MIT)* — `int3-general.qmf` (`3.10 GiB`), `qmr-300-general.qmf` (`2.86 GiB`); [COGNITION Model 4 report](docs/research/COGNITION_DEEPSEEK_R1_0528_QWEN3_8B.md).
 - `ShamelesAbyss/DeepSeek-R1-Distill-Llama-8B-QMF` *(MIT)* — `int3-general.qmf` (`3.04 GiB`), `qmr-300-general.qmf` (`2.80 GiB`); [COGNITION Model 3 report](docs/research/COGNITION_DEEPSEEK_R1_LLAMA_8B.md).
 - `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-7B-QMF` *(MIT)* — `int3-general.qmf` (`2.88 GiB`), `qmr-300-general.qmf` (`2.66 GiB`); [COGNITION Model 2 report](docs/research/COGNITION_DEEPSEEK_R1_QWEN_7B.md).
@@ -85,6 +86,25 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
 ## Scientific Highlights
+
+### Wave I | COGNITION — Consolidated DeepSeek Family Study (`1.5B` → `14B`, 2026-12-14, COMPLETE)
+
+Across all five authorized checkpoints (`DeepSeek-R1-Distill-Qwen-1.5B`, `Qwen-7B`, `Llama-8B`, `0528-Qwen3-8B`, `Qwen-14B`; `1.78B → 14.77B`), every compressed QMF ran natively inside `8 GiB` consumer laptop VRAM (`0.53–5.30 GiB` weights) with Models 1–2 archived on `v0.12.0` and Models 3–5 executed on verified `v0.12.1 | RESONANCE`. Reconciled master collection: **15 repositories, 42 QMF artifacts, `106,521,198,845` weight bytes**. Full 12-dimension synthesis & machine-readable tables: [`COGNITION_DEEPSEEK_FAMILY.md`](docs/research/COGNITION_DEEPSEEK_FAMILY.md).
+
+<p align="center">
+  <img src="assets/charts/cognition-deepseek-scaling.svg" alt="Wave I COGNITION DeepSeek 1.5B to 14B Scaling & 8 GiB VRAM Residency" width="100%"/>
+</p>
+
+### Wave I | COGNITION — DeepSeek-R1-Distill-Qwen-14B (2026-12-14, `v0.12.1 | RESONANCE`, `GpuFull` 8 GiB VRAM)
+
+Fifth and final checkpoint (`deepseek-ai/DeepSeek-R1-Distill-Qwen-14B`, rev `1df8507178afcc1bef68cd8c393f61a886323761`, MIT, `14,770,033,664` parameters). Resident BF16 (`27.51 GiB`) was refused cleanly; streaming BF16 reference (`Ref PPL = 10.4706`) calibrated both compressed variants (**100% GPU-resident `--backend gpu`, `INT8` KV, `337` GPU / `0` CPU ops**):
+
+| Variant | Complete QMF Bytes | BPP | PPL | Top-1 | TITAN `/12` | CHIMERA `/12` | SCRIBE `/16` | CONVERGENCE `/24` | MICRO `/10` | Reasoning (`8K/4K` `GpuFull`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `int3-general` | `6,003,510,565` | `3.2517` | **`11.3484`** | **`89.20%`** | **`6`** (`4.71 tok/s`) | `5` | `1` | **`8`** | *Refused (`6 GiB` floor)* | *Refused (`5.82 GiB` min free)* |
+| `qmr-300-general` | `5,538,753,679` | `3.0000` | `11.8964` | `85.23%` | `5` (`5.59 tok/s`) | `5` | `1` | `4` | `0` | `0/12` strict (**`10/12` raw ans**, `10/12` `</think>`) |
+
+- **Key 14B Finding:** Saving `443 MiB` VRAM (`~0.95 GiB` host WS) allowed `qmr-300-general` to run **`~19%` faster** and clear the immutable `6.0 GiB` host free RAM floor (`6.82 GiB` min free) at `8K` context, solving **`R01–R10` (`10/12`)** accurately (echoing `<final>ANSWER</final> <value>`). Report: [`COGNITION_DEEPSEEK_R1_QWEN_14B.md`](docs/research/COGNITION_DEEPSEEK_R1_QWEN_14B.md).
 
 ### Wave I | COGNITION — DeepSeek-R1-0528-Qwen3-8B (2026-12-14, `v0.12.1 | RESONANCE`, `GpuFull` YaRN)
 
@@ -306,7 +326,7 @@ qml serve ./out/qmr-300.qmf --backend gpu --context-limit 4096
 **Measured Limitations & Scope Boundaries:**
 - Native runtime admission supports **Llama**, **Qwen2 / Qwen2.5**, **Qwen3** (`q_norm`/`k_norm`), **DeepSeek-R1-Distill-Qwen**, **SmolLM2**, **MistralForCausalLM** (`sliding_window: null`), **Liquid Hybrid** (`Lfm2`, `Lfm3`), **Sparse MoE** (`Lfm2Moe`), and **Gemma 4** (`E2B`, `E4B`, `12B`, `26B-A4B MoE`, `31B`); Gemma 4 execution and `Bf16`/`Int3Hadamard` compression are verified on synthetic HF-matching fixtures across CPU, INT8 KV, `GpuHybrid`, and streaming calibration, awaiting Wave II live checkpoint campaigns. `Lfm3Vl` vision/projector (`--image`) passes offline unit tests awaiting live-weight verification, and `LFM3-Audio-2B` / `LFM3-Omni-2B` remain architectural audit only.
 - On `LFM2.5-8B-A1B` (`15.77 GiB BF16`), `8 GiB` VRAM thrashes the dynamic LRU GPU Expert Cache (`65.8%` hit rate, `0.75 tok/s` decode); compressed artifacts fit inside the bounded `5.11 GiB` expert cache.
-- Wave I (`DeepSeek-R1-Distill-Qwen-7B`), Wave II (Gemma 4), and Wave III (NVIDIA reconnaissance) governance lives in [PROJECT_CONVERGENCE.md](docs/research/PROJECT_CONVERGENCE.md); pinned `LFM2.5-24B-A2B` continuity lives in [CHIMERA_HANDOFF.md](docs/CHIMERA_HANDOFF.md).
+- Wave I (`1.5B` → `14B` DeepSeek **COMPLETE**, paused at `14B` ceiling), Wave II (Gemma 4 **paused awaiting authorization**), and Wave III (NVIDIA reconnaissance) governance lives in [PROJECT_CONVERGENCE.md](docs/research/PROJECT_CONVERGENCE.md) and [COGNITION_DEEPSEEK_FAMILY.md](docs/research/COGNITION_DEEPSEEK_FAMILY.md); pinned `LFM2.5-24B-A2B` continuity lives in [CHIMERA_HANDOFF.md](docs/CHIMERA_HANDOFF.md).
 
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 

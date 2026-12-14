@@ -1,0 +1,18 @@
+{
+  "schema": "qml-ram-floor-record-v1",
+  "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+  "representation": "int3-general",
+  "safety_floor_bytes": 6442450944,
+  "observed_peak_working_set_gib": 12.05,
+  "observed_before_free_gib": 18.03,
+  "observed_min_free_gib": 5.82,
+  "post_qmr300_free_ram_gib": 17.9,
+  "int3_micro_reasoning_status": "refused_by_6gib_host_ram_safety_floor",
+  "qmr300_reasoning_backend": "gpu",
+  "preserved_aborted_attempts": [
+    "D:\\QML-GENESIS\\benchmark-evidence\\cognition\\deepseek-r1-qwen-14b\\micro\\int3-general\\M01\\attempt-0001",
+    "D:\\QML-GENESIS\\benchmark-evidence\\cognition\\deepseek-r1-qwen-14b\\micro\\int3-general-hybrid\\M01\\attempt-0001"
+  ],
+  "note": "QMR-300 (5.16 GiB QMF, 11.10 GiB peak WS) cleared the immutable 6.0 GiB host RAM floor with 0.82 GiB margin (min_free_GiB=6.82), whereas INT3-General (5.59 GiB QMF, 12.05 GiB peak WS) dipped to 5.82 GiB free RAM on both gpu and gpu-hybrid under active desktop baseline load; user apps were not killed and the 6 GiB safety floor was never bypassed.",
+  "recorded_at": "2026-12-14T13:38:53.9734102-08:00"
+}

@@ -1,0 +1,982 @@
+{
+  "format": "qml-research-campaign-v1",
+  "qml_version": "0.12.1",
+  "campaign_id": "cognition-deepseek-r1-qwen-14b-general-1797249861",
+  "directory": "D:/QML-GENESIS/compressed-artifacts/cognition\\cognition-deepseek-r1-qwen-14b-general-1797249861",
+  "config": {
+    "name": "cognition-deepseek-r1-qwen-14b-general",
+    "source": "D:/QML-GENESIS/source-models/cognition/DeepSeek-R1-Distill-Qwen-14B/model.safetensors.index.json",
+    "config_json": "D:/QML-GENESIS/calibration-caches/cognition/deepseek-r1-qwen-14b-context2048.json",
+    "tokenizer_json": "D:/QML-GENESIS/source-models/cognition/DeepSeek-R1-Distill-Qwen-14B/tokenizer.json",
+    "source_model_id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+    "source_revision": "1df8507178afcc1bef68cd8c393f61a886323761",
+    "profiles": [
+      "int3",
+      "qmr-300"
+    ],
+    "streaming_reference": true,
+    "calibrate": true,
+    "calibration_corpus": "general",
+    "calibration_file": null,
+    "run_benchmarks": true,
+    "benchmark_suite": "titan-suite-v1",
+    "benchmark_suites": [
+      "titan-suite-v1",
+      "chimera-suite-v1",
+      "scribe-suite-v1",
+      "convergence-suite-v1"
+    ],
+    "backend": "gpu",
+    "kv_cache": "int8",
+    "context_limit": 2048,
+    "max_generation_tokens": 1024,
+    "output_root": "D:/QML-GENESIS/compressed-artifacts/cognition",
+    "scratch_dir": "D:/QML-GENESIS/scratch/cognition/deepseek-r1-qwen-14b-general",
+    "use_checkpoints": true,
+    "max_threads": 10,
+    "min_free_ram_gib": 6.0,
+    "max_temp_gib": 32.0,
+    "hash_source": true,
+    "hash_artifacts": true
+  },
+  "stages": [
+    {
+      "stage": "source_inspection",
+      "status": {
+        "state": "completed",
+        "detail": "4 file(s), 27.51 GiB, 14770033664 parameters, SHA-256 recorded"
+      },
+      "started_unix": 1797249864,
+      "finished_unix": 1797250143,
+      "progress": 1.0
+    },
+    {
+      "stage": "architecture_admission",
+      "status": {
+        "state": "completed",
+        "detail": "qwen2 — 48 layers, hidden 5120, vocab 152064"
+      },
+      "started_unix": 1797250143,
+      "finished_unix": 1797250143,
+      "progress": 1.0
+    },
+    {
+      "stage": "reference_evaluation",
+      "status": {
+        "state": "completed",
+        "detail": "streaming BF16 reference logits (verified cache published)"
+      },
+      "started_unix": 1797250143,
+      "finished_unix": 1797251539,
+      "progress": 1.0
+    },
+    {
+      "stage": "calibration",
+      "status": {
+        "state": "completed",
+        "detail": "streaming GPTQ calibration"
+      },
+      "started_unix": 1797250421,
+      "finished_unix": 1797251539,
+      "progress": 1.0
+    },
+    {
+      "stage": "compression",
+      "status": {
+        "state": "completed",
+        "detail": "2 of 2 profile(s) evaluated"
+      },
+      "started_unix": 1797251539,
+      "finished_unix": 1797261294,
+      "progress": 1.0
+    },
+    {
+      "stage": "integrity_verification",
+      "status": {
+        "state": "completed",
+        "detail": "2 of 2 profile(s) evaluated"
+      },
+      "started_unix": null,
+      "finished_unix": 1797261294,
+      "progress": 1.0
+    },
+    {
+      "stage": "numerical_evaluation",
+      "status": {
+        "state": "completed",
+        "detail": "2 of 2 profile(s) evaluated"
+      },
+      "started_unix": null,
+      "finished_unix": 1797261294,
+      "progress": 1.0
+    },
+    {
+      "stage": "model_benchmarks",
+      "status": {
+        "state": "completed",
+        "detail": "8 profile/suite pairs benchmarked, 0 verified pairs reused: titan-suite-v1, chimera-suite-v1, scribe-suite-v1, convergence-suite-v1"
+      },
+      "started_unix": 1797261294,
+      "finished_unix": 1797277533,
+      "progress": 1.0
+    },
+    {
+      "stage": "runtime_performance",
+      "status": {
+        "state": "completed",
+        "detail": "2 profile(s) with measured evaluation/generation throughput on the configured backend (gpu)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797277533,
+      "progress": 1.0
+    },
+    {
+      "stage": "report_generation",
+      "status": {
+        "state": "completed",
+        "detail": "campaign-report.md, profiles.csv, results.json (2 of 2 profile(s) with measurements)"
+      },
+      "started_unix": 1797277533,
+      "finished_unix": 1797277533,
+      "progress": 1.0
+    },
+    {
+      "stage": "recovery_bundle",
+      "status": {
+        "state": "completed",
+        "detail": "2 artifact(s) indexed, 2 re-verified by SHA-256"
+      },
+      "started_unix": 1797277533,
+      "finished_unix": 1797277645,
+      "progress": 1.0
+    },
+    {
+      "stage": "research_archival",
+      "status": {
+        "state": "completed",
+        "detail": "124 file(s), 11.38 GiB indexed"
+      },
+      "started_unix": 1797277645,
+      "finished_unix": 1797277764,
+      "progress": 1.0
+    }
+  ],
+  "profiles": [
+    {
+      "key": "int3",
+      "label": "INT3_HADAMARD",
+      "status": "evaluated",
+      "artifact": "profiles/int3_hadamard.qmf",
+      "artifact_bytes": 6003510565,
+      "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+      "effective_bpp": 3.2517247836111633,
+      "total_parameters": 14770033664,
+      "mean_rel_frobenius_error": 0.22697903775383205,
+      "compression_millis": 1106568,
+      "integrity_copy_attempts": 1,
+      "integrity_recovered_reads": 0,
+      "integrity_verified_blobs": 1255,
+      "ladder_row": {
+        "cand_perplexity": 11.348359177247586,
+        "catastrophic_failure": false,
+        "complete_qmf_bpp": 3.2517247836111633,
+        "complete_qmf_bytes": 6003510565,
+        "composite_numerical_fidelity_pct": 90.73506036756564,
+        "cpu_fallback_ops": 0,
+        "eval_tok_per_sec": 3.844803232986685,
+        "final_layer_cosine": 0.9562728307523156,
+        "generation_tok_per_sec": 2.786365976911057,
+        "gpu_resident_ops": 337,
+        "label": "INT3_HADAMARD_GPTQ",
+        "mean_logit_kl": 0.1234138203887536,
+        "perplexity_ratio": 1.0838278490747306,
+        "ref_perplexity": 10.470628879794644,
+        "sample_output": "Okay, so I need to explain binary search in one sentence. Hmm, I remember binary search is",
+        "target_bpp": 3.25,
+        "top1_agreement": 0.8920454545454546,
+        "vram_weight_mib": 5424.900894165039
+      },
+      "benchmark_summary": {
+        "category_scores": {
+          "arithmetic": [
+            0,
+            1
+          ],
+          "coding": [
+            2,
+            3
+          ],
+          "comprehension": [
+            1,
+            1
+          ],
+          "formatting": [
+            0,
+            2
+          ],
+          "knowledge": [
+            1,
+            1
+          ],
+          "logic": [
+            0,
+            1
+          ],
+          "reasoning": [
+            2,
+            2
+          ],
+          "stability": [
+            0,
+            1
+          ]
+        },
+        "cold_load_ms": 35779.2471,
+        "mean_decode_tokens_per_second": 4.708415572690864,
+        "mean_end_to_end_tokens_per_second": 4.32468919149225,
+        "mean_ttft_ms": 5662.222916666667,
+        "median_decode_tokens_per_second": 4.825174417211812,
+        "pass_rate": 0.5,
+        "passed_cases": 6,
+        "repetition_failures": 1,
+        "total_cases": 12,
+        "total_completion_tokens": 4699,
+        "total_prompt_tokens": 522,
+        "warmup_ms": 2445.4465
+      },
+      "suite_results": {
+        "chimera-suite-v1": {
+          "provenance": {
+            "csv_sha256": "7b72e7a0c8da554ef75b3308cf742341d46c69e3aacc9b6892024079d74f264c",
+            "identity": {
+              "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "chimera-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "7ff25d8049cb9b9e6ad78e3d606c6c4a9097db2231b535dc5855a732cca7c4f3",
+            "version": 1
+          },
+          "report": "benchmarks/int3_hadamard-chimera-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "arithmetic": [
+                0,
+                1
+              ],
+              "coding": [
+                1,
+                3
+              ],
+              "comprehension": [
+                1,
+                1
+              ],
+              "formatting": [
+                0,
+                2
+              ],
+              "knowledge": [
+                1,
+                1
+              ],
+              "logic": [
+                0,
+                1
+              ],
+              "reasoning": [
+                2,
+                2
+              ],
+              "stability": [
+                0,
+                1
+              ]
+            },
+            "cold_load_ms": 34968.125100000005,
+            "mean_decode_tokens_per_second": 4.718500765856863,
+            "mean_end_to_end_tokens_per_second": 4.38302848500969,
+            "mean_ttft_ms": 5362.228916666667,
+            "median_decode_tokens_per_second": 4.786908224944847,
+            "pass_rate": 0.4166666666666667,
+            "passed_cases": 5,
+            "repetition_failures": 1,
+            "total_cases": 12,
+            "total_completion_tokens": 5187,
+            "total_prompt_tokens": 506,
+            "warmup_ms": 2401.6413
+          }
+        },
+        "convergence-suite-v1": {
+          "provenance": {
+            "csv_sha256": "09ea5f6f298e705fd0b360a180f8783743e0a30370581468bd6dd7e31892e353",
+            "identity": {
+              "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "convergence-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "33dd18d23de0efa64d39b85455993b0a48cdd011ba1e341165100959fc226c5b",
+            "version": 1
+          },
+          "report": "benchmarks/int3_hadamard-convergence-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "algorithmic_problem_solving": [
+                0,
+                3
+              ],
+              "complex_instruction_adherence": [
+                0,
+                3
+              ],
+              "contextual_memory_retrieval": [
+                3,
+                3
+              ],
+              "cross_domain_integration": [
+                1,
+                3
+              ],
+              "error_detection_self_correction": [
+                1,
+                3
+              ],
+              "logical_consistency_contradiction": [
+                2,
+                3
+              ],
+              "multi_stage_math_reasoning": [
+                0,
+                3
+              ],
+              "scientific_reasoning_docs": [
+                1,
+                3
+              ]
+            },
+            "cold_load_ms": 30096.8652,
+            "mean_decode_tokens_per_second": 4.346753336199912,
+            "mean_end_to_end_tokens_per_second": 3.914754447546883,
+            "mean_ttft_ms": 12810.301833333331,
+            "median_decode_tokens_per_second": 4.3959465351172025,
+            "pass_rate": 0.3333333333333333,
+            "passed_cases": 8,
+            "repetition_failures": 1,
+            "total_cases": 24,
+            "total_completion_tokens": 15485,
+            "total_prompt_tokens": 2315,
+            "warmup_ms": 2732.6802
+          }
+        },
+        "scribe-suite-v1": {
+          "provenance": {
+            "csv_sha256": "ccf33fc94581b01297fb4e079b1f29fc50a12d9a0165a2c86930eeeafdea1bcc",
+            "identity": {
+              "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "scribe-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "49d96f5e0007875a75470a6c0b4215b52a97dbede8400d28b6b7c8427d0a6720",
+            "version": 1
+          },
+          "report": "benchmarks/int3_hadamard-scribe-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "citation_and_bibliography": [
+                0,
+                1
+              ],
+              "clean_latex_output": [
+                0,
+                1
+              ],
+              "complete_document_generation": [
+                0,
+                1
+              ],
+              "editing_existing_document": [
+                0,
+                1
+              ],
+              "environment_repair": [
+                0,
+                1
+              ],
+              "equation_generation": [
+                0,
+                1
+              ],
+              "mathematical_semantics": [
+                0,
+                1
+              ],
+              "matrix_and_integral_formatting": [
+                0,
+                1
+              ],
+              "missing_brace_repair": [
+                0,
+                1
+              ],
+              "multi_step_document_repair": [
+                0,
+                1
+              ],
+              "nested_environments": [
+                0,
+                1
+              ],
+              "package_and_command_usage": [
+                0,
+                1
+              ],
+              "preserving_requested_content": [
+                1,
+                1
+              ],
+              "scientific_document_formatting": [
+                0,
+                1
+              ],
+              "syntax_correction": [
+                0,
+                1
+              ],
+              "table_generation": [
+                0,
+                1
+              ]
+            },
+            "cold_load_ms": 32653.8982,
+            "mean_decode_tokens_per_second": 4.5601767230059025,
+            "mean_end_to_end_tokens_per_second": 4.0144280929718485,
+            "mean_ttft_ms": 10697.045437499995,
+            "median_decode_tokens_per_second": 4.555772778212594,
+            "pass_rate": 0.0625,
+            "passed_cases": 1,
+            "repetition_failures": 0,
+            "total_cases": 16,
+            "total_completion_tokens": 6383,
+            "total_prompt_tokens": 1286,
+            "warmup_ms": 2580.1034
+          }
+        },
+        "titan-suite-v1": {
+          "provenance": {
+            "csv_sha256": "053b893d868b1390b0232c10a1a944ca6e9bcb68ad95a18e598d48f143f32503",
+            "identity": {
+              "artifact_sha256": "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "titan-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "b2cfaa65fad1c7d8cb012d6fa87824acea27e64baff7d189899ba1cf26e7a0d6",
+            "version": 1
+          },
+          "report": "benchmarks/int3_hadamard-titan-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "arithmetic": [
+                0,
+                1
+              ],
+              "coding": [
+                2,
+                3
+              ],
+              "comprehension": [
+                1,
+                1
+              ],
+              "formatting": [
+                0,
+                2
+              ],
+              "knowledge": [
+                1,
+                1
+              ],
+              "logic": [
+                0,
+                1
+              ],
+              "reasoning": [
+                2,
+                2
+              ],
+              "stability": [
+                0,
+                1
+              ]
+            },
+            "cold_load_ms": 35779.2471,
+            "mean_decode_tokens_per_second": 4.708415572690864,
+            "mean_end_to_end_tokens_per_second": 4.32468919149225,
+            "mean_ttft_ms": 5662.222916666667,
+            "median_decode_tokens_per_second": 4.825174417211812,
+            "pass_rate": 0.5,
+            "passed_cases": 6,
+            "repetition_failures": 1,
+            "total_cases": 12,
+            "total_completion_tokens": 4699,
+            "total_prompt_tokens": 522,
+            "warmup_ms": 2445.4465
+          }
+        }
+      },
+      "benchmark_report": "benchmarks/int3_hadamard-titan-suite-v1-run1.json",
+      "error": null
+    },
+    {
+      "key": "qmr-300",
+      "label": "QMR-300",
+      "status": "evaluated",
+      "artifact": "profiles/qmr-300.qmf",
+      "artifact_bytes": 5538753679,
+      "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+      "effective_bpp": 2.9999951550550508,
+      "total_parameters": 14770033664,
+      "mean_rel_frobenius_error": 0.22398901027702708,
+      "compression_millis": 8193051,
+      "integrity_copy_attempts": 1,
+      "integrity_recovered_reads": 0,
+      "integrity_verified_blobs": 1269,
+      "ladder_row": {
+        "cand_perplexity": 11.89644643935012,
+        "catastrophic_failure": false,
+        "complete_qmf_bpp": 2.9999951550550508,
+        "complete_qmf_bytes": 5538753679,
+        "composite_numerical_fidelity_pct": 86.62101677414589,
+        "cpu_fallback_ops": 0,
+        "eval_tok_per_sec": 5.059120523120651,
+        "final_layer_cosine": 0.9385060982449585,
+        "generation_tok_per_sec": 4.038326138045737,
+        "gpu_resident_ops": 337,
+        "label": "QMR-300_GPTQ",
+        "mean_logit_kl": 0.20288925910463124,
+        "perplexity_ratio": 1.1361730585549548,
+        "ref_perplexity": 10.470628879794644,
+        "sample_output": "Okay, so I need to explain binary search in one sentence. Hmm, I remember binary search is",
+        "target_bpp": 3.0,
+        "top1_agreement": 0.8522727272727273,
+        "vram_weight_mib": 4981.672561645508
+      },
+      "benchmark_summary": {
+        "category_scores": {
+          "arithmetic": [
+            0,
+            1
+          ],
+          "coding": [
+            1,
+            3
+          ],
+          "comprehension": [
+            1,
+            1
+          ],
+          "formatting": [
+            0,
+            2
+          ],
+          "knowledge": [
+            1,
+            1
+          ],
+          "logic": [
+            0,
+            1
+          ],
+          "reasoning": [
+            2,
+            2
+          ],
+          "stability": [
+            0,
+            1
+          ]
+        },
+        "cold_load_ms": 29097.0666,
+        "mean_decode_tokens_per_second": 5.585198463814696,
+        "mean_end_to_end_tokens_per_second": 5.167239872061949,
+        "mean_ttft_ms": 4221.487833333334,
+        "median_decode_tokens_per_second": 5.665098403328484,
+        "pass_rate": 0.4166666666666667,
+        "passed_cases": 5,
+        "repetition_failures": 3,
+        "total_cases": 12,
+        "total_completion_tokens": 4338,
+        "total_prompt_tokens": 522,
+        "warmup_ms": 2147.4631
+      },
+      "suite_results": {
+        "chimera-suite-v1": {
+          "provenance": {
+            "csv_sha256": "3539965bd10493ad77dee53ea70dd40fe26ee1016fc779d91e483b50b9f1714d",
+            "identity": {
+              "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "chimera-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "30a24a88e221a8821ce116f3b01d64bb48390f3dc5374c0f33e6353f1d5ac25e",
+            "version": 1
+          },
+          "report": "benchmarks/qmr-300-chimera-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "arithmetic": [
+                0,
+                1
+              ],
+              "coding": [
+                1,
+                3
+              ],
+              "comprehension": [
+                1,
+                1
+              ],
+              "formatting": [
+                0,
+                2
+              ],
+              "knowledge": [
+                1,
+                1
+              ],
+              "logic": [
+                0,
+                1
+              ],
+              "reasoning": [
+                2,
+                2
+              ],
+              "stability": [
+                0,
+                1
+              ]
+            },
+            "cold_load_ms": 29988.1311,
+            "mean_decode_tokens_per_second": 5.664612402598055,
+            "mean_end_to_end_tokens_per_second": 5.302682668232083,
+            "mean_ttft_ms": 4030.7399999999993,
+            "median_decode_tokens_per_second": 5.753906051184076,
+            "pass_rate": 0.4166666666666667,
+            "passed_cases": 5,
+            "repetition_failures": 2,
+            "total_cases": 12,
+            "total_completion_tokens": 5589,
+            "total_prompt_tokens": 506,
+            "warmup_ms": 2123.7411
+          }
+        },
+        "convergence-suite-v1": {
+          "provenance": {
+            "csv_sha256": "9acf96fa8e0d17d94f7db9560d2dd7f5dda2e1b154f56ecb47769ed15823b870",
+            "identity": {
+              "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "convergence-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "3efc40e8126dfb09ad87e3e8c66a27532562337bd9fec8e68a9886a629694605",
+            "version": 1
+          },
+          "report": "benchmarks/qmr-300-convergence-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "algorithmic_problem_solving": [
+                0,
+                3
+              ],
+              "complex_instruction_adherence": [
+                0,
+                3
+              ],
+              "contextual_memory_retrieval": [
+                2,
+                3
+              ],
+              "cross_domain_integration": [
+                0,
+                3
+              ],
+              "error_detection_self_correction": [
+                0,
+                3
+              ],
+              "logical_consistency_contradiction": [
+                1,
+                3
+              ],
+              "multi_stage_math_reasoning": [
+                0,
+                3
+              ],
+              "scientific_reasoning_docs": [
+                1,
+                3
+              ]
+            },
+            "cold_load_ms": 26214.706499999997,
+            "mean_decode_tokens_per_second": 5.079862565829729,
+            "mean_end_to_end_tokens_per_second": 4.6513436831912385,
+            "mean_ttft_ms": 9562.109208333331,
+            "median_decode_tokens_per_second": 4.989280858859295,
+            "pass_rate": 0.16666666666666666,
+            "passed_cases": 4,
+            "repetition_failures": 2,
+            "total_cases": 24,
+            "total_completion_tokens": 16583,
+            "total_prompt_tokens": 2315,
+            "warmup_ms": 2210.9035000000003
+          }
+        },
+        "scribe-suite-v1": {
+          "provenance": {
+            "csv_sha256": "5a25603a387e3e3f839f983ac1b3ccdaa1492d9c95cb50e460cb368bb8344338",
+            "identity": {
+              "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "scribe-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "40edf72ab4028a5ff6322702ef52a221e9525b6e6d229760c4720bde8c2d06a1",
+            "version": 1
+          },
+          "report": "benchmarks/qmr-300-scribe-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "citation_and_bibliography": [
+                0,
+                1
+              ],
+              "clean_latex_output": [
+                0,
+                1
+              ],
+              "complete_document_generation": [
+                0,
+                1
+              ],
+              "editing_existing_document": [
+                0,
+                1
+              ],
+              "environment_repair": [
+                0,
+                1
+              ],
+              "equation_generation": [
+                0,
+                1
+              ],
+              "mathematical_semantics": [
+                0,
+                1
+              ],
+              "matrix_and_integral_formatting": [
+                0,
+                1
+              ],
+              "missing_brace_repair": [
+                0,
+                1
+              ],
+              "multi_step_document_repair": [
+                0,
+                1
+              ],
+              "nested_environments": [
+                0,
+                1
+              ],
+              "package_and_command_usage": [
+                0,
+                1
+              ],
+              "preserving_requested_content": [
+                1,
+                1
+              ],
+              "scientific_document_formatting": [
+                0,
+                1
+              ],
+              "syntax_correction": [
+                0,
+                1
+              ],
+              "table_generation": [
+                0,
+                1
+              ]
+            },
+            "cold_load_ms": 26678.6332,
+            "mean_decode_tokens_per_second": 5.46733390296002,
+            "mean_end_to_end_tokens_per_second": 4.870674020959003,
+            "mean_ttft_ms": 7930.949374999999,
+            "median_decode_tokens_per_second": 5.537707439499163,
+            "pass_rate": 0.0625,
+            "passed_cases": 1,
+            "repetition_failures": 2,
+            "total_cases": 16,
+            "total_completion_tokens": 7180,
+            "total_prompt_tokens": 1286,
+            "warmup_ms": 2126.1258000000003
+          }
+        },
+        "titan-suite-v1": {
+          "provenance": {
+            "csv_sha256": "9377188543256bd0cb22c358e2e04d090a964be7b94924a96e85816a32db2347",
+            "identity": {
+              "artifact_sha256": "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+              "backend": "gpu",
+              "config_sha256": "9f673118621945b3f0c77f7d89011b3957d73969aa69f11f9bddb57f660d33fe",
+              "context_limit": 2048,
+              "engine_sha256": "f6af0eb633dd14818661ab63df156baa41bb73520a3b83aea4ff8df060db2378",
+              "kv_cache": "int8",
+              "max_tokens": 1024,
+              "suite": "titan-suite-v1",
+              "temperature": 0,
+              "tokenizer_sha256": "88145e3c3249adc2546ede277e9819d6e405e19072456e4b521cbc724bd60773"
+            },
+            "report_sha256": "a99cefd8b33dd583b91603a82c25edc1f87b0e02e254402dde369f115d1aa220",
+            "version": 1
+          },
+          "report": "benchmarks/qmr-300-titan-suite-v1-run1.json",
+          "run": 1,
+          "status": "completed",
+          "summary": {
+            "category_scores": {
+              "arithmetic": [
+                0,
+                1
+              ],
+              "coding": [
+                1,
+                3
+              ],
+              "comprehension": [
+                1,
+                1
+              ],
+              "formatting": [
+                0,
+                2
+              ],
+              "knowledge": [
+                1,
+                1
+              ],
+              "logic": [
+                0,
+                1
+              ],
+              "reasoning": [
+                2,
+                2
+              ],
+              "stability": [
+                0,
+                1
+              ]
+            },
+            "cold_load_ms": 29097.0666,
+            "mean_decode_tokens_per_second": 5.585198463814696,
+            "mean_end_to_end_tokens_per_second": 5.167239872061949,
+            "mean_ttft_ms": 4221.487833333334,
+            "median_decode_tokens_per_second": 5.665098403328484,
+            "pass_rate": 0.4166666666666667,
+            "passed_cases": 5,
+            "repetition_failures": 3,
+            "total_cases": 12,
+            "total_completion_tokens": 4338,
+            "total_prompt_tokens": 522,
+            "warmup_ms": 2147.4631
+          }
+        }
+      },
+      "benchmark_report": "benchmarks/qmr-300-titan-suite-v1-run1.json",
+      "error": null
+    }
+  ],
+  "created_unix": 1797249861,
+  "updated_unix": 1797277764,
+  "runs": 1,
+  "warnings": [],
+  "live": {
+    "current_profile": null,
+    "current_operation": null,
+    "current_tensor": null,
+    "forge_percent": null,
+    "completed_tensors": null,
+    "total_tensors": null,
+    "threads": null,
+    "host_free_ram_bytes": null,
+    "host_total_ram_bytes": null,
+    "scratch_bytes": null,
+    "pressure_warning": false
+  },
+  "active": false
+}

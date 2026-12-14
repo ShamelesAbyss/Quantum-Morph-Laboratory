@@ -1,0 +1,31 @@
+{
+    "schema":  "qml-cognition-cleanup-v1",
+    "model":  "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
+    "timestamp":  "2026-12-14T14:06:46.4631866-08:00",
+    "c_free_before_bytes":  159344074752,
+    "c_free_after_bytes":  159344074752,
+    "d_free_before_bytes":  385810575360,
+    "d_free_after_bytes":  397352841216,
+    "reclaimed_bytes":  11542264244,
+    "deleted_redundant_staging_files":  [
+                                            {
+                                                "path":  "D:\\QML-GENESIS\\publication-staging\\cognition\\deepseek-r1-qwen-14b\\int3-general.qmf",
+                                                "sha256":  "d9669814fe9ddaa7571de4aa08dc8f1ebc07b2a9cb36b8a2fe5027a52f1a872a",
+                                                "bytes":  6003510565,
+                                                "recovered_on_hf":  "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-14B-QMF@589603ee54a47e1c3261824e6b4fbe5e7213ee6a"
+                                            },
+                                            {
+                                                "path":  "D:\\QML-GENESIS\\publication-staging\\cognition\\deepseek-r1-qwen-14b\\qmr-300-general.qmf",
+                                                "sha256":  "2c5eb036412b5f3ae3aede3258fc51e6c90d0b19a7519ac0d053364115d48b81",
+                                                "bytes":  5538753679,
+                                                "recovered_on_hf":  "ShamelesAbyss/DeepSeek-R1-Distill-Qwen-14B-QMF@589603ee54a47e1c3261824e6b4fbe5e7213ee6a"
+                                            }
+                                        ],
+    "retained":  [
+                     "source checkpoint (DeepSeek-R1-Distill-Qwen-14B)",
+                     "campaign dir (int3_hadamard.qmf, qmr-300.qmf, calibration caches)",
+                     "raw benchmark/reasoning/MICRO outputs",
+                     "aborted GPU/GpuHybrid M01 RAM-floor evidence",
+                     "repository evidence"
+                 ]
+}

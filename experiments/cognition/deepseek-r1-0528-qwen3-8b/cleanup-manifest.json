@@ -1,0 +1,30 @@
+{
+    "schema":  "qml-cognition-cleanup-v1",
+    "model":  "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+    "timestamp":  "2026-12-14T03:23:48.3959797-08:00",
+    "c_free_before_bytes":  160148983808,
+    "c_free_after_bytes":  160149016576,
+    "d_free_before_bytes":  432728866816,
+    "d_free_after_bytes":  439129088000,
+    "reclaimed_bytes":  6400217675,
+    "deleted_redundant_staging_files":  [
+                                            {
+                                                "path":  "D:\\QML-GENESIS\\publication-staging\\cognition\\deepseek-r1-0528-qwen3-8b\\int3-general.qmf",
+                                                "sha256":  "a70f9ac03b3afbec4b6386c94a625ec33182518f02802e7478a646627fb7acf9",
+                                                "bytes":  3328710471,
+                                                "recovered_on_hf":  "ShamelesAbyss/DeepSeek-R1-0528-Qwen3-8B-QMF@4298dcf16323f7d40fe807113ab6362eb72497df"
+                                            },
+                                            {
+                                                "path":  "D:\\QML-GENESIS\\publication-staging\\cognition\\deepseek-r1-0528-qwen3-8b\\qmr-300-general.qmf",
+                                                "sha256":  "f4c5024745415f45def9c645d87e875ae39ce0be68c61307460092cd2448fa6a",
+                                                "bytes":  3071507204,
+                                                "recovered_on_hf":  "ShamelesAbyss/DeepSeek-R1-0528-Qwen3-8B-QMF@4298dcf16323f7d40fe807113ab6362eb72497df"
+                                            }
+                                        ],
+    "retained":  [
+                     "source checkpoint (DeepSeek-R1-0528-Qwen3-8B)",
+                     "campaign dir (int3_hadamard.qmf, qmr-300.qmf, calibration caches)",
+                     "raw benchmark/reasoning/MICRO outputs",
+                     "repository evidence"
+                 ]
+}

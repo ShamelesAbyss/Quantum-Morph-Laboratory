@@ -328,7 +328,7 @@ impl HuggingFaceClient {
         }
 
         let config_filename = choose_config(&files)
-            .ok_or_else(|| "repository lacks runtime-config-1024.json or config.json".to_owned())?;
+            .ok_or_else(|| "repository lacks a supported runtime configuration".to_owned())?;
         if !files.iter().any(|file| file.rfilename == "tokenizer.json") {
             return Err("repository lacks tokenizer.json required by Q-Core".into());
         }
@@ -1011,24 +1011,18 @@ fn select_bundle_files<'a>(
     qmf_filename: &str,
 ) -> Result<Vec<&'a HubFile>, String> {
     let mut names = vec![qmf_filename];
-    if info
-        .siblings
-        .iter()
-        .any(|file| file.rfilename == "runtime-config-1024.json")
+    if let Some(config) = preferred_config(info.siblings.iter().map(|file| file.rfilename.as_str()))
     {
-        names.push("runtime-config-1024.json");
-    } else if info
-        .siblings
-        .iter()
-        .any(|file| file.rfilename == "config.json")
-    {
-        names.push("config.json");
+        names.push(config);
     }
     names.push("tokenizer.json");
     for optional in [
         "LICENSE",
         "ATTRIBUTION.md",
+        "NOTICE",
+        "NOTICE.md",
         "SHA256SUMS",
+        "SHA256SUMS.txt",
         "README.md",
         "tokenizer_config.json",
         "generation_config.json",
@@ -1060,12 +1054,45 @@ fn select_bundle_files<'a>(
     Ok(out)
 }
 
-fn choose_config<'a>(files: &[&'a HubFile]) -> Option<&'a str> {
-    files
-        .iter()
-        .find(|file| file.rfilename == "runtime-config-1024.json")
-        .or_else(|| files.iter().find(|file| file.rfilename == "config.json"))
-        .map(|file| file.rfilename.as_str())
+// Keep the historical 1024 override first, then prefer a published runtime
+// override over the model's training configuration.
+pub(super) const RUNTIME_CONFIG_NAMES: [&str; 3] = [
+    "runtime-config-1024.json",
+    "runtime-config.json",
+    "config.json",
+];
+
+fn preferred_config<'a>(files: impl IntoIterator<Item = &'a str>) -> Option<&'static str> {
+    let mut selected = None;
+    for file in files {
+        if let Some(index) = RUNTIME_CONFIG_NAMES.iter().position(|name| *name == file) {
+            selected = Some(selected.map_or(index, |previous: usize| previous.min(index)));
+        }
+    }
+    selected.map(|index| RUNTIME_CONFIG_NAMES[index])
+}
+
+fn choose_config(files: &[&HubFile]) -> Option<&'static str> {
+    preferred_config(files.iter().map(|file| file.rfilename.as_str()))
+}
+
+#[cfg(test)]
+#[test]
+fn runtime_config_priority_is_independent_of_listing_order() {
+    assert_eq!(
+        preferred_config(["config.json", "runtime-config.json"]),
+        Some("runtime-config.json")
+    );
+    assert_eq!(
+        preferred_config([
+            "runtime-config.json",
+            "config.json",
+            "runtime-config-1024.json"
+        ]),
+        Some("runtime-config-1024.json")
+    );
+    assert_eq!(preferred_config(["config.json"]), Some("config.json"));
+    assert_eq!(preferred_config(["nested/config.json"]), None);
 }
 
 fn validate_runtime_sidecars(config_path: &Path, tokenizer_path: &Path) -> Result<(), String> {

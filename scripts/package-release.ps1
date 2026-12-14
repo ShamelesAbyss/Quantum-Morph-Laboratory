@@ -21,6 +21,10 @@ foreach ($file in $tracked) {
         Copy-Item -LiteralPath $file -Destination $target
     }
 }
+$targetTriple = if ($IsWindows) { 'x86_64-pc-windows-msvc' } else { 'x86_64-unknown-linux-gnu' }
+$complianceDir = Join-Path $package 'compliance'
+& "$PSScriptRoot/new-release-compliance.ps1" -Target $targetTriple -OutputDirectory $complianceDir -RequireComplete
+& "$PSScriptRoot/test-release-compliance.ps1" -Target $targetTriple -Directory $complianceDir
 & $contract package $package
 if ($LASTEXITCODE -ne 0) { throw 'Packaged documentation validation failed' }
 $version = & (Join-Path $package "qml$extension") --version
@@ -28,6 +32,7 @@ if ($LASTEXITCODE -ne 0 -or $version.Trim() -cne "qml $($Tag.Substring(1))") { t
 if ($IsWindows) {
     Copy-Item -LiteralPath "$package/qml-desktop.exe" -Destination "dist/$base.exe"
     Compress-Archive -Path "$package/*" -DestinationPath "dist/$base-Portable.zip"
+    Compress-Archive -Path "$complianceDir/*" -DestinationPath "dist/$base-Compliance.zip"
 } else {
     # Package names are stable and contain a single top-level directory.
     $renamed = Join-Path (Split-Path $package -Parent) $base

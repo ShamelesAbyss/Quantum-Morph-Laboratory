@@ -2,7 +2,7 @@ name: Rust CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, keystone-qualification]
   pull_request:
 
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -36,12 +36,43 @@ jobs:
           & ./experiments/genesis-wave2/run-deepseek-reasoning.ps1 -SelfTest
           & ./experiments/genesis-wave2/run-smol-micro.ps1 -SelfTest
           & ./experiments/genesis/controller/test-adaptive-controller.ps1
+      - name: Exercise target-specific release compliance
+        shell: pwsh
+        run: |
+          $triple = if ($IsWindows) { 'x86_64-pc-windows-msvc' } else { 'x86_64-unknown-linux-gnu' }
+          & ./scripts/new-release-compliance.ps1 -Target $triple -OutputDirectory target/qml-compliance-ci
+          & ./scripts/test-release-compliance.ps1 -Target $triple -Directory target/qml-compliance-ci
       - name: Run tests
         run: cargo test --workspace --locked
       - name: Build workspace
         run: cargo build --workspace --locked
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build the exact candidate CLI for pilot inference
+        if: github.ref == 'refs/heads/keystone-qualification'
+        run: cargo build --locked --release -p qml-cli --bin qml
+      - name: Verify native Linux compatibility floor
+        if: github.ref == 'refs/heads/keystone-qualification' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=$(readelf --version-info target/release/qml | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -1)
+          printf 'Maximum required glibc symbol version: %s\n' "$required"
+          test "$(printf '%s\n' "$required" GLIBC_2.39 | sort -V | tail -1)" = GLIBC_2.39
+      - name: Run anonymous pinned SmolLM2 CPU first-token pilot
+        if: github.ref == 'refs/heads/keystone-qualification'
+        shell: pwsh
+        run: |
+          $exe = if ($IsWindows) { 'target/release/qml.exe' } else { 'target/release/qml' }
+          & ./scripts/verify-hub-pilot.ps1 -Executable $exe -RunDirectory (Join-Path $env:RUNNER_TEMP 'qml-keystone-pilot') -ExpectRuntimeOverride
+      - name: Preserve pilot evidence without model files
+        if: github.ref == 'refs/heads/keystone-qualification'
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystone-pilot-${{ runner.os }}
+          path: ${{ runner.temp }}/qml-keystone-pilot/gate-evidence.json
+          if-no-files-found: error
 
   dependency-policy:
     runs-on: ubuntu-latest

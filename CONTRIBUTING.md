@@ -9,4 +9,4 @@ The project is an early research scaffold. Contributions should be small, testab
 - Never commit model weights, private datasets, credentials, or generated artifacts that are not licensed for redistribution.
 - Use Rust and avoid Python development or runtime dependencies.
 - Run the checks in [BUILD.md](BUILD.md) before submitting changes.
-- The repository license is pending owner selection; do not assume inbound or outbound reuse terms until it is added.
+- QML software is distributed under the root MIT license. Retain applicable third-party terms and notices; this license does not change model, data, font, or asset rights. Identify the source, revision, license, and changes for third-party material you propose to include.

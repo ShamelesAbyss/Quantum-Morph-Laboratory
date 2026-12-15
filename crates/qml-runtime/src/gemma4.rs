@@ -630,6 +630,7 @@ mod tests {
 
         if let Ok(full_model) =
             QCoreModel::from_qmf_with_backend(&bf16_qmf, cfg.clone(), QCoreBackend::GpuFull)
+            && full_model.backend_stats().gpu_adapter.is_some()
         {
             if expect_moe {
                 // Sparse MoE models must fail-closed cleanly to GpuHybrid without error.

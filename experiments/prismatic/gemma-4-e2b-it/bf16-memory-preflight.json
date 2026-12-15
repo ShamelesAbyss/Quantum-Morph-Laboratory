@@ -1,0 +1,13 @@
+{
+  "schema": "qml-bf16-memory-preflight-v1",
+  "model": "google/gemma-4-E2B-it",
+  "safetensors_bytes": 10246621918,
+  "language_model_bytes": 9294899782,
+  "host_free_ram_bytes": 19018186752,
+  "safety_floor_bytes": 6442450944,
+  "resident_bf16_vram_fits_8gb": false,
+  "resident_bf16_ram_headroom_bytes": 8771564834,
+  "resident_bf16_admitted": false,
+  "decision": "Refuse resident BF16 GpuFull/inference (9.54 GiB total / 8.66 GiB text Safetensors exceeds 7.76 GiB RTX 4070 VRAM and leaves narrow host RAM margin once KV cache and runtime scratch are allocated under the 6 GiB safety floor); use bounded streaming_reference=true for exact BF16 reference logits/PPL/KL.",
+  "recorded_at": "2026-12-14T18:01:28-08:00"
+}

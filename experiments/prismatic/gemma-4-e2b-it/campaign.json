@@ -1,0 +1,226 @@
+{
+  "format": "qml-research-campaign-v1",
+  "qml_version": "0.12.3",
+  "campaign_id": "prismatic-gemma-4-e2b-it-general-1797300175",
+  "directory": "D:/QML-GENESIS/compressed-artifacts/prismatic\\prismatic-gemma-4-e2b-it-general-1797300175",
+  "config": {
+    "name": "prismatic-gemma-4-e2b-it-general",
+    "source": "D:/QML-GENESIS/source-models/prismatic/gemma-4-E2B-it/model.safetensors",
+    "config_json": "D:/QML-GENESIS/calibration-caches/prismatic/gemma-4-e2b-it-context2048.json",
+    "tokenizer_json": "D:/QML-GENESIS/source-models/prismatic/gemma-4-E2B-it/tokenizer.json",
+    "source_model_id": "google/gemma-4-E2B-it",
+    "source_revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+    "profiles": [
+      "int3",
+      "qmr-300"
+    ],
+    "streaming_reference": true,
+    "calibrate": true,
+    "calibration_corpus": "general",
+    "calibration_file": null,
+    "run_benchmarks": false,
+    "benchmark_suite": "titan-suite-v1",
+    "benchmark_suites": [
+      "titan-suite-v1",
+      "chimera-suite-v1",
+      "scribe-suite-v1",
+      "convergence-suite-v1"
+    ],
+    "backend": "gpu",
+    "kv_cache": "int8",
+    "context_limit": 2048,
+    "max_generation_tokens": 1024,
+    "output_root": "D:/QML-GENESIS/compressed-artifacts/prismatic",
+    "scratch_dir": "D:/QML-GENESIS/scratch/prismatic/gemma-4-e2b-it-general",
+    "use_checkpoints": true,
+    "max_threads": 10,
+    "min_free_ram_gib": 6.0,
+    "max_temp_gib": 32.0,
+    "hash_source": true,
+    "hash_artifacts": true
+  },
+  "stages": [
+    {
+      "stage": "source_inspection",
+      "status": {
+        "state": "completed",
+        "detail": "1 file(s), 9.54 GiB, 5123178979 parameters, SHA-256 recorded"
+      },
+      "started_unix": 1797300177,
+      "finished_unix": 1797300290,
+      "progress": 1.0
+    },
+    {
+      "stage": "architecture_admission",
+      "status": {
+        "state": "completed",
+        "detail": "gemma4 — 35 layers, hidden 1536, vocab 262144, hybrid"
+      },
+      "started_unix": 1797300290,
+      "finished_unix": 1797300290,
+      "progress": 1.0
+    },
+    {
+      "stage": "reference_evaluation",
+      "status": {
+        "state": "completed",
+        "detail": "streaming BF16 reference logits (verified cache published)"
+      },
+      "started_unix": 1797300290,
+      "finished_unix": 1797301185,
+      "progress": 1.0
+    },
+    {
+      "stage": "calibration",
+      "status": {
+        "state": "completed",
+        "detail": "streaming GPTQ calibration"
+      },
+      "started_unix": 1797300405,
+      "finished_unix": 1797301185,
+      "progress": 1.0
+    },
+    {
+      "stage": "compression",
+      "status": {
+        "state": "failed",
+        "error": "engine failed (exit code: 1); see logs/ladder-run1.log"
+      },
+      "started_unix": 1797301185,
+      "finished_unix": 1797301227,
+      "progress": 0.3925907508702139
+    },
+    {
+      "stage": "integrity_verification",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 5 (Compression)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797301227,
+      "progress": null
+    },
+    {
+      "stage": "numerical_evaluation",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797301227,
+      "progress": null
+    },
+    {
+      "stage": "model_benchmarks",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797301227,
+      "progress": null
+    },
+    {
+      "stage": "runtime_performance",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797301227,
+      "progress": null
+    },
+    {
+      "stage": "report_generation",
+      "status": {
+        "state": "completed",
+        "detail": "campaign-report.md, profiles.csv, results.json (0 of 2 profile(s) with measurements)"
+      },
+      "started_unix": 1797301227,
+      "finished_unix": 1797301227,
+      "progress": 1.0
+    },
+    {
+      "stage": "recovery_bundle",
+      "status": {
+        "state": "blocked",
+        "reason": "requires stage 6 (Artifact integrity verification)"
+      },
+      "started_unix": null,
+      "finished_unix": 1797301227,
+      "progress": null
+    },
+    {
+      "stage": "research_archival",
+      "status": {
+        "state": "completed",
+        "detail": "9 file(s), 0.33 GiB indexed"
+      },
+      "started_unix": 1797301227,
+      "finished_unix": 1797301231,
+      "progress": 1.0
+    }
+  ],
+  "profiles": [
+    {
+      "key": "int3",
+      "label": "INT3_HADAMARD",
+      "status": "failed",
+      "artifact": null,
+      "artifact_bytes": null,
+      "artifact_sha256": null,
+      "effective_bpp": null,
+      "total_parameters": null,
+      "mean_rel_frobenius_error": null,
+      "compression_millis": null,
+      "integrity_copy_attempts": null,
+      "integrity_recovered_reads": null,
+      "integrity_verified_blobs": null,
+      "ladder_row": null,
+      "benchmark_summary": null,
+      "suite_results": {},
+      "benchmark_report": null,
+      "error": "model payload error: tensor \"model.language_model.embed_tokens_per_layer.weight\" requires 18790481920 bytes, exceeding per-tensor budget 8589934592 bytes"
+    },
+    {
+      "key": "qmr-300",
+      "label": "QMR-300",
+      "status": "pending",
+      "artifact": null,
+      "artifact_bytes": null,
+      "artifact_sha256": null,
+      "effective_bpp": null,
+      "total_parameters": null,
+      "mean_rel_frobenius_error": null,
+      "compression_millis": null,
+      "integrity_copy_attempts": null,
+      "integrity_recovered_reads": null,
+      "integrity_verified_blobs": null,
+      "ladder_row": null,
+      "benchmark_summary": null,
+      "suite_results": {},
+      "benchmark_report": null,
+      "error": null
+    }
+  ],
+  "created_unix": 1797300175,
+  "updated_unix": 1797301231,
+  "runs": 1,
+  "warnings": [
+    "run 1: not completed: INT3_HADAMARD, QMR-300 — Resume retries them"
+  ],
+  "live": {
+    "current_profile": null,
+    "current_operation": null,
+    "current_tensor": null,
+    "forge_percent": null,
+    "completed_tensors": null,
+    "total_tensors": null,
+    "threads": null,
+    "host_free_ram_bytes": null,
+    "host_total_ram_bytes": null,
+    "scratch_bytes": null,
+    "pressure_warning": false
+  },
+  "active": false
+}

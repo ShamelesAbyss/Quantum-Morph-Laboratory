@@ -1,0 +1,85 @@
+{
+  "schema": "qml-prismatic-blocker-report-v1",
+  "wave": "PROJECT CONVERGENCE Wave II | PRISMATIC",
+  "model": "google/gemma-4-E2B-it",
+  "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+  "license": "apache-2.0",
+  "status": "blocked_by_frozen_platform_defect",
+  "frozen_platform": {
+    "release_tag": "v0.12.3",
+    "release_name": "v0.12.3 | KEYSTONE",
+    "source_commit": "4eb250bb0bd9950123f039bb89b4d0b0e4b09d65",
+    "qml_version": "qml 0.12.3",
+    "qml_exe_sha256": "e5a870e591be3ab783dd14537afa311712d570f3ed6d1e2445076e74aee8b8d4"
+  },
+  "completed_stages": [
+    "source_acquisition_and_lfs_sha256_verification",
+    "inspect_safetensors_and_scope",
+    "architecture_admission_gemma4_35_layers_hidden_1536_vocab_262144",
+    "streaming_bf16_reference_evaluation",
+    "streaming_gptq_calibration"
+  ],
+  "blocked_stages": [
+    "compression_int3_hadamard",
+    "compression_qmr_300",
+    "integrity_verification",
+    "numerical_evaluation",
+    "gpufull_parity_audit",
+    "benchmark_suites_and_reasoning",
+    "adaptive_specialization",
+    "huggingface_publication"
+  ],
+  "primary_blocker": {
+    "stage": "compression",
+    "profile": "INT3_HADAMARD",
+    "completed_tensors_before_failure": 1579,
+    "total_tensors": 2011,
+    "failing_tensor": "model.language_model.embed_tokens_per_layer.weight",
+    "tensor_dtype": "BF16",
+    "tensor_shape": [262144, 8960],
+    "tensor_elements": 2348810240,
+    "tensor_bf16_bytes": 4697620480,
+    "required_decoded_f64_bytes": 18790481920,
+    "per_tensor_budget_bytes": 8589934592,
+    "budget_constant": "crates/qml-model/src/payload.rs::DEFAULT_MAX_TENSOR_BYTES",
+    "host_free_ram_at_preflight_bytes": 19018186752,
+    "host_safety_floor_bytes": 6442450944,
+    "error_message": "forge INT3_HADAMARD failed: model payload error: tensor \"model.language_model.embed_tokens_per_layer.weight\" requires 18790481920 bytes, exceeding per-tensor budget 8589934592 bytes",
+    "lumina_recommendation": "Implement chunked/row-sliced streaming embedding quantization and QMF forging without materializing contiguous 8-byte f64 matrices in RAM; keep single-tensor working allocations well below PayloadBudget and respect the 6.0 GiB host free RAM safety floor and DX12/Vulkan 2 GiB - 1 max_storage_buffer_binding_size limit."
+  },
+  "secondary_findings_for_lumina": [
+    {
+      "id": "multimodal_tower_quantization_and_load",
+      "observation": "Source Safetensors contains 2,011 tensors (5,123,178,979 params, 10,246,357,958 payload bytes), including 751 model.audio_tower tensors (304,825,088 params), 658 model.vision_tower tensors (167,365,056 params), 2 audio/vision embed tensors (3,538,944 params), and 600 model.language_model tensors (4,647,449,891 params, 9,294,899,782 bytes).",
+      "impact": "qml-quant / qml-forge spent progress steps 0-1,578 vectors/quantizing audio_tower and vision_tower tensors alongside language_model, and qml-runtime loads vision_tower if vision_config is present in config.json even for text-only inference campaigns.",
+      "lumina_recommendation": "Allow text-only campaign scoping or clearly isolate multimodal tower exclusion/handling from text backbone compression and VRAM/RAM budgets."
+    },
+    {
+      "id": "gemma4_chat_eos_and_thinking_tokens",
+      "observation": "Upstream config.json specifies eos_token_id [1, 106] and generation_config.json specifies [1, 106, 50], while tokenizer_config.json / chat_template.jinja use <|think|> and <|channel>thought\\n...<channel|> rather than <|thought>/<thought|>.",
+      "impact": "crates/qml-tokenizer/src/lib.rs tracks a single eos_token_id (<turn|> prioritized before <eos>), and docs/GEMMA4_ARCHITECTURE.md references <|thought>/<thought|>.",
+      "lumina_recommendation": "Support multi-EOS token stopping sets ([1, 106, 50] / config eos list) and align Gemma 4 thinking-channel rendering/parsing with upstream chat_template.jinja (<|think|> + <|channel>thought\\n...<channel|>)."
+    }
+  ],
+  "preserved_local_state": {
+    "source_dir": "D:\\QML-GENESIS\\source-models\\prismatic\\gemma-4-E2B-it",
+    "campaign_dir": "D:\\QML-GENESIS\\compressed-artifacts\\prismatic\\prismatic-gemma-4-e2b-it-general-1797300175",
+    "calibration_cache": {
+      "path": "D:\\QML-GENESIS\\compressed-artifacts\\prismatic\\prismatic-gemma-4-e2b-it-general-1797300175\\profiles\\_cal_profile.qcal",
+      "bytes": 164991970,
+      "sha256": "235539b523554ed190b36cba5c1f8e042741f4c2ac8e8318fa7720a28c2fa64c"
+    },
+    "reference_logits_cache": {
+      "path": "D:\\QML-GENESIS\\compressed-artifacts\\prismatic\\prismatic-gemma-4-e2b-it-general-1797300175\\profiles\\_ref_logits.qref",
+      "bytes": 184550308,
+      "sha256": "81b6e23b53db3b9510840cd75fdde54dcfaca214fe37c8fd7e67775850c75c8b"
+    },
+    "huggingface_published": false,
+    "collection_baseline_unchanged": {
+      "repositories": 15,
+      "qmf_artifacts": 42,
+      "weight_bytes": 106521198845
+    }
+  },
+  "recorded_at": "2026-12-14T18:27:00-08:00"
+}

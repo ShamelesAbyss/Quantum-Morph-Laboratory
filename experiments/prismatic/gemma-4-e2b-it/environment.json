@@ -1,0 +1,72 @@
+{
+  "format": "qml-campaign-environment-v1",
+  "hardware": {
+    "arch": "x86_64",
+    "available_ram_bytes": 19051393024,
+    "cpu_brand": "Intel(R) Core(TM) i9-14900HX",
+    "gpus": [
+      {
+        "backend": "Dx12",
+        "device_id": 10336,
+        "device_type": "DiscreteGpu",
+        "driver": "32.0.16.1742",
+        "driver_info": "",
+        "max_buffer_size": 2147483647,
+        "max_compute_workgroup_size_x": 1024,
+        "max_storage_buffer_binding_size": 2147483647,
+        "name": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "vendor_id": 4318
+      },
+      {
+        "backend": "Vulkan",
+        "device_id": 10336,
+        "device_type": "DiscreteGpu",
+        "driver": "NVIDIA",
+        "driver_info": "617.42",
+        "max_buffer_size": 18446744073709551615,
+        "max_compute_workgroup_size_x": 1024,
+        "max_storage_buffer_binding_size": 2147483647,
+        "name": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "vendor_id": 4318
+      },
+      {
+        "backend": "Dx12",
+        "device_id": 140,
+        "device_type": "Cpu",
+        "driver": "10.0.26100.9818",
+        "driver_info": "",
+        "max_buffer_size": 2147483647,
+        "max_compute_workgroup_size_x": 1024,
+        "max_storage_buffer_binding_size": 2147483647,
+        "name": "Microsoft Basic Render Driver",
+        "vendor_id": 5140
+      },
+      {
+        "backend": "Gl",
+        "device_id": 0,
+        "device_type": "Other",
+        "driver": "",
+        "driver_info": "4.6.0 NVIDIA 617.42",
+        "max_buffer_size": 2147483647,
+        "max_compute_workgroup_size_x": 1024,
+        "max_storage_buffer_binding_size": 2147483647,
+        "name": "NVIDIA GeForce RTX 4070 Laptop GPU/PCIe/SSE2",
+        "vendor_id": 4318
+      }
+    ],
+    "logical_cores": 32,
+    "os": "windows",
+    "recommended_backend": "WGPU Compute (NVIDIA GeForce RTX 4070 Laptop GPU / Dx12) + Rayon CPU",
+    "simd_features": [
+      "SSE4.2",
+      "AVX",
+      "AVX2",
+      "FMA",
+      "F16C"
+    ],
+    "total_ram_bytes": 34124718080
+  },
+  "note": "Probed by the running process. GPU adapters are listed as discovered; no GPU measurement is implied by their presence.",
+  "qml_version": "0.12.3",
+  "recorded_unix": 1797300177
+}

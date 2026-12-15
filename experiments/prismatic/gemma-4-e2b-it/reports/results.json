@@ -1,0 +1,50 @@
+{
+  "campaign_id": "prismatic-gemma-4-e2b-it-general-1797300175",
+  "format": "qml-campaign-results-v1",
+  "profiles": [
+    {
+      "artifact": null,
+      "artifact_bytes": null,
+      "artifact_sha256": null,
+      "benchmark_report": null,
+      "benchmark_summary": null,
+      "compression_millis": null,
+      "effective_bpp": null,
+      "error": "model payload error: tensor \"model.language_model.embed_tokens_per_layer.weight\" requires 18790481920 bytes, exceeding per-tensor budget 8589934592 bytes",
+      "integrity_copy_attempts": null,
+      "integrity_recovered_reads": null,
+      "integrity_verified_blobs": null,
+      "key": "int3",
+      "label": "INT3_HADAMARD",
+      "ladder_row": null,
+      "mean_rel_frobenius_error": null,
+      "status": "failed",
+      "suite_results": {},
+      "total_parameters": null
+    },
+    {
+      "artifact": null,
+      "artifact_bytes": null,
+      "artifact_sha256": null,
+      "benchmark_report": null,
+      "benchmark_summary": null,
+      "compression_millis": null,
+      "effective_bpp": null,
+      "error": null,
+      "integrity_copy_attempts": null,
+      "integrity_recovered_reads": null,
+      "integrity_verified_blobs": null,
+      "key": "qmr-300",
+      "label": "QMR-300",
+      "ladder_row": null,
+      "mean_rel_frobenius_error": null,
+      "status": "pending",
+      "suite_results": {},
+      "total_parameters": null
+    }
+  ],
+  "qml_version": "0.12.3",
+  "warnings": [
+    "run 1: not completed: INT3_HADAMARD, QMR-300 — Resume retries them"
+  ]
+}

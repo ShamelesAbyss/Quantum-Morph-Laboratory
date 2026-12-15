@@ -1,0 +1,14 @@
+{
+  "release_tag": "v0.12.3",
+  "release_name": "v0.12.3 | KEYSTONE",
+  "source_commit": "4eb250bb0bd9950123f039bb89b4d0b0e4b09d65",
+  "qml_version": "qml 0.12.3",
+  "portable_zip_path": "D:\\QML-GENESIS\\tools\\v0.12.3\\Quantum-Morph-Laboratory-v0.12.3-Windows-x64-Portable.zip",
+  "portable_zip_bytes": 34580639,
+  "portable_zip_sha256": "ddcf3f15b1b9424497b019645efe4d924a4d7215743900be710b72123a9a5e55",
+  "qml_exe_path": "D:\\QML-GENESIS\\tools\\v0.12.3\\portable\\qml.exe",
+  "qml_exe_bytes": 18393088,
+  "qml_exe_sha256": "e5a870e591be3ab783dd14537afa311712d570f3ed6d1e2445076e74aee8b8d4",
+  "frozen_for_campaign": "WAVE II | PRISMATIC — Model 1 (google/gemma-4-E2B-it)",
+  "verified_at": "2026-12-14T17:48:00-08:00"
+}

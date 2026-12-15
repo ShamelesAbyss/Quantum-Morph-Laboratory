@@ -1,0 +1,3 @@
+profile,status,artifact_bytes,effective_bpp,mean_rel_frobenius_error,perplexity_ratio,mean_logit_kl,top1_agreement,final_layer_cosine,composite_fidelity_pct,vram_weight_mib,eval_tok_per_sec,generation_tok_per_sec,benchmark_pass_rate,mean_ttft_ms,mean_decode_tok_per_sec,integrity_recovered_reads,sha256
+INT3_HADAMARD,Failed,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured
+QMR-300,Pending,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured,not measured

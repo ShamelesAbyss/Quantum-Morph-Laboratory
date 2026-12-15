@@ -277,11 +277,11 @@ impl ModelRegistry {
             None => resolve_sidecar_file(
                 &qmf_path,
                 bundle_manifest.as_ref().map(|m| m.config_file.as_str()),
-                &["runtime-config-1024.json", "config.json"],
+                &crate::hub::RUNTIME_CONFIG_NAMES,
             )
             .ok_or_else(|| {
                 format!(
-                    "no runtime-config-1024.json or config.json found alongside {}",
+                    "no supported runtime config found alongside {}",
                     qmf_path.display()
                 )
             })?,

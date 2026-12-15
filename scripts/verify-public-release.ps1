@@ -47,6 +47,7 @@ New-Item -ItemType Directory -Path $dist | Out-Null
 $names = @(
     "Quantum-Morph-Laboratory-$Tag-Windows-x64.exe",
     "Quantum-Morph-Laboratory-$Tag-Windows-x64-Portable.zip",
+    "Quantum-Morph-Laboratory-$Tag-Windows-x64-Compliance.zip",
     "Quantum-Morph-Laboratory-$Tag-Linux-x64.tar.gz",
     "Quantum-Morph-Laboratory-$Tag-Source.tar.gz",
     'RELEASE_MANIFEST.json', 'SHA256SUMS.txt'
@@ -69,6 +70,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot compile independent verifier' }
 if ($LASTEXITCODE -ne 0) { throw 'Public provenance or checksum verification failed' }
 $portable = Join-Path $dist 'windows-portable'
 Expand-Archive -LiteralPath "$dist/Quantum-Morph-Laboratory-$Tag-Windows-x64-Portable.zip" -DestinationPath $portable
+$standaloneCompliance = Join-Path $dist 'standalone-compliance'
+Expand-Archive -LiteralPath "$dist/Quantum-Morph-Laboratory-$Tag-Windows-x64-Compliance.zip" -DestinationPath $standaloneCompliance
+& "$PSScriptRoot/test-release-compliance.ps1" -Target 'x86_64-pc-windows-msvc' -Directory $standaloneCompliance
+& "$PSScriptRoot/test-release-compliance.ps1" -Target 'x86_64-pc-windows-msvc' -Directory "$portable/compliance"
+if ((Get-FileHash -LiteralPath "$standaloneCompliance/third-party-index.json").Hash -cne (Get-FileHash -LiteralPath "$portable/compliance/third-party-index.json").Hash) { throw 'Standalone and portable compliance inventories differ' }
 $standaloneHash = (Get-FileHash -LiteralPath "$dist/Quantum-Morph-Laboratory-$Tag-Windows-x64.exe" -Algorithm SHA256).Hash
 $portableHash = (Get-FileHash -LiteralPath "$portable/qml-desktop.exe" -Algorithm SHA256).Hash
 if ($standaloneHash -cne $portableHash) { throw 'Public standalone and portable desktop differ' }
@@ -78,6 +84,7 @@ if (-not $IsWindows) {
     tar -xzf "$dist/Quantum-Morph-Laboratory-$Tag-Linux-x64.tar.gz" -C $dist
     if ($LASTEXITCODE -ne 0) { throw 'Public Linux archive cannot be extracted' }
     $linux = Join-Path $dist "Quantum-Morph-Laboratory-$Tag-Linux-x64"
+    & "$PSScriptRoot/test-release-compliance.ps1" -Target 'x86_64-unknown-linux-gnu' -Directory "$linux/compliance"
     & $contract package $linux
     if ($LASTEXITCODE -ne 0) { throw 'Public Linux package documentation is incomplete' }
     $version = & "$linux/qml" --version
@@ -85,6 +92,12 @@ if (-not $IsWindows) {
 } else {
     $version = & "$portable/qml.exe" --version
     if ($LASTEXITCODE -ne 0 -or $version.Trim() -cne "qml $($Tag.Substring(1))") { throw 'Public Windows CLI smoke test failed' }
+}
+$sourceDir = Join-Path $dist "Quantum-Morph-Laboratory-$Tag-Source"
+tar -xzf "$dist/Quantum-Morph-Laboratory-$Tag-Source.tar.gz" -C $dist
+if ($LASTEXITCODE -ne 0) { throw 'Public source archive cannot be extracted' }
+foreach ($triple in @('x86_64-unknown-linux-gnu','x86_64-pc-windows-msvc')) {
+    & "$PSScriptRoot/test-release-compliance.ps1" -Target $triple -Directory "$sourceDir/compliance/$triple"
 }
 if ($env:SIGN_RELEASES -eq 'true') {
     cosign verify-blob --bundle "$dist/RELEASE_MANIFEST.sigstore.json" --certificate-identity "https://github.com/$Repository/.github/workflows/release.yml@refs/tags/$Tag" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$dist/RELEASE_MANIFEST.json"

@@ -231,15 +231,7 @@ impl HuggingFaceClient {
         repo_id: &str,
         revision: Option<&str>,
     ) -> Result<HubModelInfo, String> {
-        validate_repo_id(repo_id)?;
-        if let Some(revision) = revision {
-            validate_revision(revision)?;
-        }
-        let mut url = format!("{API_ROOT}/{repo_id}?blobs=true");
-        if let Some(revision) = revision {
-            url.push_str("&revision=");
-            url.push_str(revision);
-        }
+        let url = build_model_info_url(repo_id, revision)?;
         let response = self
             .apply_auth(self.client.get(&url).timeout(Duration::from_secs(60)), &url)
             .send()
@@ -328,7 +320,7 @@ impl HuggingFaceClient {
         }
 
         let config_filename = choose_config(&files)
-            .ok_or_else(|| "repository lacks runtime-config-1024.json or config.json".to_owned())?;
+            .ok_or_else(|| "repository lacks a supported runtime configuration".to_owned())?;
         if !files.iter().any(|file| file.rfilename == "tokenizer.json") {
             return Err("repository lacks tokenizer.json required by Q-Core".into());
         }
@@ -933,6 +925,21 @@ impl HuggingFaceClient {
     }
 }
 
+fn build_model_info_url(repo_id: &str, revision: Option<&str>) -> Result<String, String> {
+    validate_repo_id(repo_id)?;
+    match revision {
+        Some(revision) => {
+            validate_revision(revision)?;
+            // The Hub resolves revisions in the path. A query parameter with
+            // this name is ignored and can silently return the current head.
+            Ok(format!(
+                "{API_ROOT}/{repo_id}/revision/{revision}?blobs=true"
+            ))
+        }
+        None => Ok(format!("{API_ROOT}/{repo_id}?blobs=true")),
+    }
+}
+
 fn build_model_search_url(query: &str, limit: usize) -> Result<reqwest::Url, String> {
     let query = query.trim();
     if query.is_empty()
@@ -1011,24 +1018,18 @@ fn select_bundle_files<'a>(
     qmf_filename: &str,
 ) -> Result<Vec<&'a HubFile>, String> {
     let mut names = vec![qmf_filename];
-    if info
-        .siblings
-        .iter()
-        .any(|file| file.rfilename == "runtime-config-1024.json")
+    if let Some(config) = preferred_config(info.siblings.iter().map(|file| file.rfilename.as_str()))
     {
-        names.push("runtime-config-1024.json");
-    } else if info
-        .siblings
-        .iter()
-        .any(|file| file.rfilename == "config.json")
-    {
-        names.push("config.json");
+        names.push(config);
     }
     names.push("tokenizer.json");
     for optional in [
         "LICENSE",
         "ATTRIBUTION.md",
+        "NOTICE",
+        "NOTICE.md",
         "SHA256SUMS",
+        "SHA256SUMS.txt",
         "README.md",
         "tokenizer_config.json",
         "generation_config.json",
@@ -1060,12 +1061,45 @@ fn select_bundle_files<'a>(
     Ok(out)
 }
 
-fn choose_config<'a>(files: &[&'a HubFile]) -> Option<&'a str> {
-    files
-        .iter()
-        .find(|file| file.rfilename == "runtime-config-1024.json")
-        .or_else(|| files.iter().find(|file| file.rfilename == "config.json"))
-        .map(|file| file.rfilename.as_str())
+// Keep the historical 1024 override first, then prefer a published runtime
+// override over the model's training configuration.
+pub(super) const RUNTIME_CONFIG_NAMES: [&str; 3] = [
+    "runtime-config-1024.json",
+    "runtime-config.json",
+    "config.json",
+];
+
+fn preferred_config<'a>(files: impl IntoIterator<Item = &'a str>) -> Option<&'static str> {
+    let mut selected = None;
+    for file in files {
+        if let Some(index) = RUNTIME_CONFIG_NAMES.iter().position(|name| *name == file) {
+            selected = Some(selected.map_or(index, |previous: usize| previous.min(index)));
+        }
+    }
+    selected.map(|index| RUNTIME_CONFIG_NAMES[index])
+}
+
+fn choose_config(files: &[&HubFile]) -> Option<&'static str> {
+    preferred_config(files.iter().map(|file| file.rfilename.as_str()))
+}
+
+#[cfg(test)]
+#[test]
+fn runtime_config_priority_is_independent_of_listing_order() {
+    assert_eq!(
+        preferred_config(["config.json", "runtime-config.json"]),
+        Some("runtime-config.json")
+    );
+    assert_eq!(
+        preferred_config([
+            "runtime-config.json",
+            "config.json",
+            "runtime-config-1024.json"
+        ]),
+        Some("runtime-config-1024.json")
+    );
+    assert_eq!(preferred_config(["config.json"]), Some("config.json"));
+    assert_eq!(preferred_config(["nested/config.json"]), None);
 }
 
 fn validate_runtime_sidecars(config_path: &Path, tokenizer_path: &Path) -> Result<(), String> {
@@ -1224,8 +1258,9 @@ fn select_canonical_safetensors_shards(siblings: &[HubFile]) -> Vec<&HubFile> {
 #[cfg(test)]
 mod tests {
     use super::{
-        HubModelInfo, HubModelSummary, HuggingFaceClient, build_model_search_url,
-        select_bundle_files, validate_remote_filename, validate_repo_id, validate_revision,
+        HubModelInfo, HubModelSummary, HuggingFaceClient, build_model_info_url,
+        build_model_search_url, select_bundle_files, validate_remote_filename, validate_repo_id,
+        validate_revision,
     };
     use std::fs::File;
     use std::path::PathBuf;
@@ -1240,6 +1275,47 @@ mod tests {
         assert!(validate_revision("5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765").is_ok());
         assert!(validate_revision("main").is_ok());
         assert!(validate_revision("../../main").is_err());
+    }
+
+    #[test]
+    fn model_metadata_uses_the_revision_path_and_preserves_lfs_metadata() {
+        let repo = "owner/model";
+        let pin = "5a21fc1da6a7ce45eee47c6c87fa20c7b94bd765";
+        assert_eq!(
+            build_model_info_url(repo, Some(pin)).unwrap(),
+            format!("https://huggingface.co/api/models/{repo}/revision/{pin}?blobs=true")
+        );
+        assert_eq!(
+            build_model_info_url(repo, Some("main")).unwrap(),
+            "https://huggingface.co/api/models/owner/model/revision/main?blobs=true"
+        );
+        assert_eq!(
+            build_model_info_url(repo, None).unwrap(),
+            "https://huggingface.co/api/models/owner/model?blobs=true"
+        );
+        assert!(build_model_info_url(repo, Some("main?blobs=false")).is_err());
+        assert!(build_model_info_url("owner/../private", Some(pin)).is_err());
+    }
+
+    #[test]
+    #[ignore = "contacts public Hugging Face metadata only; downloads no weights"]
+    fn live_historical_pin_resolves_the_verified_pilot_metadata() {
+        let repo = "ShamelesAbyss/SmolLM2-360M-Instruct-QMF";
+        let pin = "d7a316b17697d152a668d0fdf0c9e5d88e0c5d4a";
+        let client = HuggingFaceClient::new().unwrap();
+        let info = client.inspect_public_model(repo, Some(pin)).unwrap();
+        assert_eq!(info.sha, pin);
+        let file = info
+            .siblings
+            .iter()
+            .find(|file| file.rfilename == "int3-general.qmf")
+            .unwrap();
+        let lfs = file.lfs.as_ref().unwrap();
+        assert_eq!(lfs.size, 147_894_928);
+        assert_eq!(
+            lfs.sha256,
+            "fe5a6c460f7bce09c8a6d519b2d7af8a3db3c33c9b153b7aa0ea1a4c2fe878e8"
+        );
     }
 
     #[test]

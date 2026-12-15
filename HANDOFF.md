@@ -1,3 +1,9 @@
+## v0.12.3 | KEYSTONE distribution checkpoint
+
+- Based on public REFRACTION commit `de6b749b179df8cd71e11dcfda06459227d15132`; its public artifacts and checksums were independently verified.
+- KEYSTONE is a distribution release, not a new research platform for frozen PRISMATIC runs. Retain REFRACTION executable identity and per-run provenance for those runs.
+- Exact this-commit workspace CI and packaged CPU pilot results are recorded by GitHub Actions before publication. See [KEYSTONE release notes](docs/releases/v0.12.3.md) for commands and scope.
+
 ## PROJECT CONVERGENCE v0.12.2 | REFRACTION — WAVE I COMPLETE · READY FOR PRISMATIC (2026-12-14)
 
 **Active Software Release Platform:** `v0.12.2 | REFRACTION` (adds native single-submission **Gemma 4 `GpuFull`** execution — `head_dim <= 512`, sliding-window masking, proportional RoPE, PLE, KV sharing, `k_eq_v`, `GEGLU_TANH`, 4-norm sandwich, `layer_scalar`, softcapping — on top of `v0.12.1 | RESONANCE`). Historical provenance remains preserved for Models 1–2 (`v0.12.0`) and Models 3–5 (`v0.12.1`).

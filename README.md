@@ -12,7 +12,7 @@
 
 <p>
   <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml"><img src="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/actions/workflows/ci.yml/badge.svg?branch=main" alt="Repository Build Status"/></a>
-  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.12.2"/></a>
+  <a href="https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases"><img src="assets/badges/version.svg" alt="Release v0.12.3"/></a>
   <img src="assets/badges/rust-safe.svg" alt="Pure Safe Rust"/>
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
@@ -27,7 +27,7 @@
   <a href="#native-architecture">Architecture</a> ·
   <a href="#prism--q-synapse-showcase">Screenshots</a> ·
   <a href="#research--documentation-index">Docs</a> ·
-  <a href="docs/releases/v0.12.2.md">v0.12.2 Notes</a>
+  <a href="docs/releases/v0.12.3.md">v0.12.3 Notes</a>
 </p>
 
 </div>
@@ -40,6 +40,8 @@
 
 ## Get Quantum Morph Laboratory
 
+**KEYSTONE (`v0.12.3`)** improves Linux portability, pinned Hugging Face model loading, and distribution compliance. See the [KEYSTONE release notes](docs/releases/v0.12.3.md) for the verified scope and limitations.
+
 **CONVERGENCE / REFRACTION (`v0.12.2`)** advances QML's cross-architecture era with native single-submission **Gemma 4 `GpuFull`** execution (`E2B`, `E4B`, `12B`, `31B`; `head_dim <= 512`, sliding-window masking, proportional RoPE, PLE, KV sharing, `k_eq_v`, `GEGLU_TANH`, 4-norm sandwich, `layer_scalar`, and softcapping across `Fp32` and `Int8` KV caches, with `26B-A4B` MoE cleanly routed via `GpuHybrid`), building on `v0.12.1 | RESONANCE` (**Llama 3** and **YaRN** RoPE scaling), **Block-Hessian MAP-B sensitivity** with **condition-aware GPTQ shrinkage damping**, and the frozen 24-task **`convergence-suite-v1`** cross-domain benchmark across a unified 74-task evaluation workflow. Models 1–2 of Wave I retain verified historical `v0.12.0` provenance while Models 3–5 retain verified `v0.12.1 | RESONANCE` provenance; the [Wave II GENESIS ledger](docs/research/PROJECT_GENESIS_WAVE2.md) and [PROJECT CONVERGENCE governance](docs/research/PROJECT_CONVERGENCE.md) track experimental campaigns separately.
 
 For LaTeX work, open **Q-Synapse > SCRIBE**. You can edit a local document, review model-proposed changes and run the frozen benchmark on a compatible QMF. Check counts are not mathematical correctness scores. See the [SCRIBE operator guide and release notes](docs/releases/v0.11.0.md) for compiler availability and reproducible commands.
@@ -48,7 +50,7 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
-| **Native Desktop & CLI (`v0.12.2`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.12.2 Release Notes](docs/releases/v0.12.2.md) |
+| **Native Desktop & CLI (`v0.12.3`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.12.3 Release Notes](docs/releases/v0.12.3.md) |
 | **Hugging Face QMF Collection (`42` Artifacts)** | Verified `24B`, `14B`, DeepSeek `14B` / `0528-Qwen3-8B` / `Llama-8B` / `Qwen-7B` / `Qwen-1.5B` (`MIT`), `7B`, `1.5B`, SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 - `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.

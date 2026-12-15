@@ -57,6 +57,11 @@ CONTINUUM supersedes earlier authorization limits for continued correctness and 
 
 ---
 
+## KEYSTONE distribution and ecosystem
+
+- [v0.12.3 | KEYSTONE](docs/releases/v0.12.3.md): portable Linux packaging, pinned Hub loading, target-specific notices/SBOMs, and release validation.
+- The Hugging Face registry contribution is separate from the application release and remains subject to upstream acceptance.
+
 ## PROJECT CONVERGENCE (`v0.12.0` → `v0.12.2 | REFRACTION`) — Cross-Architecture Expansion
 
 - **Delivered in `v0.12.0 | CONVERGENCE`, `v0.12.1 | RESONANCE`, & `v0.12.2 | REFRACTION`:**

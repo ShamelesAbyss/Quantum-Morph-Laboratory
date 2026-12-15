@@ -135,10 +135,11 @@ pub fn validate_release_notes_text(tag: &str, text: &str) -> Result<(), String> 
     }
     Ok(())
 }
-pub fn artifact_names(tag: &str) -> [String; 4] {
+pub fn artifact_names(tag: &str) -> [String; 5] {
     [
         "Windows-x64.exe",
         "Windows-x64-Portable.zip",
+        "Windows-x64-Compliance.zip",
         "Linux-x64.tar.gz",
         "Source.tar.gz",
     ]

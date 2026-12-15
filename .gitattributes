@@ -19,3 +19,6 @@ experiments/genesis-wave2/** -text
 experiments/genesis/policies/** text eol=lf
 experiments/genesis/controller/** text eol=lf
 experiments/genesis/templates/** text eol=lf
+
+# Third-party notice hashes identify exact upstream bytes on every target.
+/compliance/upstream/** -text

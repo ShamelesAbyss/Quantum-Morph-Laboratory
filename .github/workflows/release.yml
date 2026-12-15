@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,9 +47,46 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build --workspace --release --locked
+      - name: Check Linux binary ABI floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for binary in target/release/qml target/release/qml-desktop; do
+            highest=$(readelf --version-info "$binary" | grep -oE 'GLIBC_[0-9]+([.][0-9]+)+' | sed 's/GLIBC_//' | sort -Vu | tail -1)
+            test -n "$highest"
+            if [ "$(printf '%s\n' "$highest" 2.39 | sort -V | tail -1)" != 2.39 ]; then
+              echo "$binary requires glibc $highest; maximum allowed is 2.39."
+              exit 1
+            fi
+          done
       - name: Package desktop, CLI and complete offline documentation
         shell: pwsh
         run: ./scripts/package-release.ps1 -Tag $env:RELEASE_TAG
+      - name: Qualify the packaged KEYSTONE CPU pilot before publication
+        if: env.RELEASE_TAG == 'v0.12.3'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP 'keystone-packaged-cli'
+          $null = New-Item -ItemType Directory -Path $package
+          $name = "Quantum-Morph-Laboratory-$env:RELEASE_TAG"
+          if ($IsWindows) {
+              Expand-Archive -LiteralPath "dist/$name-Windows-x64-Portable.zip" -DestinationPath $package
+              $exe = Join-Path $package 'qml.exe'
+          } else {
+              tar -xzf "dist/$name-Linux-x64.tar.gz" -C $package
+              if ($LASTEXITCODE -ne 0) { throw 'Candidate Linux package failed to extract' }
+              $exe = Join-Path $package "$name-Linux-x64/qml"
+          }
+          & ./scripts/verify-hub-pilot.ps1 -Executable $exe -RunDirectory (Join-Path $env:RUNNER_TEMP 'keystone-packaged-pilot') -ExpectRuntimeOverride
+      - name: Archive packaged KEYSTONE pilot evidence separately from publication
+        if: env.RELEASE_TAG == 'v0.12.3'
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystone-qualified-pilot-${{ runner.os }}
+          path: ${{ runner.temp }}/keystone-packaged-pilot/gate-evidence.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ runner.os }}
@@ -85,7 +122,15 @@ jobs:
           mkdir -p target
           rustc --edition=2024 -D warnings scripts/release_contract.rs -o target/release-contract
           target/release-contract validate . "$RELEASE_TAG" "$(git rev-parse HEAD)"
-          git archive --format=tar --prefix="Quantum-Morph-Laboratory-$RELEASE_TAG-Source/" HEAD | gzip -n > "dist/Quantum-Morph-Laboratory-$RELEASE_TAG-Source.tar.gz"
+          source_root="Quantum-Morph-Laboratory-$RELEASE_TAG-Source"
+          mkdir -p "target/source-archive/$source_root"
+          git archive --format=tar HEAD | tar -x -C "target/source-archive/$source_root"
+          for triple in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            out="$PWD/target/source-archive/$source_root/compliance/$triple"
+            pwsh -NoProfile -File scripts/new-release-compliance.ps1 -Target "$triple" -OutputDirectory "$out" -RequireComplete
+            pwsh -NoProfile -File scripts/test-release-compliance.ps1 -Target "$triple" -Directory "$out"
+          done
+          tar --sort=name --mtime="@$(git show -s --format=%ct HEAD)" --owner=0 --group=0 --numeric-owner -C target/source-archive -cf - "$source_root" | gzip -n > "dist/$source_root.tar.gz"
           target/release-contract prepare dist "$RELEASE_TAG" "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
@@ -172,7 +217,7 @@ jobs:
   verify-public:
     if: always() && needs.publish.result == 'success'
     needs: publish
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:

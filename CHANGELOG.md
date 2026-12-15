@@ -1,3 +1,10 @@
+## v0.12.3 | KEYSTONE (2026-12-15)
+
+- Verify pinned Hugging Face revisions and sidecars before registration and select the correct archived runtime configuration.
+- Build Linux releases with a glibc 2.39 maximum symbol requirement for both native executables.
+- Generate target-specific third-party notices and CycloneDX SBOMs, and enforce completeness and byte integrity in CI and release packaging.
+- Gate publication on CPU inference from the exact packaged Windows and Linux CLIs.
+
 ## v0.12.2 | REFRACTION (2026-12-14)
 
 Native single-submission **Gemma 4 `GpuFull`** execution (`docs/releases/v0.12.2.md`):

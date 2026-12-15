@@ -198,6 +198,7 @@ pub fn run_serve(args: Vec<String>) -> ExitCode {
         let load_opts = QCoreLoadOptions {
             context_limit_override: context_limit.or(reg.config.context_limit_override),
             vram_budget_bytes: None,
+            ..QCoreLoadOptions::default()
         };
         match CoreInferenceService::load_with_options(
             id, &qmf, &cfg, &tok, backend, kv_mode, load_opts,
@@ -235,6 +236,7 @@ pub fn run_serve(args: Vec<String>) -> ExitCode {
         let load_opts = QCoreLoadOptions {
             context_limit_override: context_limit.or(reg.config.context_limit_override),
             vram_budget_bytes: None,
+            ..QCoreLoadOptions::default()
         };
         match CoreInferenceService::load_with_options(
             entry.id.clone(),
@@ -1096,6 +1098,7 @@ pub fn run_chat_session(args: Vec<String>) -> ExitCode {
     let load_opts = QCoreLoadOptions {
         context_limit_override: context_limit.or(reg.config.context_limit_override),
         vram_budget_bytes: None,
+        ..QCoreLoadOptions::default()
     };
     let svc = match CoreInferenceService::load_with_options(
         entry.id.clone(),

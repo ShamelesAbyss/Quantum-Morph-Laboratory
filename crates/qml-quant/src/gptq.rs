@@ -1825,6 +1825,337 @@ pub fn fit_vq_calibrated(
     )
 }
 
+/// Bounded-memory chunked equivalent of [`fit_vq_calibrated`] for huge 2D tables (`[vocab, dim]`)
+/// so normalization and codebooks stream row-by-row without holding full `f64` matrices in RAM.
+#[allow(clippy::too_many_arguments)]
+pub fn fit_vq_calibrated_chunked<F>(
+    rows: usize,
+    cols: usize,
+    subvec_dim: usize,
+    codebook_size: usize,
+    num_stages: usize,
+    group_size: usize,
+    hadamard: HadamardSpec,
+    stats: &LayerCalibrationStats,
+    seed: u64,
+    row_chunk: usize,
+    mut read_chunk: F,
+) -> Result<VectorQuantMatrix, MatrixError>
+where
+    F: FnMut(usize, usize) -> Result<DenseMatrix, MatrixError>,
+{
+    if rows == 0
+        || cols == 0
+        || subvec_dim == 0
+        || codebook_size == 0
+        || codebook_size > 256
+        || num_stages == 0
+        || num_stages > 2
+        || group_size == 0
+        || stats.cols != cols
+    {
+        return Err(MatrixError::DimensionMismatch {
+            expected: cols,
+            actual: stats.cols,
+        });
+    }
+    let plans = build_gptq_block_plans(cols, stats, hadamard, 0.01)?;
+    let bs = stats.block_size;
+    let mut col_weights = vec![1.0_f64; cols];
+    for (b, plan) in plans.iter().enumerate() {
+        let start = b * bs;
+        col_weights[start..start + plan.len].copy_from_slice(&plan.diag_weights);
+    }
+    let gpr = cols.div_ceil(group_size);
+    let spr = cols.div_ceil(subvec_dim);
+    let total_subvecs = rows * spr;
+    let mut sv_weights = vec![0.0_f64; spr * subvec_dim];
+    for c in 0..cols {
+        sv_weights[c] = col_weights[c].max(1e-12);
+    }
+
+    let sample_cap = total_subvecs.min(8192);
+    let mut rng = DeterministicRng::new(seed ^ 0x5651_4750_5451_5733);
+    let sample_indices: Vec<usize> = if total_subvecs <= sample_cap {
+        (0..total_subvecs).collect()
+    } else {
+        let stride = (total_subvecs / sample_cap).max(1);
+        (0..sample_cap)
+            .map(|i| (i * stride + rng.next_usize(stride)) % total_subvecs)
+            .collect()
+    };
+    let mut sorted_samples: Vec<(usize, usize)> = sample_indices
+        .iter()
+        .enumerate()
+        .map(|(si, &sv_idx)| (sv_idx, si))
+        .collect();
+    sorted_samples.sort_unstable();
+
+    let weighted_sq_dist = |a: &[f64], b: &[f64], w: &[f64]| -> f64 {
+        let mut s = 0.0_f64;
+        for i in 0..a.len() {
+            let d = a[i] - b[i];
+            s += w[i] * d * d;
+        }
+        s
+    };
+    let nearest_w = |v: &[f64], w: &[f64], centroids: &[f64], k_eff: usize, d: usize| -> usize {
+        let mut best_k = 0usize;
+        let mut best_d = f64::INFINITY;
+        for k in 0..k_eff {
+            let dist = weighted_sq_dist(v, &centroids[k * d..(k + 1) * d], w);
+            if dist < best_d {
+                best_d = dist;
+                best_k = k;
+            }
+        }
+        best_k
+    };
+
+    let mut scales_f16 = vec![0u16; rows * gpr];
+    let mut sample_buf = vec![0.0_f64; sample_indices.len() * subvec_dim];
+    let stride_sv = spr * subvec_dim;
+    let step = row_chunk.max(1);
+    let mut s_cursor = 0usize;
+    let mut r_start = 0usize;
+    while r_start < rows {
+        let count = (rows - r_start).min(step);
+        let mat = read_chunk(r_start, count)?;
+        let rotated = rotate_rows_if_enabled(&mat, hadamard);
+        let mut norm_chunk = vec![0.0_f64; count * stride_sv];
+        for lr in 0..count {
+            let row = &rotated[lr * cols..(lr + 1) * cols];
+            let dst = &mut norm_chunk[lr * stride_sv..(lr + 1) * stride_sv];
+            for g in 0..gpr {
+                let start = g * group_size;
+                let end = (start + group_size).min(cols);
+                let mut w_sq = 0.0_f64;
+                let mut w_sum = 0.0_f64;
+                for c in start..end {
+                    let w = col_weights[c].max(1e-12);
+                    w_sq += w * row[c] * row[c];
+                    w_sum += w;
+                }
+                let rms = (w_sq / w_sum.max(1e-15)).sqrt();
+                let s_bits = f32_to_f16(rms as f32);
+                let scale = f64::from(f16_to_f32(s_bits));
+                scales_f16[(r_start + lr) * gpr + g] = s_bits;
+                if scale > 1e-12 {
+                    for c in start..end {
+                        dst[c] = row[c] / scale;
+                    }
+                }
+            }
+        }
+        let sv_lo = r_start * spr;
+        let sv_hi = (r_start + count) * spr;
+        while s_cursor < sorted_samples.len() && sorted_samples[s_cursor].0 < sv_hi {
+            let (sv_idx, si) = sorted_samples[s_cursor];
+            if sv_idx >= sv_lo {
+                let local_sv = sv_idx - sv_lo;
+                sample_buf[si * subvec_dim..(si + 1) * subvec_dim].copy_from_slice(
+                    &norm_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim],
+                );
+            }
+            s_cursor += 1;
+        }
+        r_start += count;
+    }
+
+    let mut sample_residual = sample_buf;
+    let mut stage_cbs_f16: Vec<Vec<u16>> = Vec::with_capacity(num_stages);
+    let mut stage_cbs_f64: Vec<Vec<f64>> = Vec::with_capacity(num_stages);
+    let k_eff = codebook_size.min(sample_indices.len().max(1));
+
+    for stage in 0..num_stages {
+        let mut centroids = vec![0.0_f64; codebook_size * subvec_dim];
+        let first_si = rng.next_usize(sample_indices.len());
+        centroids[..subvec_dim]
+            .copy_from_slice(&sample_residual[first_si * subvec_dim..(first_si + 1) * subvec_dim]);
+        let mut min_dists = vec![f64::INFINITY; sample_indices.len()];
+        for c_idx in 1..k_eff {
+            let prev = &centroids[(c_idx - 1) * subvec_dim..c_idx * subvec_dim];
+            let mut best_si = 0usize;
+            let mut best_d = -1.0_f64;
+            for (si, &sv_idx) in sample_indices.iter().enumerate() {
+                let sv_col = (sv_idx % spr) * subvec_dim;
+                let w = &sv_weights[sv_col..sv_col + subvec_dim];
+                let v = &sample_residual[si * subvec_dim..(si + 1) * subvec_dim];
+                let d = weighted_sq_dist(v, prev, w);
+                if d < min_dists[si] {
+                    min_dists[si] = d;
+                }
+                if min_dists[si] > best_d {
+                    best_d = min_dists[si];
+                    best_si = si;
+                }
+            }
+            centroids[c_idx * subvec_dim..(c_idx + 1) * subvec_dim].copy_from_slice(
+                &sample_residual[best_si * subvec_dim..(best_si + 1) * subvec_dim],
+            );
+        }
+
+        let mut sums = vec![0.0_f64; codebook_size * subvec_dim];
+        let mut wsums = vec![0.0_f64; codebook_size * subvec_dim];
+        for _ in 0..8 {
+            sums.fill(0.0);
+            wsums.fill(0.0);
+            for (si, &sv_idx) in sample_indices.iter().enumerate() {
+                let sv_col = (sv_idx % spr) * subvec_dim;
+                let w = &sv_weights[sv_col..sv_col + subvec_dim];
+                let v = &sample_residual[si * subvec_dim..(si + 1) * subvec_dim];
+                let best_k = nearest_w(v, w, &centroids, k_eff, subvec_dim);
+                let dst = &mut sums[best_k * subvec_dim..(best_k + 1) * subvec_dim];
+                let wdst = &mut wsums[best_k * subvec_dim..(best_k + 1) * subvec_dim];
+                for j in 0..subvec_dim {
+                    dst[j] += w[j] * v[j];
+                    wdst[j] += w[j];
+                }
+            }
+            for k in 0..k_eff {
+                let dst = &mut centroids[k * subvec_dim..(k + 1) * subvec_dim];
+                let src = &sums[k * subvec_dim..(k + 1) * subvec_dim];
+                let ws = &wsums[k * subvec_dim..(k + 1) * subvec_dim];
+                for j in 0..subvec_dim {
+                    if ws[j] > 1e-15 {
+                        dst[j] = src[j] / ws[j];
+                    }
+                }
+            }
+        }
+
+        let mut cb_f16 = Vec::with_capacity(codebook_size * subvec_dim);
+        let mut cb_f64 = vec![0.0_f64; codebook_size * subvec_dim];
+        for (i, &c) in centroids.iter().enumerate() {
+            let bits = f32_to_f16(c as f32);
+            cb_f16.push(bits);
+            cb_f64[i] = f64::from(f16_to_f32(bits));
+        }
+        if stage + 1 < num_stages {
+            for (si, &sv_idx) in sample_indices.iter().enumerate() {
+                let sv_col = (sv_idx % spr) * subvec_dim;
+                let w = &sv_weights[sv_col..sv_col + subvec_dim];
+                let v = &mut sample_residual[si * subvec_dim..(si + 1) * subvec_dim];
+                let k = nearest_w(v, w, &cb_f64, k_eff, subvec_dim);
+                let cb = &cb_f64[k * subvec_dim..(k + 1) * subvec_dim];
+                for (rv, &cv) in v.iter_mut().zip(cb) {
+                    *rv -= cv;
+                }
+            }
+        }
+        stage_cbs_f16.push(cb_f16);
+        stage_cbs_f64.push(cb_f64);
+    }
+
+    let mut codes = vec![0u8; total_subvecs * num_stages];
+    let mut r_start = 0usize;
+    while r_start < rows {
+        let count = (rows - r_start).min(step);
+        let mat = read_chunk(r_start, count)?;
+        let rotated = rotate_rows_if_enabled(&mat, hadamard);
+        let mut orig_chunk = vec![0.0_f64; count * stride_sv];
+        for lr in 0..count {
+            let row = &rotated[lr * cols..(lr + 1) * cols];
+            let dst = &mut orig_chunk[lr * stride_sv..(lr + 1) * stride_sv];
+            for g in 0..gpr {
+                let start = g * group_size;
+                let end = (start + group_size).min(cols);
+                let scale = f64::from(f16_to_f32(scales_f16[(r_start + lr) * gpr + g]));
+                if scale > 1e-12 {
+                    for c in start..end {
+                        dst[c] = row[c] / scale;
+                    }
+                }
+            }
+        }
+        let mut res_chunk = if num_stages == 2 {
+            orig_chunk.clone()
+        } else {
+            Vec::new()
+        };
+        let chunk_sv = count * spr;
+        let sv_offset = r_start * spr;
+        for (stage, cb_f64) in stage_cbs_f64.iter().enumerate() {
+            let src_buf = if num_stages == 2 {
+                &res_chunk
+            } else {
+                &orig_chunk
+            };
+            let assigned: Vec<u8> = (0..chunk_sv)
+                .into_par_iter()
+                .map(|local_sv| {
+                    let sv_col = (local_sv % spr) * subvec_dim;
+                    let w = &sv_weights[sv_col..sv_col + subvec_dim];
+                    let v = &src_buf[local_sv * subvec_dim..(local_sv + 1) * subvec_dim];
+                    nearest_w(v, w, cb_f64, k_eff, subvec_dim) as u8
+                })
+                .collect();
+            for (local_sv, &k) in assigned.iter().enumerate() {
+                codes[(sv_offset + local_sv) * num_stages + stage] = k;
+                if stage + 1 < num_stages {
+                    let cb = &cb_f64[k as usize * subvec_dim..(k as usize + 1) * subvec_dim];
+                    let v = &mut res_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim];
+                    for (rv, &cv) in v.iter_mut().zip(cb) {
+                        *rv -= cv;
+                    }
+                }
+            }
+        }
+        if num_stages == 2 {
+            let cb0 = &stage_cbs_f64[0];
+            let cb1 = &stage_cbs_f64[1];
+            let refined_s0: Vec<u8> = (0..chunk_sv)
+                .into_par_iter()
+                .map(|local_sv| {
+                    let sv_col = (local_sv % spr) * subvec_dim;
+                    let w = &sv_weights[sv_col..sv_col + subvec_dim];
+                    let orig = &orig_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim];
+                    let k1 = codes[(sv_offset + local_sv) * 2 + 1] as usize;
+                    let c1 = &cb1[k1 * subvec_dim..(k1 + 1) * subvec_dim];
+                    let tv: Vec<f64> = orig.iter().zip(c1).map(|(a, b)| a - b).collect();
+                    nearest_w(&tv, w, cb0, k_eff, subvec_dim) as u8
+                })
+                .collect();
+            for (local_sv, &k0) in refined_s0.iter().enumerate() {
+                codes[(sv_offset + local_sv) * 2] = k0;
+            }
+            let refined_s1: Vec<u8> = (0..chunk_sv)
+                .into_par_iter()
+                .map(|local_sv| {
+                    let sv_col = (local_sv % spr) * subvec_dim;
+                    let w = &sv_weights[sv_col..sv_col + subvec_dim];
+                    let orig = &orig_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim];
+                    let k0 = codes[(sv_offset + local_sv) * 2] as usize;
+                    let c0 = &cb0[k0 * subvec_dim..(k0 + 1) * subvec_dim];
+                    let tv: Vec<f64> = orig.iter().zip(c0).map(|(a, b)| a - b).collect();
+                    nearest_w(&tv, w, cb1, k_eff, subvec_dim) as u8
+                })
+                .collect();
+            for (local_sv, &k1) in refined_s1.iter().enumerate() {
+                codes[(sv_offset + local_sv) * 2 + 1] = k1;
+            }
+        }
+        r_start += count;
+    }
+
+    let mut codebooks_f16 = Vec::with_capacity(num_stages * codebook_size * subvec_dim);
+    for cb in stage_cbs_f16 {
+        codebooks_f16.extend_from_slice(&cb);
+    }
+    VectorQuantMatrix::from_raw(
+        rows,
+        cols,
+        subvec_dim,
+        codebook_size,
+        num_stages,
+        group_size,
+        hadamard,
+        codebooks_f16,
+        scales_f16,
+        codes,
+    )
+}
+
 /// Fit an **Activation-Weighted PROJECT ECHO** recovery adapter (`min ||(E - L R) diag(input_rms)||_F`)
 /// on top of any quantized base operator.
 pub fn fit_echo_calibrated(
@@ -3006,5 +3337,39 @@ mod aegis_calibration_tests {
             err2.is_finite() && err2 < 0.65,
             "ill-conditioned INT2 err2={err2}"
         );
+    }
+
+    #[test]
+    fn gptq_and_vq_calibrated_chunked_equal_whole_matrix() {
+        let rows = 16usize;
+        let cols = 128usize;
+        let mut rng = DeterministicRng::new(31415);
+        let data: Vec<f64> = (0..rows * cols).map(|_| rng.next_normal() * 0.1).collect();
+        let full = DenseMatrix::from_flat(rows, cols, data).unwrap();
+        let samples: Vec<Vec<f64>> = (0..8)
+            .map(|_| (0..cols).map(|_| rng.next_normal()).collect())
+            .collect();
+        let cal = LayerCalibrationStats::from_samples("chunked.weight", &samples, 64).unwrap();
+        let had = HadamardSpec::new(64, 777);
+        let read_chunk = |s: usize, n: usize| -> Result<DenseMatrix, MatrixError> {
+            DenseMatrix::from_flat(n, cols, full.as_slice()[s * cols..(s + n) * cols].to_vec())
+        };
+
+        let q3_full = quantize_int3_gptq(&full, 128, had, &cal, 0.01).unwrap();
+        let q3_chunk = crate::quantize_from_row_chunks(
+            rows,
+            5,
+            read_chunk,
+            |c| quantize_int3_gptq(c, 128, had, &cal, 0.01),
+            |cs| crate::Int3AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
+        )
+        .unwrap();
+        assert_eq!(q3_full, q3_chunk);
+
+        let vq_full = fit_vq_calibrated(&full, 8, 64, 1, 64, had, &cal, 555).unwrap();
+        let vq_chunk =
+            fit_vq_calibrated_chunked(rows, cols, 8, 64, 1, 64, had, &cal, 555, 5, read_chunk)
+                .unwrap();
+        assert_eq!(vq_full, vq_chunk);
     }
 }

@@ -740,6 +740,7 @@ mod tests {
             rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 4, 2026).unwrap();

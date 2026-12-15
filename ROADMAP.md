@@ -57,8 +57,9 @@ CONTINUUM supersedes earlier authorization limits for continued correctness and 
 
 ---
 
-## KEYSTONE distribution and ecosystem
+## TITANFORGE & KEYSTONE distribution and ecosystem
 
+- [v0.12.4 | TITANFORGE](docs/releases/v0.12.4.md): bounded-memory row-chunked compression (`embed_tokens_per_layer`), `--scope text-only` isolation, segmented WGPU storage buffers, and upstream Gemma 4 multi-EOS / `<|channel>thought` reasoning compliance.
 - [v0.12.3 | KEYSTONE](docs/releases/v0.12.3.md): portable Linux packaging, pinned Hub loading, target-specific notices/SBOMs, and release validation.
 - The Hugging Face registry contribution is separate from the application release and remains subject to upstream acceptance.
 

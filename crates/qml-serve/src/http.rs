@@ -590,6 +590,7 @@ fn run_inference_worker(
                 let opts = qml_runtime::QCoreLoadOptions {
                     context_limit_override: reg.config.context_limit_override,
                     vram_budget_bytes: None,
+                    ..qml_runtime::QCoreLoadOptions::default()
                 };
                 match CoreInferenceService::load_with_options(
                     model_id,

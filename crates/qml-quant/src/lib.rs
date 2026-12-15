@@ -18,9 +18,10 @@ pub use baselines::{
 pub use gptq::{
     DEFAULT_HESSIAN_BLOCK_SIZE, LayerCalibrationAccumulator, LayerCalibrationStats,
     MAX_HESSIAN_BLOCK_SIZE, ModelCalibrationProfile, activation_output_rel_error,
-    fit_echo_calibrated, fit_vq_calibrated, fit_weighted_affine_group, hessian_quadratic_rel_error,
-    hessian_storage_bytes, quantize_int2_gptq, quantize_int3_gptq, quantize_int4_sym_gptq,
-    quantize_ternary_gptq, rotate_hessian_block_hadamard, validate_research_hessian_block_size,
+    fit_echo_calibrated, fit_vq_calibrated, fit_vq_calibrated_chunked, fit_weighted_affine_group,
+    hessian_quadratic_rel_error, hessian_storage_bytes, quantize_int2_gptq, quantize_int3_gptq,
+    quantize_int4_sym_gptq, quantize_ternary_gptq, rotate_hessian_block_hadamard,
+    validate_research_hessian_block_size,
 };
 pub use map::{
     LayerAllocation, LayerCandidate, MapAllocationReport, MapConfig, MapLayerProfile,
@@ -33,6 +34,7 @@ pub use resonance::{
     ResonanceTensorProfile, TernaryPackedMatrix, VectorQuantMatrix, allocate_resonance_map_b,
     apply_hadamard_forward, apply_hadamard_inverse, estimate_consumer_hardware_fit, fwht_in_place,
     hadamard_signs, profile_tensor_for_resonance, profile_tensor_for_resonance_calibrated,
+    profile_tensor_for_resonance_chunked, quantize_from_row_chunks,
 };
 pub use rmq::{
     RmqAblationReport, RmqComparisonRow, RmqResidualKind, RmqSharedBasisCluster,

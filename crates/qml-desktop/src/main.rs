@@ -728,6 +728,7 @@ impl QmlDesktopApp {
                     min_free_ram_bytes,
                     checkpoint_dir,
                 },
+                model_scope: qml_forge::ForgeModelScope::Complete,
                 on_progress: Some(Arc::new(move |done, total, stage| {
                     let frac = if total > 0 {
                         (done as f32 / total as f32).clamp(0.0, 1.0)

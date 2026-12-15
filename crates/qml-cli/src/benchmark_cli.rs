@@ -984,6 +984,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     let mut print_json = false;
     let mut json_out: Option<PathBuf> = None;
     let mut csv_out: Option<PathBuf> = None;
+    let mut text_only = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -1087,6 +1088,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
                 i += 1;
                 csv_out = args.get(i).map(PathBuf::from);
             }
+            "--text-only" => text_only = true,
             other => {
                 eprintln!("unknown option for benchmark: {other}");
                 return ExitCode::from(2);
@@ -1186,6 +1188,7 @@ pub fn run_benchmark(args: Vec<String>) -> ExitCode {
     let load_opts = QCoreLoadOptions {
         context_limit_override: context_limit,
         vram_budget_bytes: None,
+        text_only,
     };
     let service = match CoreInferenceService::load_with_options(
         &model_id,

@@ -930,6 +930,7 @@ impl QSynapseState {
         let load_options = QCoreLoadOptions {
             context_limit_override: self.context_limit_override,
             vram_budget_bytes: None,
+            ..QCoreLoadOptions::default()
         };
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
@@ -4212,25 +4213,24 @@ struct EmittedReasoning {
     answer: String,
 }
 
-/// Split only complete literal `<think>...</think>` or `<|thought>...<thought|>` spans from emitted text.
+/// Split only complete literal `<think>...</think>`, Gemma 4 `<|channel>thought...<channel|>`,
+/// or legacy `<|thought>...<thought|>` spans from emitted text.
 /// The caller retains the original source string for copy, storage, and export.
 fn parse_emitted_reasoning(raw: &str) -> EmittedReasoning {
     let mut parsed = EmittedReasoning::default();
     let mut cursor = 0;
     while cursor < raw.len() {
         let remaining = &raw[cursor..];
-        let next_think = remaining
-            .find("<think>")
-            .map(|pos| (pos, "<think>", "</think>"));
-        let next_thought = remaining
-            .find("<|thought>")
-            .map(|pos| (pos, "<|thought>", "<thought|>"));
-        let selected = match (next_think, next_thought) {
-            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        };
+        let candidates = [
+            ("<|channel>thought\n", "<channel|>"),
+            ("<|channel>thought", "<channel|>"),
+            ("<think>", "</think>"),
+            ("<|thought>", "<thought|>"),
+        ];
+        let selected = candidates
+            .into_iter()
+            .filter_map(|(open, close)| remaining.find(open).map(|pos| (pos, open, close)))
+            .min_by_key(|&(pos, _, _)| pos);
         let Some((open_offset, open_tag, close_tag)) = selected else {
             parsed.answer.push_str(remaining);
             break;
@@ -4439,11 +4439,22 @@ mod tests {
         assert!(multiple.detected);
         assert_eq!(multiple.reasoning, "first\nsecond");
         assert_eq!(multiple.answer, "middleend");
+
+        let gemma_channel =
+            parse_emitted_reasoning("<|channel>thought\ndeliberate\n<channel|>final answer");
+        assert!(gemma_channel.detected);
+        assert_eq!(gemma_channel.reasoning, "deliberate\n");
+        assert_eq!(gemma_channel.answer, "final answer");
     }
 
     #[test]
     fn incomplete_or_orphan_reasoning_markers_remain_ordinary_text() {
-        for raw in ["before<think>unfinished", "</think>orphan", "plain"] {
+        for raw in [
+            "before<think>unfinished",
+            "<|channel>thought\nunfinished",
+            "</think>orphan",
+            "plain",
+        ] {
             let parsed = parse_emitted_reasoning(raw);
             assert!(!parsed.detected, "misclassified {raw:?}");
             assert!(parsed.reasoning.is_empty());

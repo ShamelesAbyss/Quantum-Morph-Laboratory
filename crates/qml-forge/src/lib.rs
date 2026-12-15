@@ -11,7 +11,9 @@ use qml_format::{
     QmfV1Builder,
 };
 use qml_model::{
-    PayloadBudget, PayloadError, SafetensorsFile, SafetensorsMetadata, SafetensorsSource,
+    DEFAULT_ROW_CHUNK_F64_BYTES, PayloadBudget, PayloadError, SafetensorsFile, SafetensorsMetadata,
+    SafetensorsSource, TensorMetadata, recommended_row_chunk, row_chunk_alignment_for_group,
+    tensor_decoded_f64_bytes,
 };
 use qml_quant::{
     BehaviorImportanceMap, Bf16Matrix, EchoBaseOperator, EchoCorrectedMatrix, FactorPrecision,
@@ -21,12 +23,13 @@ use qml_quant::{
     RmqResidualKind, RmqSharedBasisCluster, RmqSharedBasisConfig, RmqSharedCoreCluster,
     TernaryPackedMatrix, VectorQuantMatrix, allocate_from_profiles, allocate_resonance_map_b,
     deterministic_probe_vectors, evaluate_operator, fit_echo_calibrated, fit_vq_calibrated,
-    profile_layer_for_map, profile_tensor_for_resonance_calibrated, quantize_int2_gptq,
+    fit_vq_calibrated_chunked, profile_layer_for_map, profile_tensor_for_resonance_calibrated,
+    profile_tensor_for_resonance_chunked, quantize_from_row_chunks, quantize_int2_gptq,
     quantize_int3_gptq, quantize_int4_sym_gptq, quantize_ternary_gptq,
 };
 use qml_scope::{LayerRole, classify_tensor_name};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -38,28 +41,28 @@ use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 /// Abstraction over single-file `SafetensorsFile<R>` and multi-shard `SafetensorsSource`.
 trait TensorStreamSource {
     fn metadata(&self) -> &SafetensorsMetadata;
-    fn read_tensor_f64(
-        &mut self,
-        name: &str,
-        budget: &PayloadBudget,
-    ) -> Result<Vec<f64>, PayloadError>;
     fn read_tensor_matrix(
         &mut self,
         name: &str,
         budget: &PayloadBudget,
     ) -> Result<DenseMatrix, PayloadError>;
+    fn read_tensor_row_range_matrix(
+        &mut self,
+        name: &str,
+        start_row: usize,
+        row_count: usize,
+        budget: &PayloadBudget,
+    ) -> Result<DenseMatrix, PayloadError>;
+    fn read_tensor_f32_chunked(
+        &mut self,
+        name: &str,
+        budget: &PayloadBudget,
+    ) -> Result<Vec<f32>, PayloadError>;
 }
 
 impl<R: Read + Seek> TensorStreamSource for SafetensorsFile<R> {
     fn metadata(&self) -> &SafetensorsMetadata {
         SafetensorsFile::metadata(self)
-    }
-    fn read_tensor_f64(
-        &mut self,
-        name: &str,
-        budget: &PayloadBudget,
-    ) -> Result<Vec<f64>, PayloadError> {
-        SafetensorsFile::read_tensor_f64(self, name, budget)
     }
     fn read_tensor_matrix(
         &mut self,
@@ -68,18 +71,27 @@ impl<R: Read + Seek> TensorStreamSource for SafetensorsFile<R> {
     ) -> Result<DenseMatrix, PayloadError> {
         SafetensorsFile::read_tensor_matrix(self, name, budget)
     }
+    fn read_tensor_row_range_matrix(
+        &mut self,
+        name: &str,
+        start_row: usize,
+        row_count: usize,
+        budget: &PayloadBudget,
+    ) -> Result<DenseMatrix, PayloadError> {
+        SafetensorsFile::read_tensor_row_range_matrix(self, name, start_row, row_count, budget)
+    }
+    fn read_tensor_f32_chunked(
+        &mut self,
+        name: &str,
+        budget: &PayloadBudget,
+    ) -> Result<Vec<f32>, PayloadError> {
+        SafetensorsFile::read_tensor_f32_chunked(self, name, budget)
+    }
 }
 
 impl TensorStreamSource for SafetensorsSource {
     fn metadata(&self) -> &SafetensorsMetadata {
         SafetensorsSource::metadata(self)
-    }
-    fn read_tensor_f64(
-        &mut self,
-        name: &str,
-        budget: &PayloadBudget,
-    ) -> Result<Vec<f64>, PayloadError> {
-        SafetensorsSource::read_tensor_f64(self, name, budget)
     }
     fn read_tensor_matrix(
         &mut self,
@@ -87,6 +99,22 @@ impl TensorStreamSource for SafetensorsSource {
         budget: &PayloadBudget,
     ) -> Result<DenseMatrix, PayloadError> {
         SafetensorsSource::read_tensor_matrix(self, name, budget)
+    }
+    fn read_tensor_row_range_matrix(
+        &mut self,
+        name: &str,
+        start_row: usize,
+        row_count: usize,
+        budget: &PayloadBudget,
+    ) -> Result<DenseMatrix, PayloadError> {
+        SafetensorsSource::read_tensor_row_range_matrix(self, name, start_row, row_count, budget)
+    }
+    fn read_tensor_f32_chunked(
+        &mut self,
+        name: &str,
+        budget: &PayloadBudget,
+    ) -> Result<Vec<f32>, PayloadError> {
+        SafetensorsSource::read_tensor_f32_chunked(self, name, budget)
     }
 }
 
@@ -472,11 +500,57 @@ pub type ForgeProgressCallback = Arc<dyn Fn(usize, usize, &str) + Send + Sync>;
 /// Rich live telemetry callback invoked by Q-Forge for CLI / GUI job managers.
 pub type ForgeTelemetryCallback = Arc<dyn Fn(&ForgeJobTelemetry) + Send + Sync>;
 
+/// Multimodal tensor scope selection for Q-Forge model packaging.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForgeModelScope {
+    /// Include all checkpoint tensors (default; preserves existing multimodal/text checkpoints).
+    #[default]
+    Complete,
+    /// Preserve complete text/language backbone (including PLE embeddings, norms, lm_head)
+    /// while excluding unrelated vision and audio tower tensors.
+    TextOnly,
+}
+
+impl ForgeModelScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::TextOnly => "text_only",
+        }
+    }
+}
+
+/// Returns the canonical multimodal tower prefix if `name` is excluded under [`ForgeModelScope::TextOnly`].
+pub fn excluded_multimodal_prefix(name: &str) -> Option<&'static str> {
+    const PREFIXES: &[&str] = &[
+        "model.audio_tower.",
+        "model.vision_tower.",
+        "model.embed_audio.",
+        "model.embed_vision.",
+        "model.multi_modal_projector.",
+        "model.mm_projector.",
+        "audio_tower.",
+        "vision_tower.",
+        "embed_audio.",
+        "embed_vision.",
+        "multi_modal_projector.",
+        "mm_projector.",
+    ];
+    PREFIXES.iter().copied().find(|p| name.starts_with(p))
+}
+
+/// Returns `true` if `name` belongs to an unrelated multimodal tower excluded by [`ForgeModelScope::TextOnly`].
+pub fn is_excluded_multimodal_tensor(name: &str) -> bool {
+    excluded_multimodal_prefix(name).is_some()
+}
+
 /// Cooperative pause/cancellation, resource policy, and progress handle for Q-Forge.
 pub struct ForgeControl {
     pub cancel: Arc<AtomicBool>,
     pub pause: Arc<AtomicBool>,
     pub resources: ForgeResourcePolicy,
+    pub model_scope: ForgeModelScope,
     pub on_progress: Option<ForgeProgressCallback>,
     pub on_telemetry: Option<ForgeTelemetryCallback>,
 }
@@ -487,6 +561,7 @@ impl Default for ForgeControl {
             cancel: Arc::new(AtomicBool::new(false)),
             pause: Arc::new(AtomicBool::new(false)),
             resources: ForgeResourcePolicy::default(),
+            model_scope: ForgeModelScope::Complete,
             on_progress: None,
             on_telemetry: None,
         }
@@ -937,8 +1012,6 @@ fn forge_source_internal<S: TensorStreamSource>(
     let start = Instant::now();
     let meta = file.metadata().clone();
     let descriptor = strategy.descriptor();
-    let total_tensors = meta.tensors.len().max(1);
-    let mut processed_tensors = 0usize;
     let operation_label = descriptor.name.to_owned();
     let ckpt_dir = control.resources.checkpoint_dir.as_deref();
     let ckpt_file_hint = ckpt_dir.map(pass1_checkpoint_path);
@@ -968,17 +1041,51 @@ fn forge_source_internal<S: TensorStreamSource>(
     };
     builder.insert_metadata("assumptions", descriptor.assumptions);
     builder.insert_metadata("maturity", descriptor.maturity);
+    builder.insert_metadata("model_scope", control.model_scope.as_str());
     if let Some(cal) = calibration {
         builder.insert_metadata("activation_calibrated", "true");
         builder.insert_metadata("calibration_tokens", cal.calibration_tokens.to_string());
     }
 
+    // Apply explicit model scope (when TextOnly is selected, exclude unrelated multimodal towers
+    // while keeping the complete text backbone, PLE tables, norms, and output head intact).
+    let mut included_tensors = Vec::with_capacity(meta.tensors.len());
+    let mut excluded_count = 0_usize;
+    let mut excluded_params = 0_u64;
+    let mut excluded_prefixes = BTreeSet::new();
+    for info in &meta.tensors {
+        if control.model_scope == ForgeModelScope::TextOnly
+            && let Some(pref) = excluded_multimodal_prefix(&info.name)
+        {
+            excluded_count += 1;
+            excluded_params = excluded_params
+                .checked_add(qml_model::tensor_element_count(info)?)
+                .ok_or(QmfError::PayloadTooLarge)?;
+            excluded_prefixes.insert(pref.trim_end_matches('.'));
+            continue;
+        }
+        included_tensors.push(info);
+    }
+    builder.insert_metadata("excluded_multimodal_tensors", excluded_count.to_string());
+    builder.insert_metadata("excluded_multimodal_params", excluded_params.to_string());
+    builder.insert_metadata(
+        "excluded_multimodal_prefixes",
+        excluded_prefixes.into_iter().collect::<Vec<_>>().join(","),
+    );
+    builder.insert_metadata("included_tensors", included_tensors.len().to_string());
+
+    let total_tensors = included_tensors.len().max(1);
+    let mut processed_tensors = 0usize;
+
     let mut total_params = 0_u64;
     let mut tensor_summaries: Vec<TransformedTensorSummary> =
-        Vec::with_capacity(meta.tensors.len());
+        Vec::with_capacity(included_tensors.len());
     let mut sum_frob = 0.0_f64;
     let mut sum_mv = 0.0_f64;
     let mut mat_count = 0_usize;
+
+    let chunk_threshold_f64 = budget.max_tensor_bytes.min(DEFAULT_ROW_CHUNK_F64_BYTES);
+    let chunk_cap_f64 = (budget.max_tensor_bytes / 2).clamp(4096, DEFAULT_ROW_CHUNK_F64_BYTES);
 
     // Separate tensor names by dimensionality using metadata only (zero payload loaded yet).
     // Protected 2D control weights (MoE routers, LFM3 attention head gates) are routed
@@ -986,7 +1093,7 @@ fn forge_source_internal<S: TensorStreamSource>(
     let mut matrix_infos = Vec::new();
     let mut protected_2d_infos = Vec::new();
     let mut vector_infos = Vec::new();
-    for info in &meta.tensors {
+    for info in included_tensors {
         let count = qml_model::tensor_element_count(info)?;
         total_params = total_params
             .checked_add(count)
@@ -1017,9 +1124,8 @@ fn forge_source_internal<S: TensorStreamSource>(
             "streaming 1D tensors",
             ckpt_file_hint.as_deref(),
         )?;
-        let vals = file.read_tensor_f64(&info.name, budget)?;
+        let f32_vals = file.read_tensor_f32_chunked(&info.name, budget)?;
         let shape_usize: Vec<usize> = info.shape.iter().map(|&d| d as usize).collect();
-        let f32_vals: Vec<f32> = vals.into_iter().map(|v| v as f32).collect();
         builder.add_dense_f32(info.name.clone(), shape_usize.clone(), &f32_vals)?;
         tensor_summaries.push(TransformedTensorSummary {
             name: info.name.clone(),
@@ -1043,21 +1149,85 @@ fn forge_source_internal<S: TensorStreamSource>(
             "streaming protected control matrices",
             ckpt_file_hint.as_deref(),
         )?;
-        let mat = file.read_tensor_matrix(&info.name, budget)?;
-        let probes = deterministic_probe_vectors(mat.cols(), 4, seed);
+        let rows = info.shape[0] as usize;
+        let cols = info.shape[1] as usize;
+        let probes = deterministic_probe_vectors(cols, 4, seed);
+        let use_chunked = needs_row_chunked_decode(info, chunk_threshold_f64);
         let (rep_name, mv) = if matches!(strategy, TransformStrategy::Fp16) {
-            let op = rayon_pool.install(|| Fp16Matrix::quantize(&mat));
+            let op = if use_chunked {
+                let step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+                let mut payload_err: Option<PayloadError> = None;
+                let res = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    |s, n| match file.read_tensor_row_range_matrix(&info.name, s, n, budget) {
+                        Ok(m) => Ok(m),
+                        Err(e) => {
+                            payload_err = Some(e);
+                            Err(qml_core::MatrixError::Empty)
+                        }
+                    },
+                    |c| Ok(rayon_pool.install(|| Fp16Matrix::quantize(c))),
+                    |cs| Fp16Matrix::from_row_chunks(rows, cols, cs),
+                );
+                if let Some(e) = payload_err {
+                    return Err(ForgeError::Payload(e));
+                }
+                res?
+            } else {
+                let mat = file.read_tensor_matrix(&info.name, budget)?;
+                rayon_pool.install(|| Fp16Matrix::quantize(&mat))
+            };
             let mv = if in_memory_roundtrip {
-                evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+                if use_chunked {
+                    let step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+                    fast_matvec_rel_error_stream(
+                        file, &info.name, rows, &op, &probes, step, budget,
+                    )?
+                } else {
+                    let mat = file.read_tensor_matrix(&info.name, budget)?;
+                    evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+                }
             } else {
                 0.0
             };
             builder.add_fp16(info.name.clone(), &op)?;
             ("QMF_FP16_PROTECTED".to_owned(), mv)
         } else {
-            let op = rayon_pool.install(|| Bf16Matrix::quantize(&mat));
+            let op = if use_chunked {
+                let step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+                let mut payload_err: Option<PayloadError> = None;
+                let res = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    |s, n| match file.read_tensor_row_range_matrix(&info.name, s, n, budget) {
+                        Ok(m) => Ok(m),
+                        Err(e) => {
+                            payload_err = Some(e);
+                            Err(qml_core::MatrixError::Empty)
+                        }
+                    },
+                    |c| Ok(rayon_pool.install(|| Bf16Matrix::quantize(c))),
+                    |cs| Bf16Matrix::from_row_chunks(rows, cols, cs),
+                );
+                if let Some(e) = payload_err {
+                    return Err(ForgeError::Payload(e));
+                }
+                res?
+            } else {
+                let mat = file.read_tensor_matrix(&info.name, budget)?;
+                rayon_pool.install(|| Bf16Matrix::quantize(&mat))
+            };
             let mv = if in_memory_roundtrip {
-                evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+                if use_chunked {
+                    let step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+                    fast_matvec_rel_error_stream(
+                        file, &info.name, rows, &op, &probes, step, budget,
+                    )?
+                } else {
+                    let mat = file.read_tensor_matrix(&info.name, budget)?;
+                    evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+                }
             } else {
                 0.0
             };
@@ -1069,7 +1239,7 @@ fn forge_source_internal<S: TensorStreamSource>(
         mat_count += 1;
         tensor_summaries.push(TransformedTensorSummary {
             name: info.name.clone(),
-            shape: vec![mat.rows(), mat.cols()],
+            shape: vec![rows, cols],
             representation: rep_name,
             relative_frobenius_error: Some(mv),
             mean_matvec_rel_error: Some(mv),
@@ -1103,254 +1273,277 @@ fn forge_source_internal<S: TensorStreamSource>(
                     "single-pass streaming",
                     ckpt_file_hint.as_deref(),
                 )?;
-                let mat = file.read_tensor_matrix(&info.name, budget)?;
-                let probes = deterministic_probe_vectors(mat.cols(), 4, seed);
-                let (rep_name, rel_frob, mv_err) = match strategy {
-                    TransformStrategy::Fp16 => {
-                        let op = rayon_pool.install(|| Fp16Matrix::quantize(&mat));
-                        let mv = if in_memory_roundtrip {
-                            evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
-                        } else {
-                            0.0
-                        };
-                        builder.add_fp16(info.name.clone(), &op)?;
-                        ("QMF_FP16".to_owned(), mv, mv)
-                    }
-                    TransformStrategy::Bf16 => {
-                        let op = rayon_pool.install(|| Bf16Matrix::quantize(&mat));
-                        let mv = if in_memory_roundtrip {
-                            evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
-                        } else {
-                            0.0
-                        };
-                        builder.add_bf16(info.name.clone(), &op)?;
-                        ("QMF_BF16".to_owned(), mv, mv)
-                    }
-                    TransformStrategy::Int8Sym { group_size } => {
-                        let op =
-                            rayon_pool.install(|| Int8SymMatrix::quantize(&mat, *group_size))?;
-                        let ev = evaluate_operator(&mat, &op, &probes, 0)?;
-                        builder.add_int8_sym(info.name.clone(), &op)?;
-                        (
-                            "QMF_INT8_SYM".to_owned(),
-                            ev.relative_frobenius_error,
-                            ev.mean_matvec_rel_error,
-                        )
-                    }
-                    TransformStrategy::Int4Sym { group_size } => {
-                        let cal_stats = calibration
-                            .and_then(|c| c.get(&info.name))
-                            .filter(|s| s.cols == mat.cols());
-                        let op = rayon_pool.install(|| {
-                            if let Some(stats) = cal_stats {
-                                quantize_int4_sym_gptq(&mat, *group_size, stats, 0.01)
-                            } else {
-                                Int4SymGroupMatrix::quantize(&mat, *group_size)
+                let rows = info.shape[0] as usize;
+                let cols = info.shape[1] as usize;
+                let probes = deterministic_probe_vectors(cols, 4, seed);
+                let (rep_name, rel_frob, mv_err) =
+                    if needs_row_chunked_decode(info, chunk_threshold_f64) {
+                        forge_single_pass_matrix_chunked(
+                            file,
+                            &info.name,
+                            rows,
+                            cols,
+                            strategy,
+                            idx,
+                            seed,
+                            calibration,
+                            budget,
+                            chunk_cap_f64,
+                            in_memory_roundtrip,
+                            &probes,
+                            &rayon_pool,
+                            &mut builder,
+                        )?
+                    } else {
+                        let mat = file.read_tensor_matrix(&info.name, budget)?;
+                        match strategy {
+                            TransformStrategy::Fp16 => {
+                                let op = rayon_pool.install(|| Fp16Matrix::quantize(&mat));
+                                let mv = if in_memory_roundtrip {
+                                    evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+                                } else {
+                                    0.0
+                                };
+                                builder.add_fp16(info.name.clone(), &op)?;
+                                ("QMF_FP16".to_owned(), mv, mv)
                             }
-                        })?;
-                        let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                        builder.add_int4_sym(info.name.clone(), &op)?;
-                        ("QMF_INT4_SYM".to_owned(), mv, mv)
-                    }
-                    TransformStrategy::Int4Asym { group_size } => {
-                        let op = Int4AsymGroupMatrix::quantize(&mat, *group_size)?;
-                        let ev = evaluate_operator(&mat, &op, &probes, 0)?;
-                        builder.add_int4_asym(info.name.clone(), &op)?;
-                        (
-                            "QMF_INT4_ASYM".to_owned(),
-                            ev.relative_frobenius_error,
-                            ev.mean_matvec_rel_error,
-                        )
-                    }
-                    TransformStrategy::LowRankSvd { rank, precision } => {
-                        let r = (*rank).max(1).min(mat.rows().min(mat.cols()));
-                        let op = LowRankSvdMatrix::from_matrix(
-                            &mat,
-                            r,
-                            *precision,
-                            seed.wrapping_add(idx as u64),
-                        )?;
-                        let ev = evaluate_operator(&mat, &op, &probes, 0)?;
-                        builder.add_low_rank_svd(info.name.clone(), &op)?;
-                        (
-                            "QMF_SVD".to_owned(),
-                            ev.relative_frobenius_error,
-                            ev.mean_matvec_rel_error,
-                        )
-                    }
-                    TransformStrategy::Int3Hadamard {
-                        group_size,
-                        hadamard_block,
-                    } => {
-                        let had = HadamardSpec::new(
-                            *hadamard_block,
-                            seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
-                        );
-                        let cal_stats = calibration
-                            .and_then(|c| c.get(&info.name))
-                            .filter(|s| s.cols == mat.cols());
-                        let op = rayon_pool.install(|| {
-                            if let Some(stats) = cal_stats {
-                                quantize_int3_gptq(&mat, *group_size, had, stats, 0.01)
-                            } else {
-                                Int3AsymGroupMatrix::quantize(&mat, *group_size, had)
+                            TransformStrategy::Bf16 => {
+                                let op = rayon_pool.install(|| Bf16Matrix::quantize(&mat));
+                                let mv = if in_memory_roundtrip {
+                                    evaluate_operator(&mat, &op, &probes, 0)?.mean_matvec_rel_error
+                                } else {
+                                    0.0
+                                };
+                                builder.add_bf16(info.name.clone(), &op)?;
+                                ("QMF_BF16".to_owned(), mv, mv)
                             }
-                        })?;
-                        let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                        builder.add_int3_asym(info.name.clone(), &op)?;
-                        (op.method_name().to_owned(), mv, mv)
-                    }
-                    TransformStrategy::Int2Hadamard {
-                        group_size,
-                        hadamard_block,
-                    } => {
-                        let had = HadamardSpec::new(
-                            *hadamard_block,
-                            seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
-                        );
-                        let cal_stats = calibration
-                            .and_then(|c| c.get(&info.name))
-                            .filter(|s| s.cols == mat.cols());
-                        let op = rayon_pool.install(|| {
-                            if let Some(stats) = cal_stats {
-                                quantize_int2_gptq(&mat, *group_size, had, stats, 0.01)
-                            } else {
-                                Int2AsymGroupMatrix::quantize(&mat, *group_size, had)
+                            TransformStrategy::Int8Sym { group_size } => {
+                                let op = rayon_pool
+                                    .install(|| Int8SymMatrix::quantize(&mat, *group_size))?;
+                                let ev = evaluate_operator(&mat, &op, &probes, 0)?;
+                                builder.add_int8_sym(info.name.clone(), &op)?;
+                                (
+                                    "QMF_INT8_SYM".to_owned(),
+                                    ev.relative_frobenius_error,
+                                    ev.mean_matvec_rel_error,
+                                )
                             }
-                        })?;
-                        let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                        builder.add_int2_asym(info.name.clone(), &op)?;
-                        (op.method_name().to_owned(), mv, mv)
-                    }
-                    TransformStrategy::TernaryHadamard {
-                        group_size,
-                        hadamard_block,
-                    } => {
-                        let had = HadamardSpec::new(
-                            *hadamard_block,
-                            seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
-                        );
-                        let cal_stats = calibration
-                            .and_then(|c| c.get(&info.name))
-                            .filter(|s| s.cols == mat.cols());
-                        let op = rayon_pool.install(|| {
-                            if let Some(stats) = cal_stats {
-                                quantize_ternary_gptq(&mat, *group_size, had, stats, 0.01)
-                            } else {
-                                TernaryPackedMatrix::quantize(&mat, *group_size, had)
+                            TransformStrategy::Int4Sym { group_size } => {
+                                let cal_stats = calibration
+                                    .and_then(|c| c.get(&info.name))
+                                    .filter(|s| s.cols == mat.cols());
+                                let op = rayon_pool.install(|| {
+                                    if let Some(stats) = cal_stats {
+                                        quantize_int4_sym_gptq(&mat, *group_size, stats, 0.01)
+                                    } else {
+                                        Int4SymGroupMatrix::quantize(&mat, *group_size)
+                                    }
+                                })?;
+                                let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                builder.add_int4_sym(info.name.clone(), &op)?;
+                                ("QMF_INT4_SYM".to_owned(), mv, mv)
                             }
-                        })?;
-                        let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                        builder.add_ternary_packed(info.name.clone(), &op)?;
-                        (op.method_name().to_owned(), mv, mv)
-                    }
-                    TransformStrategy::VectorQuant {
-                        subvec_dim,
-                        codebook_size,
-                        num_stages,
-                        group_size,
-                        hadamard_block,
-                    } => {
-                        let had = HadamardSpec::new(
-                            *hadamard_block,
-                            seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
-                        );
-                        let cal_stats = calibration
-                            .and_then(|c| c.get(&info.name))
-                            .filter(|s| s.cols == mat.cols());
-                        let op = if let Some(stats) = cal_stats {
-                            fit_vq_calibrated(
-                                &mat,
-                                *subvec_dim,
-                                *codebook_size,
-                                *num_stages,
-                                *group_size,
-                                had,
-                                stats,
-                                seed.wrapping_add(idx as u64),
-                            )?
-                        } else {
-                            VectorQuantMatrix::fit(
-                                &mat,
-                                *subvec_dim,
-                                *codebook_size,
-                                *num_stages,
-                                *group_size,
-                                had,
-                                seed.wrapping_add(idx as u64),
-                            )?
-                        };
-                        let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                        builder.add_vector_quant(info.name.clone(), &op)?;
-                        (op.method_name().to_owned(), mv, mv)
-                    }
-                    TransformStrategy::Int2Echo {
-                        group_size,
-                        hadamard_block,
-                        echo_rank,
-                        sparse_fraction,
-                    } => {
-                        let had = HadamardSpec::new(
-                            *hadamard_block,
-                            seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
-                        );
-                        let cal_stats = calibration
-                            .and_then(|c| c.get(&info.name))
-                            .filter(|s| s.cols == mat.cols());
-                        let op = if let Some(stats) = cal_stats {
-                            let base = quantize_int2_gptq(&mat, *group_size, had, stats, 0.01)?;
-                            fit_echo_calibrated(
-                                &mat,
-                                EchoBaseOperator::Int2Asym(base),
-                                stats,
-                                *echo_rank,
-                                *sparse_fraction,
-                                seed.wrapping_add(idx as u64),
-                            )?
-                        } else {
-                            let base = Int2AsymGroupMatrix::quantize(&mat, *group_size, had)?;
-                            EchoCorrectedMatrix::fit(
-                                &mat,
-                                EchoBaseOperator::Int2Asym(base),
-                                *echo_rank,
-                                *sparse_fraction,
-                                seed.wrapping_add(idx as u64),
-                            )?
-                        };
-                        let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                        builder.add_echo_corrected(info.name.clone(), &op)?;
-                        (op.method_name().to_owned(), mv, mv)
-                    }
-                    TransformStrategy::BehaviorProtected {
-                        base_group_size,
-                        protected_layers,
-                    } => {
-                        let (layer_opt, _) = classify_tensor_name(&info.name);
-                        if layer_opt.is_some_and(|l| protected_layers.contains(&l)) {
-                            let op = Int8SymMatrix::quantize(&mat, 64)?;
-                            let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                            builder.add_int8_sym(info.name.clone(), &op)?;
-                            ("QMF_INT8_SYM_PROTECTED".to_owned(), mv, mv)
-                        } else {
-                            let op = Int4SymGroupMatrix::quantize(&mat, *base_group_size)?;
-                            let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
-                            builder.add_int4_sym(info.name.clone(), &op)?;
-                            ("QMF_INT4_SYM".to_owned(), mv, mv)
+                            TransformStrategy::Int4Asym { group_size } => {
+                                let op = Int4AsymGroupMatrix::quantize(&mat, *group_size)?;
+                                let ev = evaluate_operator(&mat, &op, &probes, 0)?;
+                                builder.add_int4_asym(info.name.clone(), &op)?;
+                                (
+                                    "QMF_INT4_ASYM".to_owned(),
+                                    ev.relative_frobenius_error,
+                                    ev.mean_matvec_rel_error,
+                                )
+                            }
+                            TransformStrategy::LowRankSvd { rank, precision } => {
+                                let r = (*rank).max(1).min(mat.rows().min(mat.cols()));
+                                let op = LowRankSvdMatrix::from_matrix(
+                                    &mat,
+                                    r,
+                                    *precision,
+                                    seed.wrapping_add(idx as u64),
+                                )?;
+                                let ev = evaluate_operator(&mat, &op, &probes, 0)?;
+                                builder.add_low_rank_svd(info.name.clone(), &op)?;
+                                (
+                                    "QMF_SVD".to_owned(),
+                                    ev.relative_frobenius_error,
+                                    ev.mean_matvec_rel_error,
+                                )
+                            }
+                            TransformStrategy::Int3Hadamard {
+                                group_size,
+                                hadamard_block,
+                            } => {
+                                let had = HadamardSpec::new(
+                                    *hadamard_block,
+                                    seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+                                );
+                                let cal_stats = calibration
+                                    .and_then(|c| c.get(&info.name))
+                                    .filter(|s| s.cols == mat.cols());
+                                let op = rayon_pool.install(|| {
+                                    if let Some(stats) = cal_stats {
+                                        quantize_int3_gptq(&mat, *group_size, had, stats, 0.01)
+                                    } else {
+                                        Int3AsymGroupMatrix::quantize(&mat, *group_size, had)
+                                    }
+                                })?;
+                                let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                builder.add_int3_asym(info.name.clone(), &op)?;
+                                (op.method_name().to_owned(), mv, mv)
+                            }
+                            TransformStrategy::Int2Hadamard {
+                                group_size,
+                                hadamard_block,
+                            } => {
+                                let had = HadamardSpec::new(
+                                    *hadamard_block,
+                                    seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+                                );
+                                let cal_stats = calibration
+                                    .and_then(|c| c.get(&info.name))
+                                    .filter(|s| s.cols == mat.cols());
+                                let op = rayon_pool.install(|| {
+                                    if let Some(stats) = cal_stats {
+                                        quantize_int2_gptq(&mat, *group_size, had, stats, 0.01)
+                                    } else {
+                                        Int2AsymGroupMatrix::quantize(&mat, *group_size, had)
+                                    }
+                                })?;
+                                let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                builder.add_int2_asym(info.name.clone(), &op)?;
+                                (op.method_name().to_owned(), mv, mv)
+                            }
+                            TransformStrategy::TernaryHadamard {
+                                group_size,
+                                hadamard_block,
+                            } => {
+                                let had = HadamardSpec::new(
+                                    *hadamard_block,
+                                    seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+                                );
+                                let cal_stats = calibration
+                                    .and_then(|c| c.get(&info.name))
+                                    .filter(|s| s.cols == mat.cols());
+                                let op = rayon_pool.install(|| {
+                                    if let Some(stats) = cal_stats {
+                                        quantize_ternary_gptq(&mat, *group_size, had, stats, 0.01)
+                                    } else {
+                                        TernaryPackedMatrix::quantize(&mat, *group_size, had)
+                                    }
+                                })?;
+                                let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                builder.add_ternary_packed(info.name.clone(), &op)?;
+                                (op.method_name().to_owned(), mv, mv)
+                            }
+                            TransformStrategy::VectorQuant {
+                                subvec_dim,
+                                codebook_size,
+                                num_stages,
+                                group_size,
+                                hadamard_block,
+                            } => {
+                                let had = HadamardSpec::new(
+                                    *hadamard_block,
+                                    seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+                                );
+                                let cal_stats = calibration
+                                    .and_then(|c| c.get(&info.name))
+                                    .filter(|s| s.cols == mat.cols());
+                                let op = if let Some(stats) = cal_stats {
+                                    fit_vq_calibrated(
+                                        &mat,
+                                        *subvec_dim,
+                                        *codebook_size,
+                                        *num_stages,
+                                        *group_size,
+                                        had,
+                                        stats,
+                                        seed.wrapping_add(idx as u64),
+                                    )?
+                                } else {
+                                    VectorQuantMatrix::fit(
+                                        &mat,
+                                        *subvec_dim,
+                                        *codebook_size,
+                                        *num_stages,
+                                        *group_size,
+                                        had,
+                                        seed.wrapping_add(idx as u64),
+                                    )?
+                                };
+                                let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                builder.add_vector_quant(info.name.clone(), &op)?;
+                                (op.method_name().to_owned(), mv, mv)
+                            }
+                            TransformStrategy::Int2Echo {
+                                group_size,
+                                hadamard_block,
+                                echo_rank,
+                                sparse_fraction,
+                            } => {
+                                let had = HadamardSpec::new(
+                                    *hadamard_block,
+                                    seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+                                );
+                                let cal_stats = calibration
+                                    .and_then(|c| c.get(&info.name))
+                                    .filter(|s| s.cols == mat.cols());
+                                let op = if let Some(stats) = cal_stats {
+                                    let base =
+                                        quantize_int2_gptq(&mat, *group_size, had, stats, 0.01)?;
+                                    fit_echo_calibrated(
+                                        &mat,
+                                        EchoBaseOperator::Int2Asym(base),
+                                        stats,
+                                        *echo_rank,
+                                        *sparse_fraction,
+                                        seed.wrapping_add(idx as u64),
+                                    )?
+                                } else {
+                                    let base =
+                                        Int2AsymGroupMatrix::quantize(&mat, *group_size, had)?;
+                                    EchoCorrectedMatrix::fit(
+                                        &mat,
+                                        EchoBaseOperator::Int2Asym(base),
+                                        *echo_rank,
+                                        *sparse_fraction,
+                                        seed.wrapping_add(idx as u64),
+                                    )?
+                                };
+                                let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                builder.add_echo_corrected(info.name.clone(), &op)?;
+                                (op.method_name().to_owned(), mv, mv)
+                            }
+                            TransformStrategy::BehaviorProtected {
+                                base_group_size,
+                                protected_layers,
+                            } => {
+                                let (layer_opt, _) = classify_tensor_name(&info.name);
+                                if layer_opt.is_some_and(|l| protected_layers.contains(&l)) {
+                                    let op = Int8SymMatrix::quantize(&mat, 64)?;
+                                    let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                    builder.add_int8_sym(info.name.clone(), &op)?;
+                                    ("QMF_INT8_SYM_PROTECTED".to_owned(), mv, mv)
+                                } else {
+                                    let op = Int4SymGroupMatrix::quantize(&mat, *base_group_size)?;
+                                    let mv = fast_matvec_rel_error(&mat, &op, &probes)?;
+                                    builder.add_int4_sym(info.name.clone(), &op)?;
+                                    ("QMF_INT4_SYM".to_owned(), mv, mv)
+                                }
+                            }
+                            _ => unreachable!(),
                         }
-                    }
-                    _ => unreachable!(),
-                };
+                    };
                 sum_frob += rel_frob;
                 sum_mv += mv_err;
                 mat_count += 1;
                 tensor_summaries.push(TransformedTensorSummary {
                     name: info.name.clone(),
-                    shape: vec![mat.rows(), mat.cols()],
+                    shape: vec![rows, cols],
                     representation: rep_name,
                     relative_frobenius_error: Some(rel_frob),
                     mean_matvec_rel_error: Some(mv_err),
                 });
-                // `mat` drops here before loading the next tensor!
                 processed_tensors += 1;
                 control.report(processed_tensors, total_tensors, &info.name);
                 let _ = control.emit_telemetry(
@@ -1899,24 +2092,54 @@ fn forge_source_internal<S: TensorStreamSource>(
                         total_tensors,
                         &format!("{} MAP-B pass 1/2: {}", profile.code(), info.name),
                     );
-                    let mat = file.read_tensor_matrix(&info.name, budget)?;
+                    let rows = info.shape[0] as usize;
+                    let cols = info.shape[1] as usize;
                     let (layer_idx, _) = classify_tensor_name(&info.name);
                     let bw = behavior_weights.weight_for_tensor(&info.name, layer_idx, max_layer);
                     let cal_stats = calibration
                         .and_then(|c| c.get(&info.name))
-                        .filter(|s| s.cols == mat.cols());
-                    let profiled = rayon_pool.install(|| {
-                        profile_tensor_for_resonance_calibrated(
+                        .filter(|s| s.cols == cols);
+                    let profiled = if needs_row_chunked_decode(info, chunk_threshold_f64) {
+                        let step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+                        let mut payload_err: Option<PayloadError> = None;
+                        let res = profile_tensor_for_resonance_chunked(
                             &info.name,
                             idx,
-                            &mat,
+                            rows,
+                            cols,
                             bw,
                             *include_vq,
-                            *include_echo,
                             cal_stats,
                             seed,
-                        )
-                    })?;
+                            step,
+                            |s, n| match file.read_tensor_row_range_matrix(&info.name, s, n, budget)
+                            {
+                                Ok(m) => Ok(m),
+                                Err(e) => {
+                                    payload_err = Some(e);
+                                    Err(qml_core::MatrixError::Empty)
+                                }
+                            },
+                        );
+                        if let Some(e) = payload_err {
+                            return Err(ForgeError::Payload(e));
+                        }
+                        res?
+                    } else {
+                        let mat = file.read_tensor_matrix(&info.name, budget)?;
+                        rayon_pool.install(|| {
+                            profile_tensor_for_resonance_calibrated(
+                                &info.name,
+                                idx,
+                                &mat,
+                                bw,
+                                *include_vq,
+                                *include_echo,
+                                cal_stats,
+                                seed,
+                            )
+                        })?
+                    };
                     profiles.push(profiled);
                     if ckpt_dir.is_some()
                         && (profiles.len().is_multiple_of(8)
@@ -1960,7 +2183,10 @@ fn forge_source_internal<S: TensorStreamSource>(
 
                 // Pass 2 (constant-memory streaming): encode each tensor ONLY with its MAP-B winner
                 for (idx, alloc) in plan.allocations.iter().enumerate() {
-                    let name = &matrix_infos[idx].name;
+                    let info = &matrix_infos[idx];
+                    let name = &info.name;
+                    let rows = info.shape[0] as usize;
+                    let cols = info.shape[1] as usize;
                     let ckpt_status = if ckpt_dir.is_some() {
                         "Pass 1 checkpoint saved".to_owned()
                     } else {
@@ -1976,171 +2202,188 @@ fn forge_source_internal<S: TensorStreamSource>(
                         &ckpt_status,
                         ckpt_file_hint.as_deref(),
                     )?;
-                    let mat = file.read_tensor_matrix(name, budget)?;
                     let had = HadamardSpec::new(64, seed ^ (idx as u64).wrapping_mul(0x9e37_79b9));
                     let cal_stats = calibration
                         .and_then(|c| c.get(name))
-                        .filter(|s| s.cols == mat.cols());
-                    let rep_name = rayon_pool.install(|| -> Result<String, ForgeError> {
-                        Ok(match alloc.selected.kind {
-                            ResonanceCandidateKind::VqD8Hadamard => {
-                                let cb_k = if mat.rows() > 8192 || mat.cols() > 8192 {
-                                    64
-                                } else {
-                                    256
-                                };
-                                let op = if let Some(s) = cal_stats {
-                                    fit_vq_calibrated(
-                                        &mat,
-                                        8,
-                                        cb_k,
-                                        1,
-                                        64,
-                                        had,
-                                        s,
-                                        seed + idx as u64,
-                                    )?
-                                } else {
-                                    VectorQuantMatrix::fit(
-                                        &mat,
-                                        8,
-                                        cb_k,
-                                        1,
-                                        64,
-                                        had,
-                                        seed + idx as u64,
-                                    )?
-                                };
-                                builder.add_vector_quant(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::TernaryHadamardG128 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_ternary_gptq(&mat, 128, had, s, 0.01)?
-                                } else {
-                                    TernaryPackedMatrix::quantize(&mat, 128, had)?
-                                };
-                                builder.add_ternary_packed(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::TernaryHadamardG64 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_ternary_gptq(&mat, 64, had, s, 0.01)?
-                                } else {
-                                    TernaryPackedMatrix::quantize(&mat, 64, had)?
-                                };
-                                builder.add_ternary_packed(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::TernaryEchoR8 => {
-                                let op = if let Some(s) = cal_stats {
-                                    let base = quantize_ternary_gptq(&mat, 128, had, s, 0.01)?;
-                                    fit_echo_calibrated(
-                                        &mat,
-                                        EchoBaseOperator::Ternary(base),
-                                        s,
-                                        8,
-                                        0.0,
-                                        seed + idx as u64,
-                                    )?
-                                } else {
-                                    let base = TernaryPackedMatrix::quantize(&mat, 128, had)?;
-                                    EchoCorrectedMatrix::fit(
-                                        &mat,
-                                        EchoBaseOperator::Ternary(base),
-                                        8,
-                                        0.0,
-                                        seed + idx as u64,
-                                    )?
-                                };
-                                builder.add_echo_corrected(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::Int2HadamardG256 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_int2_gptq(&mat, 256, had, s, 0.01)?
-                                } else {
-                                    Int2AsymGroupMatrix::quantize(&mat, 256, had)?
-                                };
-                                builder.add_int2_asym(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::Int2HadamardG128 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_int2_gptq(&mat, 128, had, s, 0.01)?
-                                } else {
-                                    Int2AsymGroupMatrix::quantize(&mat, 128, had)?
-                                };
-                                builder.add_int2_asym(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::Int2HadamardG64 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_int2_gptq(&mat, 64, had, s, 0.01)?
-                                } else {
-                                    Int2AsymGroupMatrix::quantize(&mat, 64, had)?
-                                };
-                                builder.add_int2_asym(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::Int2EchoR8 => {
-                                let op = if let Some(s) = cal_stats {
-                                    let base = quantize_int2_gptq(&mat, 128, had, s, 0.01)?;
-                                    fit_echo_calibrated(
-                                        &mat,
-                                        EchoBaseOperator::Int2Asym(base),
-                                        s,
-                                        8,
-                                        0.0,
-                                        seed + idx as u64,
-                                    )?
-                                } else {
-                                    let base = Int2AsymGroupMatrix::quantize(&mat, 128, had)?;
-                                    EchoCorrectedMatrix::fit(
-                                        &mat,
-                                        EchoBaseOperator::Int2Asym(base),
-                                        8,
-                                        0.0,
-                                        seed + idx as u64,
-                                    )?
-                                };
-                                builder.add_echo_corrected(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::Int3HadamardG128 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_int3_gptq(&mat, 128, had, s, 0.01)?
-                                } else {
-                                    Int3AsymGroupMatrix::quantize(&mat, 128, had)?
-                                };
-                                builder.add_int3_asym(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::Int3HadamardG64 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_int3_gptq(&mat, 64, had, s, 0.01)?
-                                } else {
-                                    Int3AsymGroupMatrix::quantize(&mat, 64, had)?
-                                };
-                                builder.add_int3_asym(name.clone(), &op)?;
-                                op.method_name().to_owned()
-                            }
-                            ResonanceCandidateKind::Int4SymG32 => {
-                                let op = if let Some(s) = cal_stats {
-                                    quantize_int4_sym_gptq(&mat, 32, s, 0.01)?
-                                } else {
-                                    Int4SymGroupMatrix::quantize(&mat, 32)?
-                                };
-                                builder.add_int4_sym(name.clone(), &op)?;
-                                "QMF_INT4_SYM".to_owned()
-                            }
-                            ResonanceCandidateKind::Int8SymG64 => {
-                                let op = Int8SymMatrix::quantize(&mat, 64)?;
-                                builder.add_int8_sym(name.clone(), &op)?;
-                                "QMF_INT8_SYM".to_owned()
-                            }
-                        })
-                    })?;
+                        .filter(|s| s.cols == cols);
+                    let rep_name = if needs_row_chunked_decode(info, chunk_threshold_f64) {
+                        forge_resonance_winner_chunked(
+                            file,
+                            name,
+                            rows,
+                            cols,
+                            alloc.selected.kind,
+                            had,
+                            cal_stats,
+                            seed + idx as u64,
+                            budget,
+                            chunk_cap_f64,
+                            &rayon_pool,
+                            &mut builder,
+                        )?
+                    } else {
+                        let mat = file.read_tensor_matrix(name, budget)?;
+                        rayon_pool.install(|| -> Result<String, ForgeError> {
+                            Ok(match alloc.selected.kind {
+                                ResonanceCandidateKind::VqD8Hadamard => {
+                                    let cb_k = if mat.rows() > 8192 || mat.cols() > 8192 {
+                                        64
+                                    } else {
+                                        256
+                                    };
+                                    let op = if let Some(s) = cal_stats {
+                                        fit_vq_calibrated(
+                                            &mat,
+                                            8,
+                                            cb_k,
+                                            1,
+                                            64,
+                                            had,
+                                            s,
+                                            seed + idx as u64,
+                                        )?
+                                    } else {
+                                        VectorQuantMatrix::fit(
+                                            &mat,
+                                            8,
+                                            cb_k,
+                                            1,
+                                            64,
+                                            had,
+                                            seed + idx as u64,
+                                        )?
+                                    };
+                                    builder.add_vector_quant(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::TernaryHadamardG128 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_ternary_gptq(&mat, 128, had, s, 0.01)?
+                                    } else {
+                                        TernaryPackedMatrix::quantize(&mat, 128, had)?
+                                    };
+                                    builder.add_ternary_packed(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::TernaryHadamardG64 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_ternary_gptq(&mat, 64, had, s, 0.01)?
+                                    } else {
+                                        TernaryPackedMatrix::quantize(&mat, 64, had)?
+                                    };
+                                    builder.add_ternary_packed(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::TernaryEchoR8 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        let base = quantize_ternary_gptq(&mat, 128, had, s, 0.01)?;
+                                        fit_echo_calibrated(
+                                            &mat,
+                                            EchoBaseOperator::Ternary(base),
+                                            s,
+                                            8,
+                                            0.0,
+                                            seed + idx as u64,
+                                        )?
+                                    } else {
+                                        let base = TernaryPackedMatrix::quantize(&mat, 128, had)?;
+                                        EchoCorrectedMatrix::fit(
+                                            &mat,
+                                            EchoBaseOperator::Ternary(base),
+                                            8,
+                                            0.0,
+                                            seed + idx as u64,
+                                        )?
+                                    };
+                                    builder.add_echo_corrected(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::Int2HadamardG256 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_int2_gptq(&mat, 256, had, s, 0.01)?
+                                    } else {
+                                        Int2AsymGroupMatrix::quantize(&mat, 256, had)?
+                                    };
+                                    builder.add_int2_asym(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::Int2HadamardG128 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_int2_gptq(&mat, 128, had, s, 0.01)?
+                                    } else {
+                                        Int2AsymGroupMatrix::quantize(&mat, 128, had)?
+                                    };
+                                    builder.add_int2_asym(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::Int2HadamardG64 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_int2_gptq(&mat, 64, had, s, 0.01)?
+                                    } else {
+                                        Int2AsymGroupMatrix::quantize(&mat, 64, had)?
+                                    };
+                                    builder.add_int2_asym(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::Int2EchoR8 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        let base = quantize_int2_gptq(&mat, 128, had, s, 0.01)?;
+                                        fit_echo_calibrated(
+                                            &mat,
+                                            EchoBaseOperator::Int2Asym(base),
+                                            s,
+                                            8,
+                                            0.0,
+                                            seed + idx as u64,
+                                        )?
+                                    } else {
+                                        let base = Int2AsymGroupMatrix::quantize(&mat, 128, had)?;
+                                        EchoCorrectedMatrix::fit(
+                                            &mat,
+                                            EchoBaseOperator::Int2Asym(base),
+                                            8,
+                                            0.0,
+                                            seed + idx as u64,
+                                        )?
+                                    };
+                                    builder.add_echo_corrected(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::Int3HadamardG128 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_int3_gptq(&mat, 128, had, s, 0.01)?
+                                    } else {
+                                        Int3AsymGroupMatrix::quantize(&mat, 128, had)?
+                                    };
+                                    builder.add_int3_asym(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::Int3HadamardG64 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_int3_gptq(&mat, 64, had, s, 0.01)?
+                                    } else {
+                                        Int3AsymGroupMatrix::quantize(&mat, 64, had)?
+                                    };
+                                    builder.add_int3_asym(name.clone(), &op)?;
+                                    op.method_name().to_owned()
+                                }
+                                ResonanceCandidateKind::Int4SymG32 => {
+                                    let op = if let Some(s) = cal_stats {
+                                        quantize_int4_sym_gptq(&mat, 32, s, 0.01)?
+                                    } else {
+                                        Int4SymGroupMatrix::quantize(&mat, 32)?
+                                    };
+                                    builder.add_int4_sym(name.clone(), &op)?;
+                                    "QMF_INT4_SYM".to_owned()
+                                }
+                                ResonanceCandidateKind::Int8SymG64 => {
+                                    let op = Int8SymMatrix::quantize(&mat, 64)?;
+                                    builder.add_int8_sym(name.clone(), &op)?;
+                                    "QMF_INT8_SYM".to_owned()
+                                }
+                            })
+                        })?
+                    };
                     let rel_frob = alloc.selected.rel_frob_error;
                     let mv_err = alloc.selected.matvec_rel_error;
                     sum_frob += rel_frob;
@@ -2163,7 +2406,7 @@ fn forge_source_internal<S: TensorStreamSource>(
                     );
                     tensor_summaries.push(TransformedTensorSummary {
                         name: name.clone(),
-                        shape: vec![mat.rows(), mat.cols()],
+                        shape: vec![rows, cols],
                         representation: rep_name,
                         relative_frobenius_error: Some(rel_frob),
                         mean_matvec_rel_error: Some(mv_err),
@@ -2225,6 +2468,614 @@ fn forge_source_internal<S: TensorStreamSource>(
     Ok((verified, report))
 }
 
+fn needs_row_chunked_decode(info: &TensorMetadata, threshold_f64_bytes: u64) -> bool {
+    tensor_decoded_f64_bytes(info).is_none_or(|b| b > threshold_f64_bytes)
+}
+
+fn fast_matvec_rel_error_stream<S: TensorStreamSource, O: LinearOperator>(
+    file: &mut S,
+    name: &str,
+    rows: usize,
+    op: &O,
+    probes: &[Vec<f64>],
+    row_chunk: usize,
+    budget: &PayloadBudget,
+) -> Result<f64, ForgeError> {
+    let mut expected: Vec<Vec<f64>> = vec![Vec::with_capacity(rows); probes.len()];
+    let mut start = 0_usize;
+    let step = row_chunk.max(1);
+    while start < rows {
+        let count = (rows - start).min(step);
+        let chunk = file.read_tensor_row_range_matrix(name, start, count, budget)?;
+        for (pi, p) in probes.iter().enumerate() {
+            expected[pi].extend_from_slice(&chunk.matvec(p)?);
+        }
+        start += count;
+    }
+    let mut sum = 0.0_f64;
+    for (pi, p) in probes.iter().enumerate() {
+        let actual = op.matvec(p)?;
+        let err_norm = expected[pi]
+            .iter()
+            .zip(&actual)
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum::<f64>()
+            .sqrt();
+        let ref_norm = expected[pi].iter().map(|a| a * a).sum::<f64>().sqrt();
+        sum += if ref_norm > 1e-15 {
+            err_norm / ref_norm
+        } else {
+            err_norm
+        };
+    }
+    Ok(sum / probes.len().max(1) as f64)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn forge_single_pass_matrix_chunked<S: TensorStreamSource>(
+    file: &mut S,
+    name: &str,
+    rows: usize,
+    cols: usize,
+    strategy: &TransformStrategy,
+    idx: usize,
+    seed: u64,
+    calibration: Option<&ModelCalibrationProfile>,
+    budget: &PayloadBudget,
+    chunk_cap_f64: u64,
+    in_memory_roundtrip: bool,
+    probes: &[Vec<f64>],
+    rayon_pool: &rayon::ThreadPool,
+    builder: &mut QmfV1Builder,
+) -> Result<(String, f64, f64), ForgeError> {
+    let cal_stats = calibration
+        .and_then(|c| c.get(name))
+        .filter(|s| s.cols == cols);
+    let mut payload_err: Option<PayloadError> = None;
+    let mut read_chunk = |s: usize, n: usize| -> Result<DenseMatrix, qml_core::MatrixError> {
+        match file.read_tensor_row_range_matrix(name, s, n, budget) {
+            Ok(m) => Ok(m),
+            Err(e) => {
+                payload_err = Some(e);
+                Err(qml_core::MatrixError::Empty)
+            }
+        }
+    };
+    let unaligned_step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+
+    let res = match strategy {
+        TransformStrategy::Fp16 => {
+            let op = quantize_from_row_chunks(
+                rows,
+                unaligned_step,
+                &mut read_chunk,
+                |c| Ok(rayon_pool.install(|| Fp16Matrix::quantize(c))),
+                |cs| Fp16Matrix::from_row_chunks(rows, cols, cs),
+            )?;
+            let mv = if in_memory_roundtrip {
+                fast_matvec_rel_error_stream(file, name, rows, &op, probes, unaligned_step, budget)?
+            } else {
+                0.0
+            };
+            builder.add_fp16(name.to_owned(), &op)?;
+            Ok(("QMF_FP16".to_owned(), mv, mv))
+        }
+        TransformStrategy::Bf16 => {
+            let op = quantize_from_row_chunks(
+                rows,
+                unaligned_step,
+                &mut read_chunk,
+                |c| Ok(rayon_pool.install(|| Bf16Matrix::quantize(c))),
+                |cs| Bf16Matrix::from_row_chunks(rows, cols, cs),
+            )?;
+            let mv = if in_memory_roundtrip {
+                fast_matvec_rel_error_stream(file, name, rows, &op, probes, unaligned_step, budget)?
+            } else {
+                0.0
+            };
+            builder.add_bf16(name.to_owned(), &op)?;
+            Ok(("QMF_BF16".to_owned(), mv, mv))
+        }
+        TransformStrategy::Int8Sym { group_size } => {
+            let g = (*group_size).max(1);
+            let align = row_chunk_alignment_for_group(cols, g, false);
+            let step = recommended_row_chunk(rows, cols, chunk_cap_f64, align);
+            let op = quantize_from_row_chunks(
+                rows,
+                step,
+                &mut read_chunk,
+                |c| rayon_pool.install(|| Int8SymMatrix::quantize(c, g)),
+                |cs| Int8SymMatrix::from_row_chunks(rows, cols, g, cs),
+            )?;
+            let mv = fast_matvec_rel_error_stream(file, name, rows, &op, probes, step, budget)?;
+            builder.add_int8_sym(name.to_owned(), &op)?;
+            Ok(("QMF_INT8_SYM".to_owned(), mv, mv))
+        }
+        TransformStrategy::Int4Sym { group_size } => {
+            let g = (*group_size).max(2);
+            let align = row_chunk_alignment_for_group(cols, g, true);
+            let step = recommended_row_chunk(rows, cols, chunk_cap_f64, align);
+            let op = quantize_from_row_chunks(
+                rows,
+                step,
+                &mut read_chunk,
+                |c| {
+                    rayon_pool.install(|| {
+                        if let Some(stats) = cal_stats.filter(|_| cols.is_multiple_of(g)) {
+                            quantize_int4_sym_gptq(c, g, stats, 0.01)
+                        } else {
+                            Int4SymGroupMatrix::quantize(c, g)
+                        }
+                    })
+                },
+                |cs| Int4SymGroupMatrix::from_row_chunks(rows, cols, g, cs),
+            )?;
+            let mv = fast_matvec_rel_error_stream(file, name, rows, &op, probes, step, budget)?;
+            builder.add_int4_sym(name.to_owned(), &op)?;
+            Ok(("QMF_INT4_SYM".to_owned(), mv, mv))
+        }
+        TransformStrategy::Int4Asym { group_size } => {
+            let g = (*group_size).max(2);
+            let align = row_chunk_alignment_for_group(cols, g, true);
+            let step = recommended_row_chunk(rows, cols, chunk_cap_f64, align);
+            let op = quantize_from_row_chunks(
+                rows,
+                step,
+                &mut read_chunk,
+                |c| Int4AsymGroupMatrix::quantize(c, g),
+                |cs| Int4AsymGroupMatrix::from_row_chunks(rows, cols, g, cs),
+            )?;
+            let mv = fast_matvec_rel_error_stream(file, name, rows, &op, probes, step, budget)?;
+            builder.add_int4_asym(name.to_owned(), &op)?;
+            Ok(("QMF_INT4_ASYM".to_owned(), mv, mv))
+        }
+        TransformStrategy::Int3Hadamard {
+            group_size,
+            hadamard_block,
+        } => {
+            let g = (*group_size).max(1);
+            let had = HadamardSpec::new(
+                *hadamard_block,
+                seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+            );
+            let op = quantize_from_row_chunks(
+                rows,
+                unaligned_step,
+                &mut read_chunk,
+                |c| {
+                    rayon_pool.install(|| {
+                        if let Some(stats) = cal_stats {
+                            quantize_int3_gptq(c, g, had, stats, 0.01)
+                        } else {
+                            Int3AsymGroupMatrix::quantize(c, g, had)
+                        }
+                    })
+                },
+                |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, g, had, cs),
+            )?;
+            let mv = fast_matvec_rel_error_stream(
+                file,
+                name,
+                rows,
+                &op,
+                probes,
+                unaligned_step,
+                budget,
+            )?;
+            builder.add_int3_asym(name.to_owned(), &op)?;
+            Ok((op.method_name().to_owned(), mv, mv))
+        }
+        TransformStrategy::Int2Hadamard {
+            group_size,
+            hadamard_block,
+        } => {
+            let g = (*group_size).max(1);
+            let had = HadamardSpec::new(
+                *hadamard_block,
+                seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+            );
+            let op = quantize_from_row_chunks(
+                rows,
+                unaligned_step,
+                &mut read_chunk,
+                |c| {
+                    rayon_pool.install(|| {
+                        if let Some(stats) = cal_stats {
+                            quantize_int2_gptq(c, g, had, stats, 0.01)
+                        } else {
+                            Int2AsymGroupMatrix::quantize(c, g, had)
+                        }
+                    })
+                },
+                |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, g, had, cs),
+            )?;
+            let mv = fast_matvec_rel_error_stream(
+                file,
+                name,
+                rows,
+                &op,
+                probes,
+                unaligned_step,
+                budget,
+            )?;
+            builder.add_int2_asym(name.to_owned(), &op)?;
+            Ok((op.method_name().to_owned(), mv, mv))
+        }
+        TransformStrategy::TernaryHadamard {
+            group_size,
+            hadamard_block,
+        } => {
+            let g = (*group_size).max(1);
+            let had = HadamardSpec::new(
+                *hadamard_block,
+                seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+            );
+            let op = quantize_from_row_chunks(
+                rows,
+                unaligned_step,
+                &mut read_chunk,
+                |c| {
+                    rayon_pool.install(|| {
+                        if let Some(stats) = cal_stats {
+                            quantize_ternary_gptq(c, g, had, stats, 0.01)
+                        } else {
+                            TernaryPackedMatrix::quantize(c, g, had)
+                        }
+                    })
+                },
+                |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, g, had, cs),
+            )?;
+            let mv = fast_matvec_rel_error_stream(
+                file,
+                name,
+                rows,
+                &op,
+                probes,
+                unaligned_step,
+                budget,
+            )?;
+            builder.add_ternary_packed(name.to_owned(), &op)?;
+            Ok((op.method_name().to_owned(), mv, mv))
+        }
+        TransformStrategy::VectorQuant {
+            subvec_dim,
+            codebook_size,
+            num_stages,
+            group_size,
+            hadamard_block,
+        } => {
+            let had = HadamardSpec::new(
+                *hadamard_block,
+                seed ^ (idx as u64).wrapping_mul(0x9e37_79b9),
+            );
+            let op = if let Some(stats) = cal_stats {
+                fit_vq_calibrated_chunked(
+                    rows,
+                    cols,
+                    *subvec_dim,
+                    *codebook_size,
+                    *num_stages,
+                    *group_size,
+                    had,
+                    stats,
+                    seed.wrapping_add(idx as u64),
+                    unaligned_step,
+                    &mut read_chunk,
+                )?
+            } else {
+                VectorQuantMatrix::fit_chunked(
+                    rows,
+                    cols,
+                    *subvec_dim,
+                    *codebook_size,
+                    *num_stages,
+                    *group_size,
+                    had,
+                    seed.wrapping_add(idx as u64),
+                    unaligned_step,
+                    &mut read_chunk,
+                )?
+            };
+            let mv = fast_matvec_rel_error_stream(
+                file,
+                name,
+                rows,
+                &op,
+                probes,
+                unaligned_step,
+                budget,
+            )?;
+            builder.add_vector_quant(name.to_owned(), &op)?;
+            Ok((op.method_name().to_owned(), mv, mv))
+        }
+        TransformStrategy::BehaviorProtected {
+            base_group_size,
+            protected_layers,
+        } => {
+            let (layer_opt, _) = classify_tensor_name(name);
+            if layer_opt.is_some_and(|l| protected_layers.contains(&l)) {
+                let align = row_chunk_alignment_for_group(cols, 64, false);
+                let step = recommended_row_chunk(rows, cols, chunk_cap_f64, align);
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| Int8SymMatrix::quantize(c, 64),
+                    |cs| Int8SymMatrix::from_row_chunks(rows, cols, 64, cs),
+                )?;
+                let mv = fast_matvec_rel_error_stream(file, name, rows, &op, probes, step, budget)?;
+                builder.add_int8_sym(name.to_owned(), &op)?;
+                Ok(("QMF_INT8_SYM_PROTECTED".to_owned(), mv, mv))
+            } else {
+                let g = (*base_group_size).max(2);
+                let align = row_chunk_alignment_for_group(cols, g, true);
+                let step = recommended_row_chunk(rows, cols, chunk_cap_f64, align);
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| Int4SymGroupMatrix::quantize(c, g),
+                    |cs| Int4SymGroupMatrix::from_row_chunks(rows, cols, g, cs),
+                )?;
+                let mv = fast_matvec_rel_error_stream(file, name, rows, &op, probes, step, budget)?;
+                builder.add_int4_sym(name.to_owned(), &op)?;
+                Ok(("QMF_INT4_SYM".to_owned(), mv, mv))
+            }
+        }
+        TransformStrategy::LowRankSvd { .. } | TransformStrategy::Int2Echo { .. } => {
+            Err(ForgeError::Message(format!(
+                "tensor {name:?} ({rows}x{cols}) exceeds chunk threshold for non-row-separable strategy"
+            )))
+        }
+        _ => unreachable!(),
+    };
+    if let Some(e) = payload_err {
+        return Err(ForgeError::Payload(e));
+    }
+    res
+}
+
+#[allow(clippy::too_many_arguments)]
+fn forge_resonance_winner_chunked<S: TensorStreamSource>(
+    file: &mut S,
+    name: &str,
+    rows: usize,
+    cols: usize,
+    kind: ResonanceCandidateKind,
+    had: HadamardSpec,
+    cal_stats: Option<&qml_quant::LayerCalibrationStats>,
+    vq_seed: u64,
+    budget: &PayloadBudget,
+    chunk_cap_f64: u64,
+    rayon_pool: &rayon::ThreadPool,
+    builder: &mut QmfV1Builder,
+) -> Result<String, ForgeError> {
+    let mut payload_err: Option<PayloadError> = None;
+    let mut read_chunk = |s: usize, n: usize| -> Result<DenseMatrix, qml_core::MatrixError> {
+        match file.read_tensor_row_range_matrix(name, s, n, budget) {
+            Ok(m) => Ok(m),
+            Err(e) => {
+                payload_err = Some(e);
+                Err(qml_core::MatrixError::Empty)
+            }
+        }
+    };
+    let step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+    let res: Result<String, ForgeError> = (|| {
+        Ok(match kind {
+            ResonanceCandidateKind::VqD8Hadamard => {
+                let cb_k = if rows > 8192 || cols > 8192 { 64 } else { 256 };
+                let op = if let Some(s) = cal_stats {
+                    fit_vq_calibrated_chunked(
+                        rows,
+                        cols,
+                        8,
+                        cb_k,
+                        1,
+                        64,
+                        had,
+                        s,
+                        vq_seed,
+                        step,
+                        &mut read_chunk,
+                    )?
+                } else {
+                    VectorQuantMatrix::fit_chunked(
+                        rows,
+                        cols,
+                        8,
+                        cb_k,
+                        1,
+                        64,
+                        had,
+                        vq_seed,
+                        step,
+                        &mut read_chunk,
+                    )?
+                };
+                builder.add_vector_quant(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::TernaryHadamardG128 => {
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats {
+                                quantize_ternary_gptq(c, 128, had, s, 0.01)
+                            } else {
+                                TernaryPackedMatrix::quantize(c, 128, had)
+                            }
+                        })
+                    },
+                    |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, 128, had, cs),
+                )?;
+                builder.add_ternary_packed(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::TernaryHadamardG64 => {
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats {
+                                quantize_ternary_gptq(c, 64, had, s, 0.01)
+                            } else {
+                                TernaryPackedMatrix::quantize(c, 64, had)
+                            }
+                        })
+                    },
+                    |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, 64, had, cs),
+                )?;
+                builder.add_ternary_packed(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::Int2HadamardG256 => {
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats {
+                                quantize_int2_gptq(c, 256, had, s, 0.01)
+                            } else {
+                                Int2AsymGroupMatrix::quantize(c, 256, had)
+                            }
+                        })
+                    },
+                    |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 256, had, cs),
+                )?;
+                builder.add_int2_asym(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::Int2HadamardG128 => {
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats {
+                                quantize_int2_gptq(c, 128, had, s, 0.01)
+                            } else {
+                                Int2AsymGroupMatrix::quantize(c, 128, had)
+                            }
+                        })
+                    },
+                    |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
+                )?;
+                builder.add_int2_asym(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::Int2HadamardG64 => {
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats {
+                                quantize_int2_gptq(c, 64, had, s, 0.01)
+                            } else {
+                                Int2AsymGroupMatrix::quantize(c, 64, had)
+                            }
+                        })
+                    },
+                    |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 64, had, cs),
+                )?;
+                builder.add_int2_asym(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::Int3HadamardG128 => {
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats {
+                                quantize_int3_gptq(c, 128, had, s, 0.01)
+                            } else {
+                                Int3AsymGroupMatrix::quantize(c, 128, had)
+                            }
+                        })
+                    },
+                    |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
+                )?;
+                builder.add_int3_asym(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::Int3HadamardG64 => {
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats {
+                                quantize_int3_gptq(c, 64, had, s, 0.01)
+                            } else {
+                                Int3AsymGroupMatrix::quantize(c, 64, had)
+                            }
+                        })
+                    },
+                    |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, 64, had, cs),
+                )?;
+                builder.add_int3_asym(name.to_owned(), &op)?;
+                op.method_name().to_owned()
+            }
+            ResonanceCandidateKind::Int4SymG32 => {
+                let align = row_chunk_alignment_for_group(cols, 32, true);
+                let step4 = recommended_row_chunk(rows, cols, chunk_cap_f64, align);
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step4,
+                    &mut read_chunk,
+                    |c| {
+                        rayon_pool.install(|| {
+                            if let Some(s) = cal_stats.filter(|_| cols.is_multiple_of(32)) {
+                                quantize_int4_sym_gptq(c, 32, s, 0.01)
+                            } else {
+                                Int4SymGroupMatrix::quantize(c, 32)
+                            }
+                        })
+                    },
+                    |cs| Int4SymGroupMatrix::from_row_chunks(rows, cols, 32, cs),
+                )?;
+                builder.add_int4_sym(name.to_owned(), &op)?;
+                "QMF_INT4_SYM".to_owned()
+            }
+            ResonanceCandidateKind::Int8SymG64 => {
+                let align = row_chunk_alignment_for_group(cols, 64, false);
+                let step8 = recommended_row_chunk(rows, cols, chunk_cap_f64, align);
+                let op = quantize_from_row_chunks(
+                    rows,
+                    step8,
+                    &mut read_chunk,
+                    |c| rayon_pool.install(|| Int8SymMatrix::quantize(c, 64)),
+                    |cs| Int8SymMatrix::from_row_chunks(rows, cols, 64, cs),
+                )?;
+                builder.add_int8_sym(name.to_owned(), &op)?;
+                "QMF_INT8_SYM".to_owned()
+            }
+            ResonanceCandidateKind::TernaryEchoR8 | ResonanceCandidateKind::Int2EchoR8 => {
+                return Err(ForgeError::Message(format!(
+                    "tensor {name:?} ({rows}x{cols}) exceeds chunk threshold for non-row-separable Echo candidate"
+                )));
+            }
+        })
+    })();
+    if let Some(e) = payload_err {
+        return Err(ForgeError::Payload(e));
+    }
+    res
+}
+
 fn fast_matvec_rel_error<O: LinearOperator>(
     original: &DenseMatrix,
     op: &O,
@@ -2270,20 +3121,72 @@ pub fn compare_safetensors_and_qmf<R: Read + Seek>(
     let mut sum_mv = 0.0_f64;
     let mut max_mv = 0.0_f64;
 
+    let chunk_threshold_f64 = budget.max_tensor_bytes.min(DEFAULT_ROW_CHUNK_F64_BYTES);
+    let chunk_cap_f64 = (budget.max_tensor_bytes / 2).clamp(4096, DEFAULT_ROW_CHUNK_F64_BYTES);
+    let text_only = archive
+        .manifest()
+        .extra_metadata
+        .get("model_scope")
+        .is_some_and(|s| s == "text_only");
+
     for info in &meta.tensors {
+        if text_only && is_excluded_multimodal_tensor(&info.name) {
+            continue;
+        }
         total_params = total_params.saturating_add(qml_model::tensor_element_count(info)?);
         if info.shape.len() == 2 && info.shape[0] > 0 && info.shape[1] > 0 {
-            let orig = source.read_tensor_matrix(&info.name, budget)?;
+            let rows = info.shape[0] as usize;
+            let cols = info.shape[1] as usize;
             let op = archive.load_operator_cached(&info.name, &mut latent_cache)?;
-            let probes = deterministic_probe_vectors(orig.cols(), 4, seed);
-            let ev = evaluate_operator(&orig, &op, &probes, 0)?;
-            sum_frob += ev.relative_frobenius_error;
-            if ev.relative_frobenius_error > max_frob {
-                max_frob = ev.relative_frobenius_error;
+            let probes = deterministic_probe_vectors(cols, 4, seed);
+            let (rel_frob_err, mean_mv_err) = if needs_row_chunked_decode(info, chunk_threshold_f64)
+            {
+                let step = recommended_row_chunk(rows, cols, chunk_cap_f64, 1);
+                let mut diff_sq = 0.0_f64;
+                let mut orig_sq = 0.0_f64;
+                let mut start = 0_usize;
+                while start < rows {
+                    let count = (rows - start).min(step);
+                    let chunk =
+                        source.read_tensor_row_range_matrix(&info.name, start, count, budget)?;
+                    for r in 0..count {
+                        let approx_row = op.decode_row(start + r)?;
+                        let orig_row = &chunk.as_slice()[r * cols..(r + 1) * cols];
+                        for (o, a) in orig_row.iter().zip(&approx_row) {
+                            let d = o - a;
+                            diff_sq += d * d;
+                            orig_sq += o * o;
+                        }
+                    }
+                    start += count;
+                }
+                let frob = if orig_sq > 1e-30 {
+                    diff_sq.sqrt() / orig_sq.sqrt()
+                } else {
+                    diff_sq.sqrt()
+                };
+                let mv = fast_matvec_rel_error_stream(
+                    &mut source,
+                    &info.name,
+                    rows,
+                    &op,
+                    &probes,
+                    step,
+                    budget,
+                )?;
+                (frob, mv)
+            } else {
+                let orig = source.read_tensor_matrix(&info.name, budget)?;
+                let ev = evaluate_operator(&orig, &op, &probes, 0)?;
+                (ev.relative_frobenius_error, ev.mean_matvec_rel_error)
+            };
+            sum_frob += rel_frob_err;
+            if rel_frob_err > max_frob {
+                max_frob = rel_frob_err;
             }
-            sum_mv += ev.mean_matvec_rel_error;
-            if ev.mean_matvec_rel_error > max_mv {
-                max_mv = ev.mean_matvec_rel_error;
+            sum_mv += mean_mv_err;
+            if mean_mv_err > max_mv {
+                max_mv = mean_mv_err;
             }
             compared += 1;
         }
@@ -3044,5 +3947,163 @@ mod atlas_tests {
         handle.join().unwrap();
         assert!(saw_paused.load(Ordering::Relaxed));
         assert!(rep.transformed_tensor_count > 0);
+    }
+
+    #[test]
+    fn forge_chunked_matches_whole_matrix_under_tight_budget() {
+        let model_bytes =
+            qml_scope::generate_synthetic_transformer_safetensors(2, 64, 64, 4, 91).unwrap();
+        let full_budget = PayloadBudget::default();
+        // Force 2D 64x64 matrices (32 KiB decoded f64) onto the chunked pathway while permitting
+        // 16 KiB single chunks and multi-pass reads.
+        let tight_budget = PayloadBudget {
+            max_tensor_bytes: 16 * 1024,
+            max_total_bytes: 64 * 1024 * 1024,
+            ..PayloadBudget::default()
+        };
+
+        for strategy in [
+            TransformStrategy::Int3Hadamard {
+                group_size: 64,
+                hadamard_block: 64,
+            },
+            TransformStrategy::ResonanceMapB {
+                profile: ResonanceProfile::Qmr300,
+                include_vq: true,
+                include_echo: false,
+                behavior_weights: BehaviorImportanceMap::default_priors(),
+            },
+        ] {
+            let (arch_full, rep_full) = forge_safetensors_to_qmf(
+                Cursor::new(&model_bytes),
+                "synth-chunked",
+                "MIT",
+                "gemma4",
+                &strategy,
+                &full_budget,
+                42,
+            )
+            .unwrap();
+            let (arch_chunked, rep_chunked) = forge_safetensors_to_qmf(
+                Cursor::new(&model_bytes),
+                "synth-chunked",
+                "MIT",
+                "gemma4",
+                &strategy,
+                &tight_budget,
+                42,
+            )
+            .unwrap();
+            assert_eq!(rep_full.qmf_sha256, rep_chunked.qmf_sha256);
+            assert_eq!(
+                arch_full.manifest().tensors.len(),
+                arch_chunked.manifest().tensors.len()
+            );
+            let mut full_bytes = Vec::new();
+            let mut chunk_bytes = Vec::new();
+            arch_full.write_to(&mut full_bytes).unwrap();
+            arch_chunked.write_to(&mut chunk_bytes).unwrap();
+            let cmp = compare_safetensors_and_qmf(
+                Cursor::new(&model_bytes),
+                &chunk_bytes,
+                &tight_budget,
+                42,
+            )
+            .unwrap();
+            assert_eq!(cmp.tensors_compared, 10);
+            assert!(cmp.mean_matvec_rel_error.is_finite());
+            assert_eq!(full_bytes, chunk_bytes);
+        }
+    }
+
+    #[test]
+    fn forge_text_only_scope_excludes_multimodal_towers_and_records_metadata() {
+        let raw_w = [1.0f32, -2.0, 0.5, 4.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<u8>>();
+        let raw_v = [0.25f32, 0.75]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<u8>>();
+        let meta = BTreeMap::new();
+        let st_bytes = qml_model::encode_safetensors(
+            &[
+                (
+                    "model.language_model.embed_tokens.weight",
+                    qml_model::DType::F32,
+                    &[2, 2],
+                    &raw_w,
+                ),
+                (
+                    "model.language_model.norm.weight",
+                    qml_model::DType::F32,
+                    &[2],
+                    &raw_v,
+                ),
+                (
+                    "model.vision_tower.encoder.layers.0.mlp.weight",
+                    qml_model::DType::F32,
+                    &[2, 2],
+                    &raw_w,
+                ),
+                (
+                    "model.audio_tower.layers.0.linear.weight",
+                    qml_model::DType::F32,
+                    &[2, 2],
+                    &raw_w,
+                ),
+            ],
+            &meta,
+        )
+        .unwrap();
+        let control = ForgeControl {
+            model_scope: ForgeModelScope::TextOnly,
+            ..ForgeControl::default()
+        };
+        let (archive, rep) = forge_safetensors_to_qmf_with_control(
+            Cursor::new(&st_bytes),
+            "gemma4-scope-test",
+            "apache-2.0",
+            "gemma4",
+            &TransformStrategy::Bf16,
+            &PayloadBudget::default(),
+            42,
+            &control,
+        )
+        .unwrap();
+        assert_eq!(rep.transformed_tensor_count, 2);
+        assert_eq!(rep.total_parameters, 6);
+        let m = archive.manifest();
+        assert_eq!(
+            m.extra_metadata.get("model_scope").map(String::as_str),
+            Some("text_only")
+        );
+        assert_eq!(
+            m.extra_metadata
+                .get("excluded_multimodal_tensors")
+                .map(String::as_str),
+            Some("2")
+        );
+        assert!(
+            m.tensors
+                .iter()
+                .any(|t| t.name == "model.language_model.embed_tokens.weight")
+        );
+        assert!(
+            m.tensors
+                .iter()
+                .any(|t| t.name == "model.language_model.norm.weight")
+        );
+        assert!(
+            !m.tensors
+                .iter()
+                .any(|t| t.name == "model.vision_tower.encoder.layers.0.mlp.weight")
+        );
+        assert!(
+            !m.tensors
+                .iter()
+                .any(|t| t.name == "model.audio_tower.layers.0.linear.weight")
+        );
     }
 }

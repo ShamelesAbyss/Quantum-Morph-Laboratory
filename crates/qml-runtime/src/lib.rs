@@ -55,6 +55,9 @@ pub struct QCoreLoadOptions {
     pub context_limit_override: Option<usize>,
     /// Optional explicit VRAM budget in bytes (`None` = automatic budget heuristic).
     pub vram_budget_bytes: Option<u64>,
+    /// Skip initializing multimodal vision towers even if `config.json` declares one.
+    #[serde(default)]
+    pub text_only: bool,
 }
 
 /// Opt-in headroom for native BF16 operator reads. It does not constrain memory
@@ -514,6 +517,8 @@ pub struct TransformerConfig {
     pub max_seq_len: usize,
     #[serde(default)]
     pub tie_word_embeddings: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eos_token_ids: Vec<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hybrid: Option<HybridConfig>,
 }
@@ -912,11 +917,19 @@ impl TransformerConfig {
         admission::parse(bytes)
     }
 
+    /// Extract deduplicated `eos_token_id` values from an upstream `generation_config.json`.
+    pub fn parse_generation_config_eos_bytes(bytes: &[u8]) -> Result<Vec<usize>, RuntimeError> {
+        admission::parse_generation_config_eos_ids(bytes)
+    }
+
     /// Bind cached calibration/reference data to effective settings and runtime semantics.
     /// Advance this domain whenever execution/admission changes invalidate earlier evidence.
     pub fn execution_identity(&self) -> Result<String, RuntimeError> {
         self.validate()?;
-        let settings = serde_json::to_vec(self)
+        // Decoding stop tokens do not alter calibration or forward-pass logits.
+        let mut canonical = self.clone();
+        canonical.eos_token_ids.clear();
+        let settings = serde_json::to_vec(&canonical)
             .map_err(|e| RuntimeError::InvalidConfig(format!("execution identity: {e}")))?;
         let mut sha = qml_core::Sha256::new();
         sha.update(b"Q-Core/SENTINEL-execution-v1\0");
@@ -1136,13 +1149,15 @@ impl SessionKvCache {
 }
 
 /// Sampling parameters supported natively by Q-Core decoding.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SamplingParams {
     pub temperature: f64,
     pub top_p: f64,
     pub top_k: usize,
     pub repeat_penalty: f64,
     pub seed: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stop_token_ids: Vec<usize>,
 }
 
 impl Default for SamplingParams {
@@ -1153,6 +1168,7 @@ impl Default for SamplingParams {
             top_k: 0,
             repeat_penalty: 1.0,
             seed: 0,
+            stop_token_ids: Vec::new(),
         }
     }
 }
@@ -2127,10 +2143,16 @@ impl QCoreModel {
         options: QCoreLoadOptions,
     ) -> Result<Self, RuntimeError> {
         let host_floor = RuntimeHostFloor::from_environment()?;
+        let artifact_text_only = archive
+            .manifest()
+            .extra_metadata
+            .get("model_scope")
+            .is_some_and(|s| s == "text_only");
         Self::build_model(
             config,
             backend,
             options,
+            artifact_text_only,
             |name, cache| {
                 host_floor.preflight(archive.manifest(), name)?;
                 archive.load_operator_cached(name, cache)
@@ -2179,11 +2201,17 @@ impl QCoreModel {
         options: QCoreLoadOptions,
     ) -> Result<Self, RuntimeError> {
         let host_floor = RuntimeHostFloor::from_environment()?;
+        let artifact_text_only = reader
+            .manifest()
+            .extra_metadata
+            .get("model_scope")
+            .is_some_and(|s| s == "text_only");
         let cell = std::cell::RefCell::new(reader);
         Self::build_model(
             config,
             backend,
             options,
+            artifact_text_only,
             |name, cache| {
                 let mut reader = cell.borrow_mut();
                 host_floor.preflight(reader.manifest(), name)?;
@@ -2206,6 +2234,7 @@ impl QCoreModel {
         mut config: TransformerConfig,
         backend: QCoreBackend,
         options: QCoreLoadOptions,
+        artifact_text_only: bool,
         mut load_op: FOp,
         mut load_vec: FVec,
         mut load_bias: FBias,
@@ -2286,13 +2315,12 @@ impl QCoreModel {
             if let Some(g4) = g4_cfg
                 && g4.hidden_size_per_layer_input > 0
             {
-                let epl = wrap_op(
-                    load_op(
-                        &format!("{lang_prefix}.embed_tokens_per_layer.weight"),
-                        &mut latent_cache,
-                    )?,
-                    true,
-                );
+                // PLE table is purely row-indexed on CPU (`decode_row`); keep it CPU-resident
+                // rather than uploading >1 GiB of lookup weights into GPU VRAM.
+                let epl = RuntimeOperator::cpu_only(load_op(
+                    &format!("{lang_prefix}.embed_tokens_per_layer.weight"),
+                    &mut latent_cache,
+                )?);
                 let mp = wrap_op(
                     load_op(
                         &format!("{lang_prefix}.per_layer_model_projection.weight"),
@@ -2672,7 +2700,10 @@ impl QCoreModel {
                 false,
             ))
         };
-        let vision_tower = if let Some(vcfg) = config.vision() {
+        let skip_vision = options.text_only || artifact_text_only;
+        let vision_tower = if skip_vision {
+            None
+        } else if let Some(vcfg) = config.vision() {
             Some(VisionTower::load_from(
                 vcfg,
                 |name| Ok(load_op(name, &mut latent_cache)?),
@@ -2696,7 +2727,17 @@ impl QCoreModel {
                     &final_norm,
                     &lm_head,
                 ) {
-                    Ok((full, k)) => (Some(full), k, None),
+                    Ok((full, k)) => {
+                        let reason = if k == config.num_layers && !full.has_lm_head() {
+                            Some(
+                                "WGPU Full-Resident unavailable for lm_head (CPU fallback); running WGPU Split-Resident"
+                                    .to_owned(),
+                            )
+                        } else {
+                            None
+                        };
+                        (Some(full), k, reason)
+                    }
                     Err(reason) => (
                         None,
                         0,
@@ -2842,7 +2883,15 @@ impl QCoreModel {
         let backend_stats = match gpu_ctx {
             Some(ctx) => {
                 let mode_tag = match (&gpu_full, gpu_layers) {
-                    (Some(_), k) if k == config.num_layers => "WGPU Full-Resident".to_owned(),
+                    (Some(full), k) if k == config.num_layers && full.has_lm_head() => {
+                        "WGPU Full-Resident".to_owned()
+                    }
+                    (Some(_), k) if k == config.num_layers => {
+                        format!(
+                            "WGPU Split-Resident ({k}/{} + CPU lm_head)",
+                            config.num_layers
+                        )
+                    }
                     (Some(_), k) => format!("WGPU Split-Resident ({k}/{})", config.num_layers),
                     (None, _) => "WGPU Hybrid".to_owned(),
                 };
@@ -3185,6 +3234,17 @@ impl QCoreModel {
         )
     }
 
+    fn is_stop_token(
+        &self,
+        token: usize,
+        eos_token: Option<usize>,
+        sampling: &SamplingParams,
+    ) -> bool {
+        eos_token == Some(token)
+            || sampling.stop_token_ids.contains(&token)
+            || self.config.eos_token_ids.contains(&token)
+    }
+
     /// Generate up to `max_new_tokens` for a multimodal sequence where each `image_token_id`
     /// placeholder in `prompt_tokens` is replaced with its projected `VisionTower` embedding.
     pub fn generate_multimodal<F>(
@@ -3204,7 +3264,10 @@ impl QCoreModel {
             return Err(RuntimeError::EmptyPrompt);
         }
         let vt = self.vision_tower.as_ref().ok_or_else(|| {
-            RuntimeError::InvalidConfig("model does not have an Lfm3Vl vision tower".into())
+            RuntimeError::InvalidConfig(
+                "model does not have an active vision tower (unimodal or loaded in text-only scope)"
+                    .into(),
+            )
         })?;
         let mut all_features = Vec::new();
         for path in image_paths {
@@ -3233,7 +3296,7 @@ impl QCoreModel {
         let mut finish_reason = GenerationFinishReason::MaxTokens;
 
         for step in 0..max_new_tokens {
-            let next_token = sample_token_params(&logits, sampling, &recent_tokens, &mut rng);
+            let next_token = sample_token_params(&logits, &sampling, &recent_tokens, &mut rng);
             generated.push(next_token);
             recent_tokens.push(next_token);
             time_to_first_token_micros.get_or_insert_with(|| start.elapsed().as_micros() as u64);
@@ -3241,7 +3304,7 @@ impl QCoreModel {
                 finish_reason = GenerationFinishReason::CallbackCancelled;
                 break;
             }
-            if Some(next_token) == eos_token {
+            if self.is_stop_token(next_token, eos_token, &sampling) {
                 finish_reason = GenerationFinishReason::EosToken;
                 break;
             }
@@ -3340,7 +3403,7 @@ impl QCoreModel {
                 KvCacheMode::Fp64 => GpuKvMode::Fp32,
                 KvCacheMode::Int8 => GpuKvMode::Int8,
             };
-            if self.gpu_layers == self.config.num_layers {
+            if self.gpu_layers == self.config.num_layers && full.has_lm_head() {
                 let gkv = cache.gpu_kv.get_or_insert_with(|| {
                     full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
                 });
@@ -4499,7 +4562,7 @@ impl QCoreModel {
                 KvCacheMode::Int8 => GpuKvMode::Int8,
             };
 
-            if self.gpu_layers == self.config.num_layers {
+            if self.gpu_layers == self.config.num_layers && full.has_lm_head() {
                 let gkv = session.cache.gpu_kv.get_or_insert_with(|| {
                     full.create_kv_cache_with_mode(self.config.max_seq_len, gpu_kv_mode)
                 });
@@ -4569,7 +4632,7 @@ impl QCoreModel {
                         break;
                     }
                     let next_tok =
-                        sample_token_f32(&cur_logits, sampling, &recent_tokens, &mut rng);
+                        sample_token_f32(&cur_logits, &sampling, &recent_tokens, &mut rng);
                     generated.push(next_tok);
                     recent_tokens.push(next_tok);
                     time_to_first_token_micros
@@ -4579,7 +4642,7 @@ impl QCoreModel {
                         finish_reason = GenerationFinishReason::CallbackCancelled;
                         break;
                     }
-                    if eos_token == Some(next_tok) {
+                    if self.is_stop_token(next_tok, eos_token, &sampling) {
                         finish_reason = GenerationFinishReason::EosToken;
                         break;
                     }
@@ -4716,7 +4779,7 @@ impl QCoreModel {
                         break;
                     }
                     let next_tok =
-                        sample_token_params(&cur_logits, sampling, &recent_tokens, &mut rng);
+                        sample_token_params(&cur_logits, &sampling, &recent_tokens, &mut rng);
                     generated.push(next_tok);
                     recent_tokens.push(next_tok);
                     time_to_first_token_micros
@@ -4726,7 +4789,7 @@ impl QCoreModel {
                         finish_reason = GenerationFinishReason::CallbackCancelled;
                         break;
                     }
-                    if eos_token == Some(next_tok) {
+                    if self.is_stop_token(next_tok, eos_token, &sampling) {
                         finish_reason = GenerationFinishReason::EosToken;
                         break;
                     }
@@ -4823,7 +4886,7 @@ impl QCoreModel {
                 finish_reason = GenerationFinishReason::CallbackCancelled;
                 break;
             }
-            let next_tok = sample_token_params(&logits, sampling, &recent_tokens, &mut rng);
+            let next_tok = sample_token_params(&logits, &sampling, &recent_tokens, &mut rng);
             generated.push(next_tok);
             recent_tokens.push(next_tok);
             time_to_first_token_micros.get_or_insert_with(|| start.elapsed().as_micros() as u64);
@@ -4832,7 +4895,7 @@ impl QCoreModel {
                 finish_reason = GenerationFinishReason::CallbackCancelled;
                 break;
             }
-            if eos_token == Some(next_tok) {
+            if self.is_stop_token(next_tok, eos_token, &sampling) {
                 finish_reason = GenerationFinishReason::EosToken;
                 break;
             }
@@ -5128,7 +5191,7 @@ fn apply_repeat_penalty_f64(logits: &mut [f64], recent: &[usize], penalty: f64) 
 
 fn sample_token_params(
     logits: &[f64],
-    sampling: SamplingParams,
+    sampling: &SamplingParams,
     recent: &[usize],
     rng: &mut DeterministicRng,
 ) -> usize {
@@ -5153,7 +5216,7 @@ fn sample_token_params(
 
 fn sample_token_f32(
     logits: &[f32],
-    sampling: SamplingParams,
+    sampling: &SamplingParams,
     recent: &[usize],
     rng: &mut DeterministicRng,
 ) -> usize {
@@ -5182,7 +5245,7 @@ fn sample_token_f32(
 
 fn sample_filtered_probs(
     logits: &[f64],
-    sampling: SamplingParams,
+    sampling: &SamplingParams,
     rng: &mut DeterministicRng,
 ) -> usize {
     let inv_t = 1.0 / sampling.temperature;
@@ -5418,6 +5481,7 @@ mod tests {
             rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 4, 2026).unwrap();
@@ -5539,6 +5603,7 @@ mod tests {
             rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 9001).unwrap();
@@ -5718,6 +5783,7 @@ mod aegis_projection_tests {
             rope_scaling: None,
             max_seq_len: 8,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let mut bytes = generate_synthetic_llama_safetensors(&cfg, 2, 7).unwrap();
@@ -5809,6 +5875,7 @@ mod aegis_projection_tests {
             rope_scaling: None,
             max_seq_len: 8,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let mut bytes = generate_synthetic_llama_safetensors(&cfg, 2, 7).unwrap();
@@ -5858,6 +5925,7 @@ mod aegis_projection_tests {
             rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 2026).unwrap();
@@ -5905,7 +5973,7 @@ mod aegis_projection_tests {
                     .generate_with_session(
                         prompt,
                         4,
-                        sampling,
+                        sampling.clone(),
                         None,
                         &mut cpu_session,
                         || false,
@@ -5916,7 +5984,7 @@ mod aegis_projection_tests {
                     .generate_with_session(
                         prompt,
                         4,
-                        sampling,
+                        sampling.clone(),
                         None,
                         &mut gpu_session,
                         || false,
@@ -5963,6 +6031,7 @@ mod aegis_projection_tests {
             rope_scaling: None,
             max_seq_len: 32_768,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         // 3.14 GiB weights -> plenty of headroom for 8192 INT8 KV (~790 MiB) in 6.75 GiB budget.
@@ -5977,6 +6046,7 @@ mod aegis_projection_tests {
             QCoreLoadOptions {
                 context_limit_override: Some(4096),
                 vram_budget_bytes: None,
+                ..QCoreLoadOptions::default()
             },
         );
         assert_eq!(ctx_explicit, 4096);
@@ -6452,6 +6522,7 @@ mod aegis_projection_tests {
             rope_scaling: None,
             max_seq_len: 32,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let model_bytes = generate_synthetic_llama_safetensors(&cfg, 8, 777).unwrap();
@@ -6490,6 +6561,7 @@ mod aegis_projection_tests {
                 QCoreLoadOptions {
                     context_limit_override: None,
                     vram_budget_bytes: Some(trial_budget),
+                    ..QCoreLoadOptions::default()
                 },
             )
             .unwrap();
@@ -6541,13 +6613,21 @@ mod aegis_projection_tests {
         };
         for prompt in [&[2usize, 9, 14][..], &[2, 9, 14, 31], &[2, 9, 5, 19]] {
             let c_res = cpu
-                .generate_with_session(prompt, 4, sampling, None, &mut cpu_sess, || false, |_| true)
+                .generate_with_session(
+                    prompt,
+                    4,
+                    sampling.clone(),
+                    None,
+                    &mut cpu_sess,
+                    || false,
+                    |_| true,
+                )
                 .unwrap();
             let s_res = split
                 .generate_with_session(
                     prompt,
                     4,
-                    sampling,
+                    sampling.clone(),
                     None,
                     &mut split_sess,
                     || false,
@@ -6828,5 +6908,300 @@ mod chimera_tests {
         assert_eq!(tel.experts_evaluated, 2);
         assert_eq!(tel.experts_skipped, 2);
         assert!(tel.active_parameters_per_token < tel.total_parameters);
+    }
+
+    #[test]
+    fn text_only_qmf_scope_skips_vision_tower_and_runs_forward_pass() {
+        let raw = r#"{
+          "architectures": ["Lfm3VlForConditionalGeneration"],
+          "model_type": "lfm3_vl",
+          "downsample_factor": 2,
+          "image_token_id": 15,
+          "vision_start_token_id": 13,
+          "vision_end_token_id": 14,
+          "projector_bias": true,
+          "projector_hidden_act": "gelu",
+          "projector_hidden_size": 16,
+          "projector_layer_norm_eps": 1e-6,
+          "tie_word_embeddings": true,
+          "text_config": {
+            "model_type": "lfm3",
+            "vocab_size": 16,
+            "hidden_size": 8,
+            "intermediate_size": 16,
+            "num_hidden_layers": 1,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 2,
+            "head_dim": 4,
+            "conv_L_cache": 3,
+            "conv_bias": false,
+            "layer_types": ["full_attention"],
+            "norm_eps": 1e-5,
+            "max_position_embeddings": 32,
+            "use_sandwich_norm": true,
+            "rope_parameters": {
+              "full_attention": {"rope_type": "default", "rope_theta": 10000.0, "partial_rotary_factor": 0.5}
+            }
+          },
+          "vision_config": {
+            "model_type": "lfm3_vl_vision",
+            "hidden_size": 8,
+            "intermediate_size": 16,
+            "num_attention_heads": 2,
+            "num_key_value_heads": 2,
+            "layer_types": ["full_attention"],
+            "patch_size": 4,
+            "temporal_patch_size": 2,
+            "in_channels": 3,
+            "spatial_merge_size": 2,
+            "conv_kernel_size": 3,
+            "norm_eps": 1e-5,
+            "rope_parameters": {"rope_type": "axial", "rope_theta": 10000.0}
+          }
+        }"#;
+        let cfg = TransformerConfig::from_hf_config_bytes(raw.as_bytes()).unwrap();
+        let make_archive = |text_only_meta: bool| {
+            let mut b = qml_format::QmfV1Builder::new(
+                "mini-vl-text-only",
+                "safetensors",
+                "apache-2.0",
+                "lfm3_vl",
+                "bf16",
+                42,
+            );
+            if text_only_meta {
+                b.insert_metadata("model_scope", "text_only");
+            }
+            let add_bf16 = |b: &mut qml_format::QmfV1Builder,
+                            name: &str,
+                            rows: usize,
+                            cols: usize,
+                            val: f64| {
+                let m =
+                    qml_core::DenseMatrix::from_flat(rows, cols, vec![val; rows * cols]).unwrap();
+                b.add_bf16(name, &qml_quant::Bf16Matrix::quantize(&m))
+                    .unwrap();
+            };
+            let add_1d = |b: &mut qml_format::QmfV1Builder, name: &str, len: usize| {
+                b.add_dense_f32(name, vec![len], &vec![1.0f32; len])
+                    .unwrap();
+            };
+            add_bf16(
+                &mut b,
+                "model.language_model.embed_tokens.weight",
+                16,
+                8,
+                0.05,
+            );
+            add_1d(
+                &mut b,
+                "model.language_model.layers.0.operator_norm.weight",
+                8,
+            );
+            add_1d(
+                &mut b,
+                "model.language_model.layers.0.post_operator_norm.weight",
+                8,
+            );
+            add_1d(&mut b, "model.language_model.layers.0.ffn_norm.weight", 8);
+            add_1d(
+                &mut b,
+                "model.language_model.layers.0.post_ffn_norm.weight",
+                8,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.self_attn.q_proj.weight",
+                8,
+                8,
+                0.05,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.self_attn.k_proj.weight",
+                8,
+                8,
+                0.05,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.self_attn.v_proj.weight",
+                8,
+                8,
+                0.05,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.self_attn.o_proj.weight",
+                8,
+                8,
+                0.05,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.self_attn.gate_proj.weight",
+                2,
+                8,
+                0.05,
+            );
+            add_1d(
+                &mut b,
+                "model.language_model.layers.0.self_attn.q_norm.weight",
+                4,
+            );
+            add_1d(
+                &mut b,
+                "model.language_model.layers.0.self_attn.k_norm.weight",
+                4,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.feed_forward.w1.weight",
+                16,
+                8,
+                0.05,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.feed_forward.w2.weight",
+                8,
+                16,
+                0.05,
+            );
+            add_bf16(
+                &mut b,
+                "model.language_model.layers.0.feed_forward.w3.weight",
+                16,
+                8,
+                0.05,
+            );
+            add_1d(&mut b, "model.language_model.embedding_norm.weight", 8);
+            b.build().unwrap()
+        };
+
+        // Without text-only metadata or option, loading missing vision tower must fail closed.
+        let complete_missing_vision = make_archive(false);
+        assert!(QCoreModel::from_qmf(&complete_missing_vision, cfg.clone()).is_err());
+
+        // With text_only load option, missing vision tower is skipped cleanly.
+        let via_option = QCoreModel::from_qmf_with_options(
+            &complete_missing_vision,
+            cfg.clone(),
+            QCoreBackend::Cpu,
+            QCoreLoadOptions {
+                text_only: true,
+                ..QCoreLoadOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(via_option.vision_tower().is_none());
+
+        // With `model_scope = "text_only"` metadata, default load skips vision tower automatically.
+        let text_only_ar = make_archive(true);
+        let via_meta = QCoreModel::from_qmf(&text_only_ar, cfg).unwrap();
+        assert!(via_meta.vision_tower().is_none());
+        let mut kv = KvCache::new(1);
+        let logits = via_meta.forward_token(1, 0, &mut kv).unwrap();
+        assert_eq!(logits.len(), 16);
+
+        // Requesting multimodal generation on a text-only model must fail closed clearly.
+        let err = via_meta
+            .generate_multimodal(
+                (&[1usize], &[]),
+                SamplingParams::default(),
+                4,
+                None,
+                KvCacheMode::Fp64,
+                |_| true,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("vision tower"));
+    }
+
+    #[test]
+    fn generation_stops_on_secondary_eos_token_ids_from_config_or_sampling() {
+        use qml_forge::{TransformStrategy, forge_safetensors_to_qmf};
+        use qml_model::PayloadBudget;
+        use std::io::Cursor;
+
+        let base_cfg = TransformerConfig {
+            vocab_size: 16,
+            hidden_size: 16,
+            intermediate_size: 32,
+            num_layers: 1,
+            num_heads: 2,
+            num_kv_heads: 2,
+            head_dim: None,
+            rms_norm_eps: 1e-5,
+            rope_theta: 10_000.0,
+            rope_scaling: None,
+            max_seq_len: 16,
+            tie_word_embeddings: false,
+            eos_token_ids: vec![],
+            hybrid: None,
+        };
+        let st_bytes = generate_synthetic_llama_safetensors(&base_cfg, 2, 77).unwrap();
+        let (archive, _) = forge_safetensors_to_qmf(
+            Cursor::new(&st_bytes),
+            "multi-eos-synth",
+            "MIT",
+            "llama",
+            &TransformStrategy::Fp16,
+            &PayloadBudget::default(),
+            42,
+        )
+        .unwrap();
+        let cpu = QCoreModel::from_qmf(&archive, base_cfg.clone()).unwrap();
+        let mut s_probe = SessionKvCache::new(1, KvCacheMode::Fp64);
+        let probe = cpu
+            .generate_with_session(
+                &[1, 2],
+                2,
+                SamplingParams::default(),
+                None,
+                &mut s_probe,
+                || false,
+                |_| true,
+            )
+            .unwrap();
+        let first_tok = probe.generated_tokens[0];
+        let mut cfg_multi = base_cfg;
+        cfg_multi.eos_token_ids = vec![999, first_tok];
+        for backend in [QCoreBackend::Cpu, QCoreBackend::GpuFull] {
+            let model =
+                QCoreModel::from_qmf_with_backend(&archive, cfg_multi.clone(), backend).unwrap();
+            let mut s1 = SessionKvCache::new(1, KvCacheMode::Fp64);
+            let res_cfg = model
+                .generate_with_session(
+                    &[1, 2],
+                    4,
+                    SamplingParams::default(),
+                    Some(998),
+                    &mut s1,
+                    || false,
+                    |_| true,
+                )
+                .unwrap();
+            assert_eq!(res_cfg.generated_tokens, vec![first_tok]);
+            assert_eq!(res_cfg.finish_reason, GenerationFinishReason::EosToken);
+        }
+
+        let mut s2 = SessionKvCache::new(1, KvCacheMode::Fp64);
+        let res_sampling = cpu
+            .generate_with_session(
+                &[1, 2],
+                4,
+                SamplingParams {
+                    stop_token_ids: vec![first_tok],
+                    ..SamplingParams::default()
+                },
+                None,
+                &mut s2,
+                || false,
+                |_| true,
+            )
+            .unwrap();
+        assert_eq!(res_sampling.generated_tokens, vec![first_tok]);
+        assert_eq!(res_sampling.finish_reason, GenerationFinishReason::EosToken);
     }
 }

@@ -83,6 +83,33 @@ impl Fp16Matrix {
         Ok(Self { rows, cols, data })
     }
 
+    /// Assemble a complete `Fp16Matrix` from ordered non-empty row chunks.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let mut data = Vec::with_capacity(rows.saturating_mul(cols));
+        let mut seen_rows = 0_usize;
+        for chunk in chunks {
+            if chunk.cols != cols || chunk.rows == 0 {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            seen_rows += chunk.rows;
+            data.extend_from_slice(&chunk.data);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_raw(rows, cols, data)
+    }
+
     pub fn raw_bits(&self) -> &[u16] {
         &self.data
     }
@@ -221,6 +248,33 @@ impl Bf16Matrix {
             .map(|&bits| f64::from(bf16_to_f32(bits)))
             .collect())
     }
+
+    /// Assemble a complete `Bf16Matrix` from ordered non-empty row chunks.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let mut data = Vec::with_capacity(rows.saturating_mul(cols));
+        let mut seen_rows = 0_usize;
+        for chunk in chunks {
+            if chunk.cols != cols || chunk.rows == 0 {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            seen_rows += chunk.rows;
+            data.extend_from_slice(&chunk.data);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_raw(rows, cols, data)
+    }
 }
 
 impl LinearOperator for Bf16Matrix {
@@ -355,6 +409,45 @@ impl Int8SymMatrix {
             scales_f16,
             codes,
         })
+    }
+
+    /// Assemble an `Int8SymMatrix` from ordered row chunks whose element counts align to `group_size`.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        group_size: usize,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let expected = rows.saturating_mul(cols);
+        let mut scales_f16 = Vec::with_capacity(expected.div_ceil(group_size));
+        let mut codes = Vec::with_capacity(expected);
+        let mut seen_rows = 0_usize;
+        let n_chunks = chunks.len();
+        for (idx, chunk) in chunks.into_iter().enumerate() {
+            if chunk.cols != cols || chunk.group_size != group_size || chunk.rows == 0 {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            let elems = chunk.rows.saturating_mul(cols);
+            if idx + 1 < n_chunks && !elems.is_multiple_of(group_size) {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: group_size,
+                    actual: elems % group_size,
+                });
+            }
+            seen_rows += chunk.rows;
+            scales_f16.extend(chunk.scales_f16);
+            codes.extend(chunk.codes);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_parts(rows, cols, group_size, scales_f16, codes)
     }
 
     pub fn group_size(&self) -> usize {
@@ -670,6 +763,46 @@ impl Int4SymGroupMatrix {
         &self.packed_nibbles
     }
 
+    /// Assemble an `Int4SymGroupMatrix` from ordered row chunks aligned on `group_size` and nibble boundaries.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        group_size: usize,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let expected = rows.saturating_mul(cols);
+        let mut scales_f16 = Vec::with_capacity(expected.div_ceil(group_size));
+        let mut packed_nibbles = Vec::with_capacity(expected.div_ceil(2));
+        let mut seen_rows = 0_usize;
+        let n_chunks = chunks.len();
+        for (idx, chunk) in chunks.into_iter().enumerate() {
+            if chunk.cols != cols || chunk.group_size != group_size || chunk.rows == 0 {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            let elems = chunk.rows.saturating_mul(cols);
+            if idx + 1 < n_chunks && (!elems.is_multiple_of(group_size) || !elems.is_multiple_of(2))
+            {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: group_size,
+                    actual: elems,
+                });
+            }
+            seen_rows += chunk.rows;
+            scales_f16.extend(chunk.scales_f16);
+            packed_nibbles.extend(chunk.packed_nibbles);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_parts(rows, cols, group_size, scales_f16, packed_nibbles)
+    }
+
     /// Decode a single row without reconstructing the full matrix.
     pub fn decode_row(&self, row: usize) -> Result<Vec<f64>, MatrixError> {
         if row >= self.rows {
@@ -858,6 +991,49 @@ impl Int4AsymGroupMatrix {
             mins_f16,
             packed_nibbles,
         })
+    }
+
+    /// Assemble an `Int4AsymGroupMatrix` from ordered row chunks aligned on `group_size` and nibble boundaries.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        group_size: usize,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let expected = rows.saturating_mul(cols);
+        let groups = expected.div_ceil(group_size);
+        let mut scales_f16 = Vec::with_capacity(groups);
+        let mut mins_f16 = Vec::with_capacity(groups);
+        let mut packed_nibbles = Vec::with_capacity(expected.div_ceil(2));
+        let mut seen_rows = 0_usize;
+        let n_chunks = chunks.len();
+        for (idx, chunk) in chunks.into_iter().enumerate() {
+            if chunk.cols != cols || chunk.group_size != group_size || chunk.rows == 0 {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            let elems = chunk.rows.saturating_mul(cols);
+            if idx + 1 < n_chunks && (!elems.is_multiple_of(group_size) || !elems.is_multiple_of(2))
+            {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: group_size,
+                    actual: elems,
+                });
+            }
+            seen_rows += chunk.rows;
+            scales_f16.extend(chunk.scales_f16);
+            mins_f16.extend(chunk.mins_f16);
+            packed_nibbles.extend(chunk.packed_nibbles);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_parts(rows, cols, group_size, scales_f16, mins_f16, packed_nibbles)
     }
 
     pub fn group_size(&self) -> usize {
@@ -1497,5 +1673,70 @@ mod tests {
         runs.clear();
         for_each_group_run(4, 4, 8, |g, s, e| runs.push((g, s, e)));
         assert!(runs.is_empty());
+    }
+
+    #[test]
+    fn baseline_row_chunked_assembly_is_bit_identical_to_whole_matrix() {
+        let mat = sample_matrix(12, 64, 4242);
+        let c1 = DenseMatrix::from_flat(6, 64, mat.as_slice()[..6 * 64].to_vec()).unwrap();
+        let c2 = DenseMatrix::from_flat(6, 64, mat.as_slice()[6 * 64..].to_vec()).unwrap();
+
+        assert_eq!(
+            Bf16Matrix::from_row_chunks(
+                12,
+                64,
+                vec![Bf16Matrix::quantize(&c1), Bf16Matrix::quantize(&c2)]
+            )
+            .unwrap(),
+            Bf16Matrix::quantize(&mat)
+        );
+        assert_eq!(
+            Fp16Matrix::from_row_chunks(
+                12,
+                64,
+                vec![Fp16Matrix::quantize(&c1), Fp16Matrix::quantize(&c2)]
+            )
+            .unwrap(),
+            Fp16Matrix::quantize(&mat)
+        );
+        assert_eq!(
+            Int8SymMatrix::from_row_chunks(
+                12,
+                64,
+                64,
+                vec![
+                    Int8SymMatrix::quantize(&c1, 64).unwrap(),
+                    Int8SymMatrix::quantize(&c2, 64).unwrap()
+                ]
+            )
+            .unwrap(),
+            Int8SymMatrix::quantize(&mat, 64).unwrap()
+        );
+        assert_eq!(
+            Int4SymGroupMatrix::from_row_chunks(
+                12,
+                64,
+                32,
+                vec![
+                    Int4SymGroupMatrix::quantize(&c1, 32).unwrap(),
+                    Int4SymGroupMatrix::quantize(&c2, 32).unwrap()
+                ]
+            )
+            .unwrap(),
+            Int4SymGroupMatrix::quantize(&mat, 32).unwrap()
+        );
+        assert_eq!(
+            Int4AsymGroupMatrix::from_row_chunks(
+                12,
+                64,
+                32,
+                vec![
+                    Int4AsymGroupMatrix::quantize(&c1, 32).unwrap(),
+                    Int4AsymGroupMatrix::quantize(&c2, 32).unwrap()
+                ]
+            )
+            .unwrap(),
+            Int4AsymGroupMatrix::quantize(&mat, 32).unwrap()
+        );
     }
 }

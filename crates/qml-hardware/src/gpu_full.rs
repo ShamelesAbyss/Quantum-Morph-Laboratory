@@ -1161,7 +1161,7 @@ pub const GPU_PREFILL_CHUNK_SIZE: usize = 16;
 struct BoundMatvec {
     matrix: Arc<PersistentGpuMatrix>,
     hadamard_bg: Option<(wgpu::BindGroup, u32, bool)>,
-    matvec_bg: wgpu::BindGroup,
+    matvec_bgs: Vec<(wgpu::BindGroup, u32)>,
     _extra_bufs: Vec<wgpu::Buffer>,
 }
 
@@ -1710,11 +1710,11 @@ impl GpuFullModel {
             } else {
                 (None, in_buf)
             };
-            let matvec_bg = mat.create_io_bind_group(effective_in, out_buf);
+            let matvec_bgs = mat.create_io_bind_groups(effective_in, out_buf);
             BoundMatvec {
                 matrix: mat,
                 hadamard_bg,
-                matvec_bg,
+                matvec_bgs,
                 _extra_bufs: extra,
             }
         };
@@ -2452,6 +2452,10 @@ impl GpuFullModel {
         self.vram_runtime_bytes
     }
 
+    pub fn has_lm_head(&self) -> bool {
+        self.lm_head.is_some()
+    }
+
     pub fn gpu_layers(&self) -> usize {
         self.layers.len()
     }
@@ -2743,8 +2747,10 @@ impl GpuFullModel {
             pass.dispatch_workgroups(*wg, 1, 1);
         }
         pass.set_pipeline(bm.matrix.pipeline());
-        pass.set_bind_group(0, &bm.matvec_bg, &[]);
-        pass.dispatch_workgroups((bm.matrix.rows() as u32).div_ceil(8), 1, 1);
+        for (bg, wg_x) in &bm.matvec_bgs {
+            pass.set_bind_group(0, bg, &[]);
+            pass.dispatch_workgroups(*wg_x, 1, 1);
+        }
     }
 
     fn record_transformer_layers<'a>(

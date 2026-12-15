@@ -387,6 +387,7 @@ impl CampaignUi {
             tokenizer_json: req(&self.tokenizer_json, "tokenizer.json")?,
             source_model_id: opt_str(&self.source_model_id),
             source_revision: opt_str(&self.source_revision),
+            model_scope: None,
             // Preserve catalog order (descending bpp per family) for the engine.
             profiles: research_profiles()
                 .into_iter()

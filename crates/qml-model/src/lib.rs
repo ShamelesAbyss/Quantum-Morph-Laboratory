@@ -22,9 +22,11 @@ pub use gguf::{
     ggml_supported_block_layout, ggml_type_name, inspect_gguf,
 };
 pub use payload::{
-    DEFAULT_MAX_TENSOR_BYTES, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_STREAM_CHUNK_ELEMENTS,
-    PayloadBudget, PayloadError, SafetensorsFile, SafetensorsShardIndex, SafetensorsSource,
-    encode_safetensors, parse_shard_index, tensor_element_count,
+    DEFAULT_MAX_TENSOR_BYTES, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_ROW_CHUNK_F64_BYTES,
+    DEFAULT_STREAM_CHUNK_ELEMENTS, PayloadBudget, PayloadError, SafetensorsFile,
+    SafetensorsShardIndex, SafetensorsSource, encode_safetensors, parse_shard_index,
+    recommended_row_chunk, row_chunk_alignment_for_group, tensor_decoded_f64_bytes,
+    tensor_element_count,
 };
 
 use serde::de::{self, MapAccess, Visitor};

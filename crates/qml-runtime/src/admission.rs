@@ -11,6 +11,70 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 
+/// Parse scalar integer or non-empty array of integers for `eos_token_id`, deduplicated in order.
+pub(super) fn parse_eos_token_ids(
+    value: Option<&Value>,
+    field: &str,
+) -> Result<Vec<usize>, RuntimeError> {
+    let Some(val) = value else {
+        return Ok(Vec::new());
+    };
+    if val.is_null() {
+        return Ok(Vec::new());
+    }
+    let mut ids = Vec::new();
+    match val {
+        Value::Number(n) => {
+            let id = n
+                .as_u64()
+                .ok_or_else(|| invalid(format!("{field} must be a non-negative integer")))?;
+            ids.push(
+                usize::try_from(id)
+                    .map_err(|_| invalid(format!("{field} token id exceeds platform usize")))?,
+            );
+        }
+        Value::Array(arr) => {
+            if arr.is_empty() {
+                return Err(invalid(format!("{field} array must not be empty")));
+            }
+            for item in arr {
+                let id = item.as_u64().ok_or_else(|| {
+                    invalid(format!("{field} elements must be non-negative integers"))
+                })?;
+                let id_usize = usize::try_from(id)
+                    .map_err(|_| invalid(format!("{field} token id exceeds platform usize")))?;
+                if !ids.contains(&id_usize) {
+                    ids.push(id_usize);
+                }
+            }
+        }
+        _ => {
+            return Err(invalid(format!(
+                "{field} must be an integer or non-empty integer array"
+            )));
+        }
+    }
+    Ok(ids)
+}
+
+pub(super) fn merge_eos_ids(target: &mut Vec<usize>, extra: Vec<usize>) {
+    for id in extra {
+        if !target.contains(&id) {
+            target.push(id);
+        }
+    }
+}
+
+/// Extract deduplicated `eos_token_id` entries from an upstream `generation_config.json`.
+pub(super) fn parse_generation_config_eos_ids(bytes: &[u8]) -> Result<Vec<usize>, RuntimeError> {
+    let parsed: Value = serde_json::from_slice(bytes)
+        .map_err(|e| invalid(format!("generation_config.json parse error: {e}")))?;
+    let obj = parsed
+        .as_object()
+        .ok_or_else(|| invalid("generation_config.json root must be a JSON object"))?;
+    parse_eos_token_ids(obj.get("eos_token_id"), "generation_config.eos_token_id")
+}
+
 fn unique_extra<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, Value>, D::Error> {
@@ -633,7 +697,8 @@ fn parse_lfm3_vl(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             }
         }
     }
-    let _ = (&top.bos_token_id, &top.eos_token_id, &top.pad_token_id);
+    let top_eos = parse_eos_token_ids(top.eos_token_id.as_ref(), "lfm3_vl.eos_token_id")?;
+    let _ = (&top.bos_token_id, &top.pad_token_id);
 
     let mut raw_text: HfConfig = serde_json::from_value(top.text_config)
         .map_err(|e| invalid(format!("lfm3_vl.text_config parse error: {e}")))?;
@@ -641,6 +706,9 @@ fn parse_lfm3_vl(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
         raw_text.tie_word_embeddings = true;
     }
     let mut cfg = parse_text_hf_config(raw_text)?;
+    let mut merged_eos = top_eos;
+    merge_eos_ids(&mut merged_eos, std::mem::take(&mut cfg.eos_token_ids));
+    cfg.eos_token_ids = merged_eos;
     if cfg.family() != ArchitectureFamily::Lfm3 {
         return Err(invalid(
             "lfm3_vl text_config must belong to the lfm3 family",
@@ -967,6 +1035,8 @@ fn parse_text_hf_config(raw: HfConfig) -> Result<TransformerConfig, RuntimeError
         None
     };
 
+    let eos_token_ids = parse_eos_token_ids(raw.extra.get("eos_token_id"), "eos_token_id")?;
+
     let cfg = TransformerConfig {
         vocab_size: raw.vocab_size,
         hidden_size: raw.hidden_size,
@@ -992,6 +1062,7 @@ fn parse_text_hf_config(raw: HfConfig) -> Result<TransformerConfig, RuntimeError
             _ => 2048,
         }),
         tie_word_embeddings: raw.tie_word_embeddings || raw.tie_embedding,
+        eos_token_ids,
         hybrid,
     };
     cfg.validate()?;
@@ -1287,11 +1358,16 @@ fn parse_gemma4_top(bytes: &[u8]) -> Result<TransformerConfig, RuntimeError> {
             }
         }
     }
-    parse_gemma4_text_value(
+    let top_eos = parse_eos_token_ids(top.extra.get("eos_token_id"), "gemma4.eos_token_id")?;
+    let mut cfg = parse_gemma4_text_value(
         top.text_config,
         top.tie_word_embeddings.unwrap_or(true),
         true,
-    )
+    )?;
+    let mut merged_eos = top_eos;
+    merge_eos_ids(&mut merged_eos, std::mem::take(&mut cfg.eos_token_ids));
+    cfg.eos_token_ids = merged_eos;
+    Ok(cfg)
 }
 
 fn validate_gemma4_rope(
@@ -1482,6 +1558,11 @@ fn parse_gemma4_text_value(
         use_multimodal_prefix,
     };
 
+    let eos_token_ids = parse_eos_token_ids(
+        raw.extra.get("eos_token_id"),
+        "gemma4.text_config.eos_token_id",
+    )?;
+
     let cfg = TransformerConfig {
         vocab_size: raw.vocab_size,
         hidden_size: raw.hidden_size,
@@ -1495,6 +1576,7 @@ fn parse_gemma4_text_value(
         rope_scaling: None,
         max_seq_len: raw.max_position_embeddings.unwrap_or(131_072),
         tie_word_embeddings: raw.tie_word_embeddings.unwrap_or(top_tie),
+        eos_token_ids,
         hybrid: Some(HybridConfig {
             family: ArchitectureFamily::Gemma4,
             layer_types,

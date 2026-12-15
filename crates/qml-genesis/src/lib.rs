@@ -373,10 +373,9 @@ pub fn export_genome_to_qmf_v1<R: Read + Seek>(
 
     for info in &tensor_infos {
         if info.shape.len() == 1 {
-            let vals = file
-                .read_tensor_f64(&info.name, budget)
+            let f32_vals = file
+                .read_tensor_f32_chunked(&info.name, budget)
                 .map_err(|e| e.to_string())?;
-            let f32_vals: Vec<f32> = vals.into_iter().map(|v| v as f32).collect();
             builder
                 .add_dense_f32(&info.name, vec![info.shape[0] as usize], &f32_vals)
                 .map_err(|e| e.to_string())?;
@@ -416,6 +415,178 @@ pub fn export_genome_to_qmf_v1<R: Read + Seek>(
     }
 
     for (idx, (name, gene)) in single_tensors.iter().enumerate() {
+        let info = tensor_infos
+            .iter()
+            .find(|i| &i.name == name)
+            .ok_or_else(|| format!("missing tensor metadata for {name}"))?;
+        let rows = info.shape[0] as usize;
+        let cols = info.shape[1] as usize;
+        let f64_bytes = qml_model::tensor_decoded_f64_bytes(info).unwrap_or(u64::MAX);
+        if f64_bytes > qml_model::DEFAULT_ROW_CHUNK_F64_BYTES {
+            let read_chunk = |s: usize, n: usize| -> Result<DenseMatrix, qml_core::MatrixError> {
+                file.read_tensor_row_range_matrix(name, s, n, budget)
+                    .map_err(|_| qml_core::MatrixError::Empty)
+            };
+            match *gene {
+                LayerGene::Fp16 => {
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        1,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| Ok(Fp16Matrix::quantize(m)),
+                        |cs| Fp16Matrix::from_row_chunks(rows, cols, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder.add_fp16(name, &op).map_err(|e| e.to_string())?;
+                }
+                LayerGene::Bf16 => {
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        1,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| Ok(Bf16Matrix::quantize(m)),
+                        |cs| Bf16Matrix::from_row_chunks(rows, cols, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder.add_bf16(name, &op).map_err(|e| e.to_string())?;
+                }
+                LayerGene::Int8Sym { group_size } => {
+                    let align = qml_model::row_chunk_alignment_for_group(cols, group_size, false);
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        align,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| Int8SymMatrix::quantize(m, group_size),
+                        |cs| Int8SymMatrix::from_row_chunks(rows, cols, group_size, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder.add_int8_sym(name, &op).map_err(|e| e.to_string())?;
+                }
+                LayerGene::Int4Sym { group_size } => {
+                    let align = qml_model::row_chunk_alignment_for_group(cols, group_size, true);
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        align,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| Int4SymGroupMatrix::quantize(m, group_size),
+                        |cs| Int4SymGroupMatrix::from_row_chunks(rows, cols, group_size, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder.add_int4_sym(name, &op).map_err(|e| e.to_string())?;
+                }
+                LayerGene::Int4Asym { group_size } => {
+                    let align = qml_model::row_chunk_alignment_for_group(cols, group_size, true);
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        align,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| Int4AsymGroupMatrix::quantize(m, group_size),
+                        |cs| Int4AsymGroupMatrix::from_row_chunks(rows, cols, group_size, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder
+                        .add_int4_asym(name, &op)
+                        .map_err(|e| e.to_string())?;
+                }
+                LayerGene::Int3Hadamard { group_size } => {
+                    let had = HadamardSpec::new(64, seed ^ (idx as u64).wrapping_mul(0x9e37_79b9));
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        1,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| Int3AsymGroupMatrix::quantize(m, group_size, had),
+                        |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, group_size, had, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder
+                        .add_int3_asym(name, &op)
+                        .map_err(|e| e.to_string())?;
+                }
+                LayerGene::Int2Hadamard { group_size } => {
+                    let had = HadamardSpec::new(64, seed ^ (idx as u64).wrapping_mul(0x9e37_79b9));
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        1,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| Int2AsymGroupMatrix::quantize(m, group_size, had),
+                        |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, group_size, had, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder
+                        .add_int2_asym(name, &op)
+                        .map_err(|e| e.to_string())?;
+                }
+                LayerGene::TernaryHadamard { group_size } => {
+                    let had = HadamardSpec::new(64, seed ^ (idx as u64).wrapping_mul(0x9e37_79b9));
+                    let step = qml_model::recommended_row_chunk(
+                        rows,
+                        cols,
+                        qml_model::DEFAULT_ROW_CHUNK_F64_BYTES,
+                        1,
+                    );
+                    let op = qml_quant::quantize_from_row_chunks(
+                        rows,
+                        step,
+                        read_chunk,
+                        |m| TernaryPackedMatrix::quantize(m, group_size, had),
+                        |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, group_size, had, cs),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    builder
+                        .add_ternary_packed(name, &op)
+                        .map_err(|e| e.to_string())?;
+                }
+                LayerGene::Int2Echo { .. } | LayerGene::LowRankSvd { .. } => {
+                    return Err(format!(
+                        "tensor {name:?} ({rows}x{cols}, {f64_bytes} B f64) exceeds chunked threshold for non-row-separable gene"
+                    ));
+                }
+                LayerGene::RmqSharedBasis { .. } => unreachable!("handled in rmq_groups"),
+            }
+            continue;
+        }
         let mat = file
             .read_tensor_matrix(name, budget)
             .map_err(|e| e.to_string())?;

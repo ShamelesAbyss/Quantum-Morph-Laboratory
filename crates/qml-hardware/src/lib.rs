@@ -255,6 +255,19 @@ impl fmt::Display for GpuComputeError {
     }
 }
 
+fn gcd_usize(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a.max(1)
+}
+
+fn lcm_usize(a: usize, b: usize) -> usize {
+    (a / gcd_usize(a, b)).saturating_mul(b)
+}
+
 fn validate_storage_buffer_bytes(
     bytes: Option<u64>,
     binding_limit: u64,
@@ -1241,8 +1254,19 @@ pub enum GpuMatrixKind {
     VectorQuant,
 }
 
-/// Persistent compressed weight matrix stored once in GPU VRAM with a pre-bound
-/// compute `BindGroup` targeting the engine's reusable scratch buffers.
+struct GpuMatrixSegment {
+    row_offset: usize,
+    rows: usize,
+    bind_group: wgpu::BindGroup,
+    weight_buffers: Vec<wgpu::Buffer>,
+}
+
+/// Persistent compressed weight matrix stored once in GPU VRAM with pre-bound
+/// compute `BindGroup`(s) targeting the engine's reusable scratch buffers.
+///
+/// Matrices larger than the device's `max_storage_buffer_binding_size` are
+/// partitioned along aligned row boundaries into disjoint storage segments so
+/// execution stays hardware-compliant without CPU fallback.
 ///
 /// Executing [`Self::matvec`] applies any Hadamard input pre-rotation in `O(cols log b)`,
 /// uploads only the small input vector (`cols * 4` bytes), and performs zero weight
@@ -1254,8 +1278,7 @@ pub struct PersistentGpuMatrix {
     cols: usize,
     hadamard: HadamardSpec,
     vram_bytes: u64,
-    bind_group: wgpu::BindGroup,
-    _weight_buffers: Vec<wgpu::Buffer>,
+    segments: Vec<GpuMatrixSegment>,
 }
 
 impl PersistentGpuMatrix {
@@ -1273,6 +1296,10 @@ impl PersistentGpuMatrix {
 
     pub fn vram_bytes(&self) -> u64 {
         self.vram_bytes
+    }
+
+    pub fn segment_count(&self) -> usize {
+        self.segments.len()
     }
 
     pub fn hadamard(&self) -> HadamardSpec {
@@ -1298,103 +1325,122 @@ impl PersistentGpuMatrix {
         }
     }
 
-    /// Create a compute bind group binding this matrix's persistent VRAM weights to arbitrary
-    /// GPU-resident `input_buf` and `output_buf` storage buffers (used by Full GPU-Resident inference).
-    pub(crate) fn create_io_bind_group(
+    /// Create compute bind groups `(bind_group, dispatch_workgroups_x)` binding this matrix's
+    /// persistent VRAM segment weights to arbitrary GPU-resident `input_buf` and `output_buf`
+    /// storage buffers (used by Full GPU-Resident inference).
+    pub(crate) fn create_io_bind_groups(
         &self,
         input_buf: &wgpu::Buffer,
         output_buf: &wgpu::Buffer,
-    ) -> wgpu::BindGroup {
-        match self.kind {
-            GpuMatrixKind::Fp32 | GpuMatrixKind::Fp16 | GpuMatrixKind::Bf16 => self
-                .engine
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("full-gpu-matvec-1buf-bg"),
-                    layout: &self.engine.bgl_f32,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: self._weight_buffers[0].as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: self._weight_buffers[1].as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: input_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: output_buf.as_entire_binding(),
-                        },
-                    ],
-                }),
-            GpuMatrixKind::VectorQuant => {
-                self.engine
-                    .device
-                    .create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("full-gpu-matvec-vq-bg"),
-                        layout: &self.engine.bgl_vq,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: self._weight_buffers[0].as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: self._weight_buffers[1].as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: self._weight_buffers[2].as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 3,
-                                resource: self._weight_buffers[3].as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 4,
-                                resource: input_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 5,
-                                resource: output_buf.as_entire_binding(),
-                            },
-                        ],
+    ) -> Vec<(wgpu::BindGroup, u32)> {
+        let multi = self.segments.len() > 1;
+        self.segments
+            .iter()
+            .map(|seg| {
+                let out_binding = if !multi {
+                    output_buf.as_entire_binding()
+                } else {
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: output_buf,
+                        offset: (seg.row_offset * std::mem::size_of::<f32>()) as u64,
+                        size: std::num::NonZeroU64::new(
+                            (seg.rows * std::mem::size_of::<f32>()) as u64,
+                        ),
                     })
-            }
-            _ => self
-                .engine
-                .device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("full-gpu-matvec-2buf-bg"),
-                    layout: &self.engine.bgl_quant,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: self._weight_buffers[0].as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: self._weight_buffers[1].as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: self._weight_buffers[2].as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: input_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: output_buf.as_entire_binding(),
-                        },
-                    ],
-                }),
-        }
+                };
+                let bg = match self.kind {
+                    GpuMatrixKind::Fp32 | GpuMatrixKind::Fp16 | GpuMatrixKind::Bf16 => self
+                        .engine
+                        .device
+                        .create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("full-gpu-matvec-1buf-bg"),
+                            layout: &self.engine.bgl_f32,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: seg.weight_buffers[0].as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: seg.weight_buffers[1].as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: input_buf.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 3,
+                                    resource: out_binding,
+                                },
+                            ],
+                        }),
+                    GpuMatrixKind::VectorQuant => {
+                        self.engine
+                            .device
+                            .create_bind_group(&wgpu::BindGroupDescriptor {
+                                label: Some("full-gpu-matvec-vq-bg"),
+                                layout: &self.engine.bgl_vq,
+                                entries: &[
+                                    wgpu::BindGroupEntry {
+                                        binding: 0,
+                                        resource: seg.weight_buffers[0].as_entire_binding(),
+                                    },
+                                    wgpu::BindGroupEntry {
+                                        binding: 1,
+                                        resource: seg.weight_buffers[1].as_entire_binding(),
+                                    },
+                                    wgpu::BindGroupEntry {
+                                        binding: 2,
+                                        resource: seg.weight_buffers[2].as_entire_binding(),
+                                    },
+                                    wgpu::BindGroupEntry {
+                                        binding: 3,
+                                        resource: seg.weight_buffers[3].as_entire_binding(),
+                                    },
+                                    wgpu::BindGroupEntry {
+                                        binding: 4,
+                                        resource: input_buf.as_entire_binding(),
+                                    },
+                                    wgpu::BindGroupEntry {
+                                        binding: 5,
+                                        resource: out_binding,
+                                    },
+                                ],
+                            })
+                    }
+                    _ => self
+                        .engine
+                        .device
+                        .create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("full-gpu-matvec-2buf-bg"),
+                            layout: &self.engine.bgl_quant,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: seg.weight_buffers[0].as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: seg.weight_buffers[1].as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: seg.weight_buffers[2].as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 3,
+                                    resource: input_buf.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 4,
+                                    resource: out_binding,
+                                },
+                            ],
+                        }),
+                };
+                (bg, (seg.rows as u32).div_ceil(8))
+            })
+            .collect()
     }
 
     /// Execute `y = W * x` directly on the GPU-resident compressed matrix using
@@ -1406,18 +1452,7 @@ impl PersistentGpuMatrix {
                 actual: vector.len(),
             }));
         }
-        let pipeline = match self.kind {
-            GpuMatrixKind::Fp32 => &self.engine.pipeline_f32,
-            GpuMatrixKind::Fp16 => &self.engine.pipeline_fp16,
-            GpuMatrixKind::Bf16 => &self.engine.pipeline_bf16,
-            GpuMatrixKind::Int8Sym => &self.engine.pipeline_int8,
-            GpuMatrixKind::Int4Sym => &self.engine.pipeline_q4_0,
-            GpuMatrixKind::Int4Asym => &self.engine.pipeline_q4_1,
-            GpuMatrixKind::Int3Asym => &self.engine.pipeline_int3,
-            GpuMatrixKind::Int2Asym => &self.engine.pipeline_int2,
-            GpuMatrixKind::TernaryPacked => &self.engine.pipeline_ternary,
-            GpuMatrixKind::VectorQuant => &self.engine.pipeline_vq,
-        };
+        let pipeline = self.pipeline();
         let rotated_vec;
         let active_vec = if self.hadamard.is_enabled() {
             rotated_vec = {
@@ -1441,10 +1476,9 @@ impl PersistentGpuMatrix {
             bytemuck::cast_slice(&vec_f32),
         );
         let out_bytes = (self.rows * std::mem::size_of::<f32>()) as u64;
-        self.engine.dispatch_and_readback_partial(
+        self.engine.dispatch_segments_and_readback(
             pipeline,
-            &self.bind_group,
-            self.rows as u32,
+            &self.segments,
             &self.engine.scratch_out_buf,
             &self.engine.scratch_readback_buf,
             out_bytes,
@@ -1991,13 +2025,75 @@ impl WgpuMatvecEngine {
         Ok(())
     }
 
-    fn check_storage_bytes(&self, bytes: Option<u64>) -> Result<(), GpuComputeError> {
+    pub fn effective_storage_limit(&self) -> u64 {
         let limits = self.device.limits();
-        validate_storage_buffer_bytes(
-            bytes,
-            u64::from(limits.max_storage_buffer_binding_size),
-            limits.max_buffer_size,
-        )
+        u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size)
+    }
+
+    fn storage_offset_alignment_rows(&self) -> usize {
+        let align_bytes = self.device.limits().min_storage_buffer_offset_alignment as usize;
+        let align_elems = (align_bytes / std::mem::size_of::<f32>()).max(1);
+        align_elems.div_ceil(8) * 8
+    }
+
+    fn scratch_out_binding(
+        &self,
+        row_offset: usize,
+        rows: usize,
+        multi: bool,
+    ) -> wgpu::BindingResource<'_> {
+        if !multi {
+            self.scratch_out_buf.as_entire_binding()
+        } else {
+            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &self.scratch_out_buf,
+                offset: (row_offset * std::mem::size_of::<f32>()) as u64,
+                size: std::num::NonZeroU64::new((rows * std::mem::size_of::<f32>()) as u64),
+            })
+        }
+    }
+
+    fn check_storage_bytes_with_limit(
+        &self,
+        bytes: Option<u64>,
+        storage_limit: u64,
+    ) -> Result<(), GpuComputeError> {
+        let effective = self.effective_storage_limit().min(storage_limit);
+        validate_storage_buffer_bytes(bytes, effective, effective)
+    }
+
+    fn partition_rows_for_limit(
+        rows: usize,
+        max_seg_rows: usize,
+        row_align: usize,
+        storage_limit: u64,
+        total_req_bytes: u64,
+    ) -> Result<Vec<(usize, usize)>, GpuComputeError> {
+        if rows == 0 {
+            return Err(GpuComputeError::InvalidStorageBufferSize {
+                bytes: 0,
+                limit: storage_limit,
+            });
+        }
+        if max_seg_rows >= rows {
+            return Ok(vec![(0, rows)]);
+        }
+        let align = row_align.max(8);
+        let step = (max_seg_rows / align) * align;
+        if step == 0 {
+            return Err(GpuComputeError::InvalidStorageBufferSize {
+                bytes: total_req_bytes,
+                limit: storage_limit,
+            });
+        }
+        let mut out = Vec::with_capacity(rows.div_ceil(step));
+        let mut offset = 0usize;
+        while offset < rows {
+            let len = (rows - offset).min(step);
+            out.push((offset, len));
+            offset += len;
+        }
+        Ok(out)
     }
 
     /// Upload a dense `f32` matrix persistently to GPU VRAM with a pre-bound compute bind group.
@@ -2005,62 +2101,98 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &DenseMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        self.upload_f32_with_storage_limit(matrix, self.effective_storage_limit())
+    }
+
+    fn upload_f32_with_storage_limit(
+        self: &Arc<Self>,
+        matrix: &DenseMatrix,
+        storage_limit: u64,
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
         Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
         use wgpu::util::DeviceExt;
-        let uniforms = MatvecUniforms {
-            rows: matrix.rows() as u32,
-            cols: matrix.cols() as u32,
-            group_size: 1,
-            group_shift: 0,
-        };
-        self.check_storage_bytes((matrix.as_slice().len() as u64).checked_mul(4))?;
-        let mat_f32: Vec<f32> = matrix.as_slice().iter().map(|&v| v as f32).collect();
-        let bytes = bytemuck::cast_slice::<f32, u8>(&mat_f32);
-        let uniform_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-f32-dims"),
-                contents: bytemuck::bytes_of(&uniforms),
-                usage: wgpu::BufferUsages::UNIFORM,
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        let bytes_per_row = (cols as u64).saturating_mul(4).max(4);
+        let max_seg_rows = usize::try_from(storage_limit / bytes_per_row).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.storage_offset_alignment_rows(),
+            storage_limit,
+            (matrix.as_slice().len() as u64).saturating_mul(4),
+        )?;
+        let multi = partitions.len() > 1;
+        let slice = matrix.as_slice();
+        let mut segments = Vec::with_capacity(partitions.len());
+        let mut total_vram = 0u64;
+        for (row_offset, seg_rows) in partitions {
+            let uniforms = MatvecUniforms {
+                rows: seg_rows as u32,
+                cols: cols as u32,
+                group_size: 1,
+                group_shift: 0,
+            };
+            let mat_f32: Vec<f32> = slice[row_offset * cols..(row_offset + seg_rows) * cols]
+                .iter()
+                .map(|&v| v as f32)
+                .collect();
+            let bytes = bytemuck::cast_slice::<f32, u8>(&mat_f32);
+            self.check_storage_bytes_with_limit(Some(bytes.len() as u64), storage_limit)?;
+            self.check_storage_bytes_with_limit(Some((seg_rows as u64) * 4), storage_limit)?;
+            let uniform_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-f32-dims"),
+                    contents: bytemuck::bytes_of(&uniforms),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+            let mat_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-f32-weights"),
+                    contents: bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("persist-f32-bg"),
+                layout: &self.bgl_f32,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: mat_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.scratch_vec_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.scratch_out_binding(row_offset, seg_rows, multi),
+                    },
+                ],
             });
-        let mat_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-f32-weights"),
-                contents: bytes,
-                usage: wgpu::BufferUsages::STORAGE,
+            total_vram += bytes.len() as u64 + std::mem::size_of::<MatvecUniforms>() as u64;
+            segments.push(GpuMatrixSegment {
+                row_offset,
+                rows: seg_rows,
+                bind_group,
+                weight_buffers: vec![uniform_buf, mat_buf],
             });
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("persist-f32-bg"),
-            layout: &self.bgl_f32,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: mat_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.scratch_vec_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.scratch_out_buf.as_entire_binding(),
-                },
-            ],
-        });
+        }
         Ok(PersistentGpuMatrix {
             engine: Arc::clone(self),
             kind: GpuMatrixKind::Fp32,
-            rows: matrix.rows(),
-            cols: matrix.cols(),
+            rows,
+            cols,
             hadamard: HadamardSpec::NONE,
-            vram_bytes: bytes.len() as u64 + std::mem::size_of::<MatvecUniforms>() as u64,
-            bind_group,
-            _weight_buffers: vec![uniform_buf, mat_buf],
+            vram_bytes: total_vram,
+            segments,
         })
     }
 
@@ -2069,11 +2201,12 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &Fp16Matrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        self.upload_packed_16bit(
+        self.upload_packed_16bit_with_storage_limit(
             GpuMatrixKind::Fp16,
             matrix.rows(),
             matrix.cols(),
             matrix.raw_bits(),
+            self.effective_storage_limit(),
         )
     }
 
@@ -2082,82 +2215,212 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &Bf16Matrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        self.upload_packed_16bit(
+        self.upload_packed_16bit_with_storage_limit(
             GpuMatrixKind::Bf16,
             matrix.rows(),
             matrix.cols(),
             matrix.raw_bits(),
+            self.effective_storage_limit(),
         )
     }
 
-    fn upload_packed_16bit(
+    fn upload_packed_16bit_with_storage_limit(
         self: &Arc<Self>,
         kind: GpuMatrixKind,
         rows: usize,
         cols: usize,
         raw_bits: &[u16],
+        storage_limit: u64,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
         Self::check_scratch_dims(rows, cols)?;
         use wgpu::util::DeviceExt;
-        let uniforms = MatvecUniforms {
-            rows: rows as u32,
-            cols: cols as u32,
-            group_size: 1,
-            group_shift: 0,
-        };
-        self.check_storage_bytes(
-            (raw_bits.len() as u64)
-                .checked_add(1)
-                .map(|n| n / 2)
-                .and_then(|n| n.checked_mul(4)),
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let bytes_per_row = (cols as u64).saturating_mul(2).max(4);
+        let usable = storage_limit.saturating_sub(4);
+        let max_seg_rows = usize::try_from(usable / bytes_per_row).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.storage_offset_alignment_rows(),
+            storage_limit,
+            (raw_bits.len() as u64).saturating_mul(2),
         )?;
-        let packed = pack_u16_u32(raw_bits);
-        let bytes = bytemuck::cast_slice::<u32, u8>(&packed);
-        let uniform_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-16b-dims"),
-                contents: bytemuck::bytes_of(&uniforms),
-                usage: wgpu::BufferUsages::UNIFORM,
+        let multi = partitions.len() > 1;
+        let mut segments = Vec::with_capacity(partitions.len());
+        let mut total_vram = 0u64;
+        for (row_offset, seg_rows) in partitions {
+            let uniforms = MatvecUniforms {
+                rows: seg_rows as u32,
+                cols: cols as u32,
+                group_size: 1,
+                group_shift: 0,
+            };
+            let packed = pack_u16_u32(&raw_bits[row_offset * cols..(row_offset + seg_rows) * cols]);
+            let bytes = bytemuck::cast_slice::<u32, u8>(&packed);
+            self.check_storage_bytes_with_limit(Some(bytes.len() as u64), storage_limit)?;
+            self.check_storage_bytes_with_limit(Some((seg_rows as u64) * 4), storage_limit)?;
+            let uniform_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-16b-dims"),
+                    contents: bytemuck::bytes_of(&uniforms),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+            let mat_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-16b-weights"),
+                    contents: bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("persist-16b-bg"),
+                layout: &self.bgl_f32,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: mat_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.scratch_vec_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.scratch_out_binding(row_offset, seg_rows, multi),
+                    },
+                ],
             });
-        let mat_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-16b-weights"),
-                contents: bytes,
-                usage: wgpu::BufferUsages::STORAGE,
+            total_vram += bytes.len() as u64 + std::mem::size_of::<MatvecUniforms>() as u64;
+            segments.push(GpuMatrixSegment {
+                row_offset,
+                rows: seg_rows,
+                bind_group,
+                weight_buffers: vec![uniform_buf, mat_buf],
             });
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("persist-16b-bg"),
-            layout: &self.bgl_f32,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: mat_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.scratch_vec_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.scratch_out_buf.as_entire_binding(),
-                },
-            ],
-        });
+        }
         Ok(PersistentGpuMatrix {
             engine: Arc::clone(self),
             kind,
             rows,
             cols,
             hadamard: HadamardSpec::NONE,
-            vram_bytes: bytes.len() as u64 + std::mem::size_of::<MatvecUniforms>() as u64,
-            bind_group,
-            _weight_buffers: vec![uniform_buf, mat_buf],
+            vram_bytes: total_vram,
+            segments,
+        })
+    }
+
+    fn quant_flat_row_align(&self, cols: usize, group_size: usize) -> usize {
+        let base = self.storage_offset_alignment_rows();
+        let unit = lcm_usize(group_size.max(1), 8);
+        let row_step = unit / gcd_usize(cols.max(1), unit);
+        let align_with_scales =
+            if (row_step.saturating_mul(cols) / group_size.max(1)).is_multiple_of(2) {
+                row_step
+            } else {
+                row_step.saturating_mul(2)
+            };
+        lcm_usize(base, align_with_scales)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_quant_2buf_matrix(
+        self: &Arc<Self>,
+        kind: GpuMatrixKind,
+        rows: usize,
+        cols: usize,
+        group_size: usize,
+        hadamard: HadamardSpec,
+        partitions: Vec<(usize, usize)>,
+        storage_limit: u64,
+        mut slice_segment: impl FnMut(usize, usize) -> (Vec<u32>, Vec<u32>),
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        use wgpu::util::DeviceExt;
+        let multi = partitions.len() > 1;
+        let mut segments = Vec::with_capacity(partitions.len());
+        let mut total_vram = 0u64;
+        for (row_offset, seg_rows) in partitions {
+            let (packed_weights, packed_scales) = slice_segment(row_offset, seg_rows);
+            let uniforms = MatvecUniforms {
+                rows: seg_rows as u32,
+                cols: cols as u32,
+                group_size: group_size as u32,
+                group_shift: group_shift_for(group_size as u32),
+            };
+            let w_bytes = bytemuck::cast_slice::<u32, u8>(&packed_weights);
+            let s_bytes = bytemuck::cast_slice::<u32, u8>(&packed_scales);
+            self.check_storage_bytes_with_limit(Some(w_bytes.len() as u64), storage_limit)?;
+            self.check_storage_bytes_with_limit(Some(s_bytes.len() as u64), storage_limit)?;
+            self.check_storage_bytes_with_limit(Some((seg_rows as u64) * 4), storage_limit)?;
+            let uniform_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-q-dims"),
+                    contents: bytemuck::bytes_of(&uniforms),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+            let weights_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-q-weights"),
+                    contents: w_bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let scales_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-q-scales"),
+                    contents: s_bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("persist-q-bg"),
+                layout: &self.bgl_quant,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: weights_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: scales_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.scratch_vec_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: self.scratch_out_binding(row_offset, seg_rows, multi),
+                    },
+                ],
+            });
+            total_vram += w_bytes.len() as u64
+                + s_bytes.len() as u64
+                + std::mem::size_of::<MatvecUniforms>() as u64;
+            segments.push(GpuMatrixSegment {
+                row_offset,
+                rows: seg_rows,
+                bind_group,
+                weight_buffers: vec![uniform_buf, weights_buf, scales_buf],
+            });
+        }
+        Ok(PersistentGpuMatrix {
+            engine: Arc::clone(self),
+            kind,
+            rows,
+            cols,
+            hadamard,
+            vram_bytes: total_vram,
+            segments,
         })
     }
 
@@ -2166,17 +2429,51 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &Int8SymMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
-        let code_bytes: Vec<u8> = matrix.codes().iter().map(|&q| q as u8).collect();
-        let packed_codes = pack_bytes_u32(&code_bytes);
-        let packed_scales = pack_u16_u32(matrix.scales_f16());
-        self.upload_quantized_2buf(
+        self.upload_int8_sym_with_storage_limit(matrix, self.effective_storage_limit())
+    }
+
+    fn upload_int8_sym_with_storage_limit(
+        self: &Arc<Self>,
+        matrix: &Int8SymMatrix,
+        storage_limit: u64,
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        let g = matrix.group_size();
+        Self::check_scratch_dims(rows, cols)?;
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let w_row = cols as u64;
+        let usable = storage_limit.saturating_sub(4);
+        let max_seg_rows = usize::try_from(usable / w_row.max(4)).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.quant_flat_row_align(cols, g),
+            storage_limit,
+            (matrix.codes().len() as u64).max(4),
+        )?;
+        self.build_quant_2buf_matrix(
             GpuMatrixKind::Int8Sym,
-            matrix.rows(),
-            matrix.cols(),
-            matrix.group_size(),
-            &packed_codes,
-            &packed_scales,
+            rows,
+            cols,
+            g,
+            HadamardSpec::NONE,
+            partitions,
+            storage_limit,
+            |row_offset, seg_rows| {
+                let c_start = row_offset * cols;
+                let c_end = (row_offset + seg_rows) * cols;
+                let code_bytes: Vec<u8> = matrix.codes()[c_start..c_end]
+                    .iter()
+                    .map(|&q| q as u8)
+                    .collect();
+                let s_start = c_start / g;
+                let s_end = c_end.div_ceil(g);
+                (
+                    pack_bytes_u32(&code_bytes),
+                    pack_u16_u32(&matrix.scales_f16()[s_start..s_end]),
+                )
+            },
         )
     }
 
@@ -2185,98 +2482,50 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &Int4SymGroupMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
-        let packed_nibbles = pack_bytes_u32(matrix.packed_nibbles());
-        let packed_scales = pack_u16_u32(matrix.scales_f16());
-        self.upload_quantized_2buf(
-            GpuMatrixKind::Int4Sym,
-            matrix.rows(),
-            matrix.cols(),
-            matrix.group_size(),
-            &packed_nibbles,
-            &packed_scales,
-        )
+        self.upload_int4_sym_with_storage_limit(matrix, self.effective_storage_limit())
     }
 
-    fn upload_quantized_2buf(
+    fn upload_int4_sym_with_storage_limit(
         self: &Arc<Self>,
-        kind: GpuMatrixKind,
-        rows: usize,
-        cols: usize,
-        group_size: usize,
-        packed_weights: &[u32],
-        packed_scales: &[u32],
+        matrix: &Int4SymGroupMatrix,
+        storage_limit: u64,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        use wgpu::util::DeviceExt;
-        let uniforms = MatvecUniforms {
-            rows: rows as u32,
-            cols: cols as u32,
-            group_size: group_size as u32,
-            group_shift: group_shift_for(group_size as u32),
-        };
-        self.check_storage_bytes((packed_weights.len() as u64).checked_mul(4))?;
-        self.check_storage_bytes((packed_scales.len() as u64).checked_mul(4))?;
-        let w_bytes = bytemuck::cast_slice::<u32, u8>(packed_weights);
-        let s_bytes = bytemuck::cast_slice::<u32, u8>(packed_scales);
-        let uniform_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-q-dims"),
-                contents: bytemuck::bytes_of(&uniforms),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let weights_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-q-weights"),
-                contents: w_bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-        let scales_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-q-scales"),
-                contents: s_bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("persist-q-bg"),
-            layout: &self.bgl_quant,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: weights_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: scales_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.scratch_vec_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.scratch_out_buf.as_entire_binding(),
-                },
-            ],
-        });
-        Ok(PersistentGpuMatrix {
-            engine: Arc::clone(self),
-            kind,
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        let g = matrix.group_size();
+        Self::check_scratch_dims(rows, cols)?;
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let usable = storage_limit.saturating_sub(4);
+        let bpr = ((cols as u64).div_ceil(2)).max(4);
+        let max_seg_rows = usize::try_from(usable / bpr).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.quant_flat_row_align(cols, g),
+            storage_limit,
+            (matrix.packed_nibbles().len() as u64).max(4),
+        )?;
+        self.build_quant_2buf_matrix(
+            GpuMatrixKind::Int4Sym,
             rows,
             cols,
-            hadamard: HadamardSpec::NONE,
-            vram_bytes: w_bytes.len() as u64
-                + s_bytes.len() as u64
-                + std::mem::size_of::<MatvecUniforms>() as u64,
-            bind_group,
-            _weight_buffers: vec![uniform_buf, weights_buf, scales_buf],
-        })
+            g,
+            HadamardSpec::NONE,
+            partitions,
+            storage_limit,
+            |row_offset, seg_rows| {
+                let e_start = row_offset * cols;
+                let e_end = (row_offset + seg_rows) * cols;
+                let b_start = e_start / 2;
+                let b_end = e_end.div_ceil(2);
+                let s_start = e_start / g;
+                let s_end = e_end.div_ceil(g);
+                (
+                    pack_bytes_u32(&matrix.packed_nibbles()[b_start..b_end]),
+                    pack_u16_u32(&matrix.scales_f16()[s_start..s_end]),
+                )
+            },
+        )
     }
 
     /// Upload a compressed `Q4_1 (INT4_ASYM)` matrix persistently to GPU VRAM (~0.625 bytes/weight).
@@ -2285,21 +2534,54 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &Int4AsymGroupMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
-        let packed_nibbles = pack_bytes_u32(matrix.packed_nibbles());
-        let packed_scale_min: Vec<u32> = matrix
-            .scales_f16()
-            .iter()
-            .zip(matrix.mins_f16())
-            .map(|(&s, &m)| u32::from(s) | (u32::from(m) << 16))
-            .collect();
-        self.upload_quantized_2buf(
+        self.upload_int4_asym_with_storage_limit(matrix, self.effective_storage_limit())
+    }
+
+    fn upload_int4_asym_with_storage_limit(
+        self: &Arc<Self>,
+        matrix: &Int4AsymGroupMatrix,
+        storage_limit: u64,
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        let g = matrix.group_size();
+        Self::check_scratch_dims(rows, cols)?;
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let usable = storage_limit.saturating_sub(4);
+        let bpr = ((cols as u64).div_ceil(2)).max(4);
+        let max_seg_rows = usize::try_from(usable / bpr).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.quant_flat_row_align(cols, g),
+            storage_limit,
+            (matrix.packed_nibbles().len() as u64).max(4),
+        )?;
+        self.build_quant_2buf_matrix(
             GpuMatrixKind::Int4Asym,
-            matrix.rows(),
-            matrix.cols(),
-            matrix.group_size(),
-            &packed_nibbles,
-            &packed_scale_min,
+            rows,
+            cols,
+            g,
+            HadamardSpec::NONE,
+            partitions,
+            storage_limit,
+            |row_offset, seg_rows| {
+                let e_start = row_offset * cols;
+                let e_end = (row_offset + seg_rows) * cols;
+                let b_start = e_start / 2;
+                let b_end = e_end.div_ceil(2);
+                let s_start = e_start / g;
+                let s_end = e_end.div_ceil(g);
+                let packed_scale_min: Vec<u32> = matrix.scales_f16()[s_start..s_end]
+                    .iter()
+                    .zip(&matrix.mins_f16()[s_start..s_end])
+                    .map(|(&s, &m)| u32::from(s) | (u32::from(m) << 16))
+                    .collect();
+                (
+                    pack_bytes_u32(&matrix.packed_nibbles()[b_start..b_end]),
+                    packed_scale_min,
+                )
+            },
         )
     }
 
@@ -2308,24 +2590,55 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &Int3AsymGroupMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
-        let packed = pack_bytes_u32(matrix.packed());
-        let packed_scale_min: Vec<u32> = matrix
-            .scales_f16()
-            .iter()
-            .zip(matrix.mins_f16())
-            .map(|(&s, &m)| u32::from(s) | (u32::from(m) << 16))
-            .collect();
-        let mut p = self.upload_quantized_2buf(
-            GpuMatrixKind::Int3Asym,
-            matrix.rows(),
-            matrix.cols(),
-            matrix.group_size(),
-            &packed,
-            &packed_scale_min,
+        self.upload_int3_asym_with_storage_limit(matrix, self.effective_storage_limit())
+    }
+
+    fn upload_int3_asym_with_storage_limit(
+        self: &Arc<Self>,
+        matrix: &Int3AsymGroupMatrix,
+        storage_limit: u64,
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        let g = matrix.group_size();
+        Self::check_scratch_dims(rows, cols)?;
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let prb = cols.div_ceil(8) * 3;
+        let gpr = cols.div_ceil(g);
+        let bpr = (prb as u64).max((gpr as u64) * 4).max(4);
+        let usable = storage_limit.saturating_sub(4);
+        let max_seg_rows = usize::try_from(usable / bpr).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.storage_offset_alignment_rows(),
+            storage_limit,
+            (matrix.packed().len() as u64).max(4),
         )?;
-        p.hadamard = matrix.hadamard();
-        Ok(p)
+        self.build_quant_2buf_matrix(
+            GpuMatrixKind::Int3Asym,
+            rows,
+            cols,
+            g,
+            matrix.hadamard(),
+            partitions,
+            storage_limit,
+            |row_offset, seg_rows| {
+                let p_start = row_offset * prb;
+                let p_end = (row_offset + seg_rows) * prb;
+                let s_start = row_offset * gpr;
+                let s_end = (row_offset + seg_rows) * gpr;
+                let packed_scale_min: Vec<u32> = matrix.scales_f16()[s_start..s_end]
+                    .iter()
+                    .zip(&matrix.mins_f16()[s_start..s_end])
+                    .map(|(&s, &m)| u32::from(s) | (u32::from(m) << 16))
+                    .collect();
+                (
+                    pack_bytes_u32(&matrix.packed()[p_start..p_end]),
+                    packed_scale_min,
+                )
+            },
+        )
     }
 
     /// Upload a compressed `INT2_ASYM` (+ optional Hadamard) matrix persistently to GPU VRAM (~0.28-0.31 bytes/weight).
@@ -2333,24 +2646,55 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &Int2AsymGroupMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
-        let packed = pack_bytes_u32(matrix.packed());
-        let packed_scale_min: Vec<u32> = matrix
-            .scales_f16()
-            .iter()
-            .zip(matrix.mins_f16())
-            .map(|(&s, &m)| u32::from(s) | (u32::from(m) << 16))
-            .collect();
-        let mut p = self.upload_quantized_2buf(
-            GpuMatrixKind::Int2Asym,
-            matrix.rows(),
-            matrix.cols(),
-            matrix.group_size(),
-            &packed,
-            &packed_scale_min,
+        self.upload_int2_asym_with_storage_limit(matrix, self.effective_storage_limit())
+    }
+
+    fn upload_int2_asym_with_storage_limit(
+        self: &Arc<Self>,
+        matrix: &Int2AsymGroupMatrix,
+        storage_limit: u64,
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        let g = matrix.group_size();
+        Self::check_scratch_dims(rows, cols)?;
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let prb = cols.div_ceil(4);
+        let gpr = cols.div_ceil(g);
+        let bpr = (prb as u64).max((gpr as u64) * 4).max(4);
+        let usable = storage_limit.saturating_sub(4);
+        let max_seg_rows = usize::try_from(usable / bpr).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.storage_offset_alignment_rows(),
+            storage_limit,
+            (matrix.packed().len() as u64).max(4),
         )?;
-        p.hadamard = matrix.hadamard();
-        Ok(p)
+        self.build_quant_2buf_matrix(
+            GpuMatrixKind::Int2Asym,
+            rows,
+            cols,
+            g,
+            matrix.hadamard(),
+            partitions,
+            storage_limit,
+            |row_offset, seg_rows| {
+                let p_start = row_offset * prb;
+                let p_end = (row_offset + seg_rows) * prb;
+                let s_start = row_offset * gpr;
+                let s_end = (row_offset + seg_rows) * gpr;
+                let packed_scale_min: Vec<u32> = matrix.scales_f16()[s_start..s_end]
+                    .iter()
+                    .zip(&matrix.mins_f16()[s_start..s_end])
+                    .map(|(&s, &m)| u32::from(s) | (u32::from(m) << 16))
+                    .collect();
+                (
+                    pack_bytes_u32(&matrix.packed()[p_start..p_end]),
+                    packed_scale_min,
+                )
+            },
+        )
     }
 
     /// Upload a packed base-3 `TERNARY_PACKED` (+ optional Hadamard) matrix persistently to GPU VRAM (~0.21-0.23 bytes/weight).
@@ -2358,19 +2702,50 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &TernaryPackedMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
-        let packed = pack_bytes_u32(matrix.packed());
-        let packed_scales = pack_u16_u32(matrix.scales_f16());
-        let mut p = self.upload_quantized_2buf(
-            GpuMatrixKind::TernaryPacked,
-            matrix.rows(),
-            matrix.cols(),
-            matrix.group_size(),
-            &packed,
-            &packed_scales,
+        self.upload_ternary_packed_with_storage_limit(matrix, self.effective_storage_limit())
+    }
+
+    fn upload_ternary_packed_with_storage_limit(
+        self: &Arc<Self>,
+        matrix: &TernaryPackedMatrix,
+        storage_limit: u64,
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        let g = matrix.group_size();
+        Self::check_scratch_dims(rows, cols)?;
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let prb = cols.div_ceil(5);
+        let gpr = cols.div_ceil(g);
+        let bpr = (prb as u64).max((gpr as u64) * 2).max(4);
+        let usable = storage_limit.saturating_sub(4);
+        let max_seg_rows = usize::try_from(usable / bpr).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.storage_offset_alignment_rows(),
+            storage_limit,
+            (matrix.packed().len() as u64).max(4),
         )?;
-        p.hadamard = matrix.hadamard();
-        Ok(p)
+        self.build_quant_2buf_matrix(
+            GpuMatrixKind::TernaryPacked,
+            rows,
+            cols,
+            g,
+            matrix.hadamard(),
+            partitions,
+            storage_limit,
+            |row_offset, seg_rows| {
+                let p_start = row_offset * prb;
+                let p_end = (row_offset + seg_rows) * prb;
+                let s_start = row_offset * gpr;
+                let s_end = (row_offset + seg_rows) * gpr;
+                (
+                    pack_bytes_u32(&matrix.packed()[p_start..p_end]),
+                    pack_u16_u32(&matrix.scales_f16()[s_start..s_end]),
+                )
+            },
+        )
     }
 
     /// Upload a learned 1/2-stage `VectorQuantMatrix` (RVQ / AQLM + optional Hadamard) persistently to GPU VRAM.
@@ -2378,100 +2753,138 @@ impl WgpuMatvecEngine {
         self: &Arc<Self>,
         matrix: &VectorQuantMatrix,
     ) -> Result<PersistentGpuMatrix, GpuComputeError> {
-        Self::check_scratch_dims(matrix.rows(), matrix.cols())?;
-        use wgpu::util::DeviceExt;
-        let spr = matrix.cols().div_ceil(matrix.subvec_dim());
-        let gpr = matrix.cols().div_ceil(matrix.group_size());
-        let uniforms = VqMatvecUniforms {
-            rows: matrix.rows() as u32,
-            cols: matrix.cols() as u32,
-            subvec_dim: matrix.subvec_dim() as u32,
-            codebook_size: matrix.codebook_size() as u32,
-            num_stages: matrix.num_stages() as u32,
-            group_size: matrix.group_size() as u32,
-            spr: spr as u32,
-            gpr: gpr as u32,
-        };
-        let packed_cb = pack_u16_u32(matrix.codebooks_f16());
-        let packed_scales = pack_u16_u32(matrix.scales_f16());
-        let packed_codes = pack_bytes_u32(matrix.codes());
-        let cb_bytes = bytemuck::cast_slice::<u32, u8>(&packed_cb);
-        let s_bytes = bytemuck::cast_slice::<u32, u8>(&packed_scales);
-        let c_bytes = bytemuck::cast_slice::<u32, u8>(&packed_codes);
-        for bytes in [cb_bytes, s_bytes, c_bytes] {
-            self.check_storage_bytes(Some(bytes.len() as u64))?;
-        }
+        self.upload_vector_quant_with_storage_limit(matrix, self.effective_storage_limit())
+    }
 
-        let uniform_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-vq-dims"),
-                contents: bytemuck::bytes_of(&uniforms),
-                usage: wgpu::BufferUsages::UNIFORM,
+    fn upload_vector_quant_with_storage_limit(
+        self: &Arc<Self>,
+        matrix: &VectorQuantMatrix,
+        storage_limit: u64,
+    ) -> Result<PersistentGpuMatrix, GpuComputeError> {
+        let rows = matrix.rows();
+        let cols = matrix.cols();
+        Self::check_scratch_dims(rows, cols)?;
+        use wgpu::util::DeviceExt;
+        let storage_limit = self.effective_storage_limit().min(storage_limit);
+        let spr = cols.div_ceil(matrix.subvec_dim());
+        let gpr = cols.div_ceil(matrix.group_size());
+        let cpr = spr * matrix.num_stages();
+        let packed_cb = pack_u16_u32(matrix.codebooks_f16());
+        let cb_bytes = bytemuck::cast_slice::<u32, u8>(&packed_cb);
+        self.check_storage_bytes_with_limit(Some(cb_bytes.len() as u64), storage_limit)?;
+        let bpr = (cpr as u64).max((gpr as u64) * 2).max(4);
+        let usable = storage_limit.saturating_sub(4);
+        let max_seg_rows = usize::try_from(usable / bpr).unwrap_or(usize::MAX);
+        let partitions = Self::partition_rows_for_limit(
+            rows,
+            max_seg_rows,
+            self.storage_offset_alignment_rows(),
+            storage_limit,
+            (matrix.codes().len() as u64).max(4),
+        )?;
+        let multi = partitions.len() > 1;
+        let mut segments = Vec::with_capacity(partitions.len());
+        let mut total_vram = 0u64;
+        for (row_offset, seg_rows) in partitions {
+            let uniforms = VqMatvecUniforms {
+                rows: seg_rows as u32,
+                cols: cols as u32,
+                subvec_dim: matrix.subvec_dim() as u32,
+                codebook_size: matrix.codebook_size() as u32,
+                num_stages: matrix.num_stages() as u32,
+                group_size: matrix.group_size() as u32,
+                spr: spr as u32,
+                gpr: gpr as u32,
+            };
+            let s_start = row_offset * gpr;
+            let s_end = (row_offset + seg_rows) * gpr;
+            let c_start = row_offset * cpr;
+            let c_end = (row_offset + seg_rows) * cpr;
+            let packed_scales = pack_u16_u32(&matrix.scales_f16()[s_start..s_end]);
+            let packed_codes = pack_bytes_u32(&matrix.codes()[c_start..c_end]);
+            let s_bytes = bytemuck::cast_slice::<u32, u8>(&packed_scales);
+            let c_bytes = bytemuck::cast_slice::<u32, u8>(&packed_codes);
+            self.check_storage_bytes_with_limit(Some(s_bytes.len() as u64), storage_limit)?;
+            self.check_storage_bytes_with_limit(Some(c_bytes.len() as u64), storage_limit)?;
+            self.check_storage_bytes_with_limit(Some((seg_rows as u64) * 4), storage_limit)?;
+
+            let uniform_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-vq-dims"),
+                    contents: bytemuck::bytes_of(&uniforms),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+            let cb_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-vq-codebooks"),
+                    contents: cb_bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let scales_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-vq-scales"),
+                    contents: s_bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let codes_buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("persist-vq-codes"),
+                    contents: c_bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("persist-vq-bg"),
+                layout: &self.bgl_vq,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: cb_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: scales_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: codes_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: self.scratch_vec_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: self.scratch_out_binding(row_offset, seg_rows, multi),
+                    },
+                ],
             });
-        let cb_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-vq-codebooks"),
-                contents: cb_bytes,
-                usage: wgpu::BufferUsages::STORAGE,
+            total_vram += (cb_bytes.len()
+                + s_bytes.len()
+                + c_bytes.len()
+                + std::mem::size_of::<VqMatvecUniforms>()) as u64;
+            segments.push(GpuMatrixSegment {
+                row_offset,
+                rows: seg_rows,
+                bind_group,
+                weight_buffers: vec![uniform_buf, cb_buf, scales_buf, codes_buf],
             });
-        let scales_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-vq-scales"),
-                contents: s_bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-        let codes_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("persist-vq-codes"),
-                contents: c_bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            });
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("persist-vq-bg"),
-            layout: &self.bgl_vq,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: cb_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: scales_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: codes_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.scratch_vec_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.scratch_out_buf.as_entire_binding(),
-                },
-            ],
-        });
+        }
         Ok(PersistentGpuMatrix {
             engine: Arc::clone(self),
             kind: GpuMatrixKind::VectorQuant,
-            rows: matrix.rows(),
-            cols: matrix.cols(),
+            rows,
+            cols,
             hadamard: matrix.hadamard(),
-            vram_bytes: (cb_bytes.len()
-                + s_bytes.len()
-                + c_bytes.len()
-                + std::mem::size_of::<VqMatvecUniforms>()) as u64,
-            bind_group,
-            _weight_buffers: vec![uniform_buf, cb_buf, scales_buf, codes_buf],
+            vram_bytes: total_vram,
+            segments,
         })
     }
 
@@ -2496,21 +2909,40 @@ impl WgpuMatvecEngine {
         readback_buf: &wgpu::Buffer,
         out_bytes: u64,
     ) -> Result<Vec<f64>, GpuComputeError> {
-        self.dispatch_and_readback_partial(
+        self.dispatch_dispatches_and_readback(
             pipeline,
-            bind_group,
-            rows,
+            &[(bind_group, rows.div_ceil(8))],
             out_buf,
             readback_buf,
             out_bytes,
         )
     }
 
-    fn dispatch_and_readback_partial(
+    fn dispatch_segments_and_readback(
         &self,
         pipeline: &wgpu::ComputePipeline,
-        bind_group: &wgpu::BindGroup,
-        rows: u32,
+        segments: &[GpuMatrixSegment],
+        out_buf: &wgpu::Buffer,
+        readback_buf: &wgpu::Buffer,
+        out_bytes: u64,
+    ) -> Result<Vec<f64>, GpuComputeError> {
+        let dispatches: Vec<(&wgpu::BindGroup, u32)> = segments
+            .iter()
+            .map(|seg| (&seg.bind_group, (seg.rows as u32).div_ceil(8)))
+            .collect();
+        self.dispatch_dispatches_and_readback(
+            pipeline,
+            &dispatches,
+            out_buf,
+            readback_buf,
+            out_bytes,
+        )
+    }
+
+    fn dispatch_dispatches_and_readback(
+        &self,
+        pipeline: &wgpu::ComputePipeline,
+        dispatches: &[(&wgpu::BindGroup, u32)],
         out_buf: &wgpu::Buffer,
         readback_buf: &wgpu::Buffer,
         out_bytes: u64,
@@ -2526,8 +2958,10 @@ impl WgpuMatvecEngine {
                 timestamp_writes: None,
             });
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, bind_group, &[]);
-            pass.dispatch_workgroups(rows.div_ceil(8), 1, 1);
+            for &(bind_group, wg_x) in dispatches {
+                pass.set_bind_group(0, bind_group, &[]);
+                pass.dispatch_workgroups(wg_x, 1, 1);
+            }
         }
         encoder.copy_buffer_to_buffer(out_buf, 0, readback_buf, 0, out_bytes);
         self.queue.submit(Some(encoder.finish()));
@@ -2738,5 +3172,85 @@ mod storage_admission_tests {
         assert!(validate_storage_buffer_bytes(Some(129), 256, 128).is_err());
         assert!(validate_storage_buffer_bytes(Some(0), 256, 256).is_err());
         assert!(validate_storage_buffer_bytes(None, 256, 256).is_err());
+    }
+
+    #[test]
+    fn segmented_gpu_upload_matches_single_buffer_and_cpu_reference() {
+        use qml_core::DeterministicRng;
+        let Ok(engine) = WgpuMatvecEngine::try_new() else {
+            return;
+        };
+        let engine = Arc::new(engine);
+        let mut rng = DeterministicRng::new(0x5E60);
+        // 192 rows x 256 cols: row_align = 64 -> 3 segments when max_storage is capped below
+        // single-buffer size (bf16 = 96 KiB -> limit 36 KiB; int3 = ~24 KiB -> limit 10 KiB).
+        let rows = 192;
+        let cols = 256;
+        let mat = DenseMatrix::from_flat(
+            rows,
+            cols,
+            (0..rows * cols).map(|_| rng.next_normal() * 0.2).collect(),
+        )
+        .unwrap();
+        let x: Vec<f64> = (0..cols).map(|_| rng.next_normal()).collect();
+
+        let bf16 = Bf16Matrix::quantize(&mat);
+        let bf16_full = engine.upload_bf16(&bf16).unwrap();
+        let bf16_seg = engine
+            .upload_packed_16bit_with_storage_limit(
+                GpuMatrixKind::Bf16,
+                bf16.rows(),
+                bf16.cols(),
+                bf16.raw_bits(),
+                36 * 1024,
+            )
+            .unwrap();
+        assert!(bf16_seg.segment_count() >= 3);
+        let y_bf16_cpu = bf16.matvec(&x).unwrap();
+        let y_bf16_full = bf16_full.matvec(&x).unwrap();
+        let y_bf16_seg = bf16_seg.matvec(&x).unwrap();
+        for (a, b) in y_bf16_full.iter().zip(&y_bf16_seg) {
+            assert!(
+                (a - b).abs() < 1e-6,
+                "BF16 segmented vs full mismatch: {a} vs {b}"
+            );
+        }
+        let max_bf16_cpu = y_bf16_cpu
+            .iter()
+            .zip(&y_bf16_seg)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(max_bf16_cpu < 1e-4);
+
+        let q4 = Int4SymGroupMatrix::quantize(&mat, 64).unwrap();
+        let q4_full = engine.upload_int4_sym(&q4).unwrap();
+        let q4_seg = engine
+            .upload_int4_sym_with_storage_limit(&q4, 12 * 1024)
+            .unwrap();
+        assert!(q4_seg.segment_count() >= 2);
+        let y_q4_full = q4_full.matvec(&x).unwrap();
+        let y_q4_seg = q4_seg.matvec(&x).unwrap();
+        for (a, b) in y_q4_full.iter().zip(&y_q4_seg) {
+            assert!(
+                (a - b).abs() < 1e-6,
+                "INT4 segmented vs full mismatch: {a} vs {b}"
+            );
+        }
+
+        let had = HadamardSpec::new(64, 0xCAFE);
+        let q3 = Int3AsymGroupMatrix::quantize(&mat, 128, had).unwrap();
+        let q3_full = engine.upload_int3_asym(&q3).unwrap();
+        let q3_seg = engine
+            .upload_int3_asym_with_storage_limit(&q3, 10 * 1024)
+            .unwrap();
+        assert!(q3_seg.segment_count() >= 2);
+        let y_q3_full = q3_full.matvec(&x).unwrap();
+        let y_q3_seg = q3_seg.matvec(&x).unwrap();
+        for (a, b) in y_q3_full.iter().zip(&y_q3_seg) {
+            assert!(
+                (a - b).abs() < 1e-6,
+                "INT3 segmented vs full mismatch: {a} vs {b}"
+            );
+        }
     }
 }

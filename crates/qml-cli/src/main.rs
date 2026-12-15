@@ -6,8 +6,8 @@ mod serve_cli;
 
 use qml_core::{DenseMatrix, DeterministicRng};
 use qml_forge::{
-    ForgeControl, ForgeResourcePolicy, TransformStrategy, compare_safetensors_and_qmf,
-    forge_path_to_file_atomic_with_options, forge_safetensors_to_qmf,
+    ForgeControl, ForgeModelScope, ForgeResourcePolicy, TransformStrategy,
+    compare_safetensors_and_qmf, forge_path_to_file_atomic_with_options, forge_safetensors_to_qmf,
 };
 use qml_format::{QmfArchiveV1, QmfBudget, QmfFileReader, QmfRankOne, peek_qmf_version};
 use qml_genesis::{GenesisConfig, run_genesis};
@@ -1044,6 +1044,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
     let mut max_threads = ForgeResourcePolicy::safe_default_threads();
     let mut min_free_ram_bytes: Option<u64> = None;
     let mut checkpoint_dir: Option<PathBuf> = None;
+    let mut model_scope = ForgeModelScope::Complete;
 
     let mut i = 0;
     while i < args.len() {
@@ -1183,6 +1184,23 @@ fn run_morph(args: Vec<String>) -> ExitCode {
                 checkpoint_dir = Some(PathBuf::from(p));
                 i += 2;
             }
+            "--scope" => {
+                let Some(s) = args.get(i + 1) else {
+                    eprintln!("--scope requires 'complete' or 'text-only'");
+                    return ExitCode::from(2);
+                };
+                model_scope = match s.as_str() {
+                    "complete" => ForgeModelScope::Complete,
+                    "text-only" | "text_only" => ForgeModelScope::TextOnly,
+                    other => {
+                        eprintln!(
+                            "unsupported --scope {other:?} (expected 'complete' or 'text-only')"
+                        );
+                        return ExitCode::from(2);
+                    }
+                };
+                i += 2;
+            }
             arg if arg.starts_with('-') => {
                 eprintln!("unknown morph option: {arg}");
                 return ExitCode::from(2);
@@ -1196,7 +1214,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
 
     let (Some(source), Some(output)) = (source, output) else {
         eprintln!(
-            "usage: qml morph SOURCE.safetensors --method <fp16|bf16|int8|int4|int4-asym|svd|rmq|map> --output OUT.qmf [--scratch-dir DIR] [--max-artifact-bytes N] [--max-builder-memory-bytes N] [--max-temp-bytes N] [--max-tensor-bytes N] [--max-manifest-bytes N] [--overwrite]"
+            "usage: qml morph SOURCE.safetensors --method <fp16|bf16|int8|int4|int4-asym|svd|rmq|map> --output OUT.qmf [--scope complete|text-only] [--scratch-dir DIR] [--max-artifact-bytes N] [--max-builder-memory-bytes N] [--max-temp-bytes N] [--max-tensor-bytes N] [--max-manifest-bytes N] [--overwrite]"
         );
         return ExitCode::from(2);
     };
@@ -1333,6 +1351,7 @@ fn run_morph(args: Vec<String>) -> ExitCode {
     };
     let control = ForgeControl {
         resources,
+        model_scope,
         on_telemetry: Some(std::sync::Arc::new(move |t| {
             let bucket = (t.percent / 5.0) as usize;
             let prev = last_pct_cb.swap(bucket, std::sync::atomic::Ordering::Relaxed);
@@ -1502,6 +1521,7 @@ fn run_infer_demo(args: Vec<String>) -> ExitCode {
         rope_scaling: None,
         max_seq_len: 32,
         tie_word_embeddings: false,
+        eos_token_ids: vec![],
         hybrid: None,
     };
     let model_bytes = generate_synthetic_llama_safetensors(&cfg, 4, 2026).unwrap();
@@ -1990,14 +2010,18 @@ fn run_generate(args: Vec<String>) -> ExitCode {
     let mut max_tokens: usize = 32;
     let mut temperature: f64 = 0.0;
     let mut use_chat = false;
+    let mut enable_thinking = false;
     let mut backend = qml_runtime::QCoreBackend::Auto;
     let mut kv_mode = qml_runtime::KvCacheMode::Int8;
+    let mut text_only = false;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--json" => json = true,
             "--chat" => use_chat = true,
+            "--think" => enable_thinking = true,
+            "--text-only" => text_only = true,
             "--kv-cache" => {
                 i += 1;
                 match args.get(i).map(String::as_str) {
@@ -2074,7 +2098,7 @@ fn run_generate(args: Vec<String>) -> ExitCode {
 
     let (Some(qmf_p), Some(cfg_p), Some(tok_p)) = (qmf_path, config_path, tokenizer_path) else {
         eprintln!(
-            "usage: qml generate MODEL.qmf --config config.json --tokenizer tokenizer.json [--backend cpu|gpu] [--prompt TEXT] [--max-tokens N] [--temperature T] [--chat] [--compare-qmf REF.qmf] [--json]"
+            "usage: qml generate MODEL.qmf --config config.json --tokenizer tokenizer.json [--backend cpu|gpu] [--prompt TEXT] [--max-tokens N] [--temperature T] [--chat] [--think] [--text-only] [--compare-qmf REF.qmf] [--json]"
         );
         return ExitCode::from(2);
     };
@@ -2086,20 +2110,42 @@ fn run_generate(args: Vec<String>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let cfg = match TransformerConfig::from_hf_config_bytes(&cfg_bytes) {
+    let mut cfg = match TransformerConfig::from_hf_config_bytes(&cfg_bytes) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("invalid config.json: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let tokenizer = match BpeTokenizer::from_file(&tok_p) {
+    let gen_cfg_p = cfg_p.with_file_name("generation_config.json");
+    if gen_cfg_p.exists()
+        && let Ok(gen_bytes) = fs::read(&gen_cfg_p)
+        && let Ok(gen_eos) = TransformerConfig::parse_generation_config_eos_bytes(&gen_bytes)
+    {
+        for id in gen_eos {
+            if !cfg.eos_token_ids.contains(&id) {
+                cfg.eos_token_ids.push(id);
+            }
+        }
+    }
+    let mut tokenizer = match BpeTokenizer::from_file(&tok_p) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("could not load tokenizer {}: {e}", tok_p.display());
             return ExitCode::FAILURE;
         }
     };
+    if !cfg.eos_token_ids.is_empty() {
+        let mut merged_u32 = tokenizer.eos_token_ids().to_vec();
+        for &id in &cfg.eos_token_ids {
+            if let Ok(u) = u32::try_from(id)
+                && !merged_u32.contains(&u)
+            {
+                merged_u32.push(u);
+            }
+        }
+        tokenizer = tokenizer.with_eos_token_ids(merged_u32);
+    }
     let qmf_file = match File::open(&qmf_p) {
         Ok(f) => f,
         Err(e) => {
@@ -2115,18 +2161,25 @@ fn run_generate(args: Vec<String>) -> ExitCode {
         }
     };
     let model_id = qmf_reader.manifest().model_id.clone();
-    let model =
-        match QCoreModel::from_qmf_reader_with_backend(&mut qmf_reader, cfg.clone(), backend) {
-            Ok(m) => m,
-            Err(e) => {
-                eprintln!("could not initialize QCoreModel: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
+    let model = match QCoreModel::from_qmf_reader_with_options(
+        &mut qmf_reader,
+        cfg.clone(),
+        backend,
+        qml_runtime::QCoreLoadOptions {
+            text_only,
+            ..qml_runtime::QCoreLoadOptions::default()
+        },
+    ) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("could not initialize QCoreModel: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let stats = model.backend_stats();
 
     let formatted = if use_chat {
-        tokenizer.format_chat_prompt(None, &prompt)
+        tokenizer.format_chat_prompt_with_thinking(None, &prompt, enable_thinking)
     } else {
         prompt.clone()
     };
@@ -2176,6 +2229,16 @@ fn run_generate(args: Vec<String>) -> ExitCode {
         }
     }
     let eos = tokenizer.eos_token_id().map(|id| id as usize);
+    let mut stop_token_ids: Vec<usize> = tokenizer
+        .eos_token_ids()
+        .iter()
+        .map(|&id| id as usize)
+        .collect();
+    for &id in &cfg.eos_token_ids {
+        if !stop_token_ids.contains(&id) {
+            stop_token_ids.push(id);
+        }
+    }
 
     if !json {
         println!("Q-Core Native Compressed Inference");
@@ -2205,13 +2268,20 @@ fn run_generate(args: Vec<String>) -> ExitCode {
 
     let mut stream_dec = tokenizer.streaming_decoder(true);
     let generation = if image_paths.is_empty() {
-        match model.generate_with_kv_mode(
+        let mut session = qml_runtime::SessionKvCache::new(cfg.num_layers, kv_mode);
+        let sampling = qml_runtime::SamplingParams {
+            temperature,
+            seed: 42,
+            stop_token_ids,
+            ..qml_runtime::SamplingParams::default()
+        };
+        match model.generate_with_session(
             &prompt_ids,
             max_tokens,
-            temperature,
+            sampling,
             eos,
-            kv_mode,
-            42,
+            &mut session,
+            || false,
             |tok_id| {
                 if !json {
                     let piece = stream_dec.push(tok_id as u32);
@@ -2234,6 +2304,7 @@ fn run_generate(args: Vec<String>) -> ExitCode {
         let sampling = qml_runtime::SamplingParams {
             temperature,
             seed: 42,
+            stop_token_ids,
             ..qml_runtime::SamplingParams::default()
         };
         match model.generate_multimodal(
@@ -2587,6 +2658,7 @@ struct LadderResources {
     min_free_ram_bytes: Option<u64>,
     checkpoint_dir: Option<PathBuf>,
     limits: qml_format::ArtifactLimits,
+    model_scope: ForgeModelScope,
     progress: bool,
     /// Emit machine-readable `QML-EVENT` lines on stderr (research-campaign protocol).
     events: bool,
@@ -2691,6 +2763,7 @@ impl LadderResources {
         let label = label.to_owned();
         ForgeControl {
             resources,
+            model_scope: self.model_scope,
             on_telemetry: Some(std::sync::Arc::new(move |t| {
                 if events {
                     let fine = (t.percent * 2.0) as usize;
@@ -2845,6 +2918,19 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             "--with-vq" => include_vq = true,
             "--no-echo" => include_echo = false,
             "--calibrate" => calibrate = true,
+            "--scope" => {
+                i += 1;
+                match args.get(i).map(String::as_str) {
+                    Some("complete") => resources.model_scope = ForgeModelScope::Complete,
+                    Some("text-only" | "text_only") => {
+                        resources.model_scope = ForgeModelScope::TextOnly;
+                    }
+                    other => {
+                        eprintln!("--scope requires 'complete' or 'text-only' (got {other:?})");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             "--calibration-corpus" | "--calibration-file" => {
                 let flag = &args[i];
                 i += 1;
@@ -3091,6 +3177,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
             rope_scaling: None,
             max_seq_len: 64,
             tie_word_embeddings: false,
+            eos_token_ids: vec![],
             hybrid: None,
         };
         let bytes = generate_synthetic_llama_safetensors(&cfg, 6, 2026).unwrap();
@@ -3167,7 +3254,7 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
 
     let (Some(model_p), Some(cfg_p), Some(tok_p)) = (model_path, cfg_path, tok_path) else {
         eprintln!(
-            "usage: qml resonance-ladder --model M.safetensors --config config.json --tokenizer tokenizer.json [--ref-qmf REF.qmf] [--out-dir DIR] [--profiles ...] [--backend cpu|gpu|gpu-hybrid] [--kv-cache fp64|int8] [--calibrate] [--streaming-ref] [--scratch-dir DIR] [--checkpoint-dir DIR] [--max-threads N] [--min-free-ram-gib G] [--max-temp-gib G] [--max-builder-memory-bytes N] [--max-tensor-bytes N] [--max-artifact-bytes N] [--progress] [--events] [--json]"
+            "usage: qml resonance-ladder --model M.safetensors --config config.json --tokenizer tokenizer.json [--ref-qmf REF.qmf] [--out-dir DIR] [--profiles ...] [--backend cpu|gpu|gpu-hybrid] [--kv-cache fp64|int8] [--scope complete|text-only] [--calibrate] [--streaming-ref] [--scratch-dir DIR] [--checkpoint-dir DIR] [--max-threads N] [--min-free-ram-gib G] [--max-temp-gib G] [--max-builder-memory-bytes N] [--max-tensor-bytes N] [--max-artifact-bytes N] [--progress] [--events] [--json]"
         );
         return ExitCode::from(2);
     };
@@ -3733,15 +3820,23 @@ fn run_resonance_ladder_cmd(args: Vec<String>) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let cand_model =
-            match QCoreModel::from_qmf_reader_with_backend(&mut cr, cfg.clone(), backend) {
-                Ok(m) => m,
-                Err(e) => {
-                    eprintln!("load {label} failed: {e}");
-                    fail(format!("load failed: {e}"), false);
-                    return ExitCode::FAILURE;
-                }
-            };
+        let cand_opts = qml_runtime::QCoreLoadOptions {
+            text_only: resources.model_scope == ForgeModelScope::TextOnly,
+            ..qml_runtime::QCoreLoadOptions::default()
+        };
+        let cand_model = match QCoreModel::from_qmf_reader_with_options(
+            &mut cr,
+            cfg.clone(),
+            backend,
+            cand_opts,
+        ) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("load {label} failed: {e}");
+                fail(format!("load failed: {e}"), false);
+                return ExitCode::FAILURE;
+            }
+        };
         let t0 = std::time::Instant::now();
         let suite =
             match qml_behavior::evaluate_capability_suite_with_cache(&ref_cache, &cand_model) {

@@ -147,11 +147,16 @@ pub fn load() -> Result<Suite, String> {
     Ok(suite)
 }
 
-/// Separate `<think>...</think>` or `<|thought>...<thought|>` traces from the final answer.
+/// Separate `<think>...</think>`, Gemma 4 `<|channel>thought...<channel|>`, or legacy `<|thought>...<thought|>` traces from the final answer.
 /// An unclosed reasoning tag flags `unclosed_reasoning = true` with an empty final answer so
 /// incomplete reasoning cannot pass final-answer checks.
 pub fn split_reasoning_and_answer(raw: &str) -> (&str, &str, bool) {
-    for (open, close) in [("<think>", "</think>"), ("<|thought>", "<thought|>")] {
+    for (open, close) in [
+        ("<|channel>thought\n", "<channel|>"),
+        ("<|channel>thought", "<channel|>"),
+        ("<think>", "</think>"),
+        ("<|thought>", "<thought|>"),
+    ] {
         if let Some(start) = raw.find(open) {
             let after_open = &raw[start + open.len()..];
             if let Some(end) = after_open.find(close) {
@@ -629,6 +634,22 @@ mod tests {
             "<|thought>The answer is {\"total_requests\": 91800, \"peak_percent\": 47.1}";
         let s_trunc = suite.tasks[0].score(truncated_think, true, None);
         assert!(s_trunc.unclosed_reasoning && s_trunc.truncated && !s_trunc.complete_pass);
+
+        // 2b. Upstream Gemma 4 channel reasoning separation and unclosed channel truncation.
+        let gemma_complete =
+            "<|channel>thought\nCompute carefully.\n<channel|>{\"x\": 7, \"y\": -1, \"z\": 24}";
+        let (g_reason, g_ans, g_unclosed) = split_reasoning_and_answer(gemma_complete);
+        assert!(!g_unclosed);
+        assert_eq!(g_reason, "Compute carefully.");
+        assert_eq!(g_ans, "{\"x\": 7, \"y\": -1, \"z\": 24}");
+        let gemma_trunc =
+            "<|channel>thought\nStill thinking {\"total_requests\": 91800, \"peak_percent\": 47.1}";
+        let s_gemma_trunc = suite.tasks[0].score(gemma_trunc, true, None);
+        assert!(
+            s_gemma_trunc.unclosed_reasoning
+                && s_gemma_trunc.truncated
+                && !s_gemma_trunc.complete_pass
+        );
 
         // 3. Adversarial repetition loop fails complete_pass even if final answer contains tokens.
         let rep = format!(

@@ -321,8 +321,33 @@ impl CoreInferenceService {
         })?;
         let mut config = TransformerConfig::from_hf_config_bytes(&config_bytes)
             .map_err(|err| format!("Q-Core rejected runtime config: {err}"))?;
-        let tokenizer = BpeTokenizer::from_file(tokenizer_path)
+        let mut tokenizer = BpeTokenizer::from_file(tokenizer_path)
             .map_err(|err| format!("cannot load supported tokenizer: {err}"))?;
+        let gen_config_path = config_path.with_file_name("generation_config.json");
+        if gen_config_path.exists()
+            && fs::metadata(&gen_config_path)
+                .map(|m| m.len() <= MAX_CONFIG_BYTES)
+                .unwrap_or(false)
+            && let Ok(gen_bytes) = fs::read(&gen_config_path)
+            && let Ok(gen_eos) = TransformerConfig::parse_generation_config_eos_bytes(&gen_bytes)
+        {
+            for id in gen_eos {
+                if !config.eos_token_ids.contains(&id) {
+                    config.eos_token_ids.push(id);
+                }
+            }
+        }
+        if !config.eos_token_ids.is_empty() {
+            let mut merged: Vec<u32> = tokenizer.eos_token_ids().to_vec();
+            for &id in &config.eos_token_ids {
+                if let Ok(id_u32) = u32::try_from(id)
+                    && !merged.contains(&id_u32)
+                {
+                    merged.push(id_u32);
+                }
+            }
+            tokenizer = tokenizer.with_eos_token_ids(merged);
+        }
         if !tokenizer.supports_chatml()
             && !tokenizer.supports_mistral_inst()
             && !tokenizer.supports_deepseek_chat()
@@ -513,7 +538,7 @@ impl CoreInferenceService {
         }
         let prompt_tokens = encode_chat_prompt(&self.tokenizer, request)?;
         let prompt_usize: Vec<usize> = prompt_tokens.iter().map(|&t| t as usize).collect();
-        let (max_tokens, sampling, stop_seqs) = validate_generation_params(
+        let (max_tokens, mut sampling, stop_seqs) = validate_generation_params(
             prompt_usize.len(),
             self.config.max_seq_len,
             request.max_tokens,
@@ -524,6 +549,8 @@ impl CoreInferenceService {
             request.seed,
             request.stop.as_deref(),
         )?;
+        sampling.stop_token_ids =
+            collect_stop_token_ids(&self.tokenizer, &self.config.eos_token_ids);
 
         let mut session_guard = self
             .session
@@ -678,7 +705,7 @@ impl CoreInferenceService {
             return Err("tokenizer produced an empty prompt".into());
         }
         let prompt_usize: Vec<usize> = prompt_u32.iter().map(|&t| t as usize).collect();
-        let (max_tokens, sampling, stop_seqs) = validate_generation_params(
+        let (max_tokens, mut sampling, stop_seqs) = validate_generation_params(
             prompt_usize.len(),
             self.config.max_seq_len,
             request.max_tokens,
@@ -689,6 +716,8 @@ impl CoreInferenceService {
             request.seed,
             request.stop.as_deref(),
         )?;
+        sampling.stop_token_ids =
+            collect_stop_token_ids(&self.tokenizer, &self.config.eos_token_ids);
 
         let mut session_guard = self
             .session
@@ -869,9 +898,53 @@ fn validate_generation_params(
             top_k: top_k.unwrap_or(0),
             repeat_penalty,
             seed: seed.unwrap_or(0),
+            stop_token_ids: Vec::new(),
         },
         stop_seqs,
     ))
+}
+
+fn collect_stop_token_ids(tokenizer: &BpeTokenizer, config_eos: &[usize]) -> Vec<usize> {
+    let mut ids = Vec::new();
+    for &id in tokenizer.eos_token_ids() {
+        let id_usize = id as usize;
+        if !ids.contains(&id_usize) {
+            ids.push(id_usize);
+        }
+    }
+    for &id in config_eos {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// Remove upstream `<|channel>...<channel|>` reasoning blocks (or legacy `<thought|>`) from prior Gemma 4 turns.
+fn strip_gemma4_assistant_reasoning(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    let mut stripped_channel = false;
+    while let Some(open) = rest.find("<|channel>") {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + "<|channel>".len()..];
+        if let Some(close) = after_open.find("<channel|>") {
+            rest = &after_open[close + "<channel|>".len()..];
+            stripped_channel = true;
+        } else {
+            rest = "";
+            stripped_channel = true;
+            break;
+        }
+    }
+    if stripped_channel {
+        out.push_str(rest);
+        return out;
+    }
+    if let Some((_, answer)) = content.rsplit_once("<thought|>") {
+        return answer.to_owned();
+    }
+    content.to_owned()
 }
 
 fn find_earliest_stop(text: &str, stops: &[String]) -> Option<usize> {
@@ -1118,11 +1191,7 @@ fn encode_chat_prompt(
                 formatted.push_str(&message.content);
                 formatted.push_str("\n</tool_response>");
             } else if message.role == "assistant" {
-                let content = message
-                    .content
-                    .rsplit_once("<thought|>")
-                    .map_or(message.content.as_str(), |(_, answer)| answer);
-                formatted.push_str(content);
+                formatted.push_str(&strip_gemma4_assistant_reasoning(&message.content));
             } else {
                 formatted.push_str(&message.content);
             }
@@ -1307,7 +1376,7 @@ mod tests {
         ChatCompletionRequest, ChatMessage, MAX_CHAT_INPUT_BYTES, MAX_CHAT_MESSAGES,
         ToolDefinition, ToolFunctionSpec, count_chat_prompt_tokens, encode_chat_prompt,
         extract_validated_tool_calls, find_earliest_stop, normalized_messages,
-        openai_finish_reason,
+        openai_finish_reason, strip_gemma4_assistant_reasoning,
     };
     use qml_runtime::GenerationFinishReason;
     use qml_tokenizer::BpeTokenizer;
@@ -1506,6 +1575,21 @@ mod tests {
                 &tools
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn gemma4_assistant_history_strips_upstream_channel_reasoning() {
+        let stripped =
+            strip_gemma4_assistant_reasoning("<|channel>thought\nstep 1 -> 2\n<channel|>42");
+        assert_eq!(stripped, "42");
+        assert_eq!(
+            strip_gemma4_assistant_reasoning("plain answer"),
+            "plain answer"
+        );
+        assert_eq!(
+            strip_gemma4_assistant_reasoning("<|thought>legacy<thought|>ok"),
+            "ok"
         );
     }
 }

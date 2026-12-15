@@ -43,7 +43,7 @@ When `hidden_size_per_layer_input > 0`:
 On `enable_moe_block = true`, `hidden_states` feeds BOTH the dense MLP (`post_feedforward_layernorm_1`) AND the parallel sparse MoE branch (`residual -> router -> top_k=8 softmax normalized * per_expert_scale`), where `router` applies scaleless `RMSNorm(hidden_states) * router.scale * hidden_size^-0.5` before `router.proj`, and `experts` uses fused `gate_up_proj` (`[E, 2*d_moe, d_model]`) + `down_proj` (`[E, d_model, d_moe]`) weighted summed through `pre_feedforward_layernorm_2` / `post_feedforward_layernorm_2` and added to the dense branch.
 
 ### 2.4 Tokenizer & Chat Template
-Gemma 4 `tokenizer.json` uses a `BPE` model (`262,144` vocab, `514,639` merges) with SentencePiece-style whitespace normalization (`" "` → `"▁"`), `Split(" ", MergedWithPrevious)` pre-tokenization, `ByteFallback` (`<0xXX>`), and turn/thought special tokens (`<bos>`, `<eos>`, `<|turn>`, `<turn|>`, `<|thought>`, `<thought|>`).
+Gemma 4 `tokenizer.json` uses a `BPE` model (`262,144` vocab, `514,639` merges) with SentencePiece-style whitespace normalization (`" "` → `"▁"`), `Split(" ", MergedWithPrevious)` pre-tokenization, `ByteFallback` (`<0xXX>`), multi-EOS termination (`config.json` `[1, 106]`, `generation_config.json` `[1, 106, 50]` across `<eos>` and `<turn|>`), and turn/channel control tokens (`<bos>`, `<eos>`, `<|turn>`, `<turn|>`, `<|think|>`, `<|channel>`, `<channel|>` where thinking emits `<|channel>thought\n...\n<channel|>`).
 
 ## 3. QML v0.12.2 Support Matrix
 
@@ -52,7 +52,7 @@ Gemma 4 `tokenizer.json` uses a `BPE` model (`262,144` vocab, `514,639` merges) 
 | Safetensors / Sharded Inspection | Supported | Metadata Only | Metadata Only |
 | Config Admission (`admission.rs`) | Native Admitted (text-config parsing) | Explicit Metadata Ignored / Text-Only | Explicit Metadata Ignored / Text-Only |
 | Tensor Role Classification (`qml-scope`) | Native (`per_layer_*`, `router.*`, `experts.*`, `layer_scalar`) | Classified `Other` | Classified `Other` |
-| Tokenizer & Chat Template (`qml-tokenizer`) | Native (`Metaspace`/`ByteFallback` + `<\|turn\|>` + `<\|thought\|>`) | Image token IDs reserved | Audio token IDs reserved |
+| Tokenizer & Chat Template (`qml-tokenizer`) | Native (`Metaspace`/`ByteFallback` + `<\|turn>`/`<turn\|>` + `<\|think\|>` + `<\|channel>thought...<channel\|>` + multi-EOS `[<turn\|>, <eos>]`) | Image token IDs reserved | Audio token IDs reserved |
 | Protected Control Weights (`is_protected_control_weight`) | Protected (`Norm`, `Bias`, `MoeRouter`, `LayerScalar`, `PerLayerScale`) | — | — |
 | Native Execution (`Cpu` / `GpuHybrid` / `GpuFull`) | `GpuFull` (`Fp32`/`Int8` KV, `head_dim <= 512`) for Dense/PLE/KV-shared (`E2B`, `E4B`, `12B`, `31B`); `GpuHybrid` + `Cpu` for `26B-A4B` MoE | Unsupported (explicit diagnostic) | Unsupported (explicit diagnostic) |
 | Compression (`INT3`, `QMR`, `MAP-B`) | Text linear projections & PLE projections | Preserved/Excluded from text runtime | Preserved/Excluded from text runtime |

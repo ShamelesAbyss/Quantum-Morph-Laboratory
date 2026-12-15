@@ -97,6 +97,7 @@ fn bench_config() -> TransformerConfig {
         rope_scaling: None,
         max_seq_len: 256,
         tie_word_embeddings: false,
+        eos_token_ids: vec![],
         hybrid: None,
     }
 }

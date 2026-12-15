@@ -35,6 +35,7 @@ fn config() -> TransformerConfig {
         rope_scaling: None,
         max_seq_len: 8,
         tie_word_embeddings: false,
+        eos_token_ids: vec![],
         hybrid: None,
     }
 }
@@ -275,7 +276,17 @@ fn sentinel_accepts_classified_inactive_and_inference_metadata() {
     ] {
         input[name] = value;
     }
-    assert_eq!(parse(&input).unwrap(), config());
+    let mut expected = config();
+    expected.eos_token_ids = vec![2, 3];
+    assert_eq!(parse(&input).unwrap(), expected);
+    for bad_eos in [json!([]), json!(-1), json!("1"), json!([1, "2"])] {
+        rejects("eos_token_id", bad_eos);
+    }
+    let gen_ids = TransformerConfig::parse_generation_config_eos_bytes(
+        br#"{"bos_token_id": 2, "eos_token_id": [1, 106, 50], "pad_token_id": 0}"#,
+    )
+    .unwrap();
+    assert_eq!(gen_ids, vec![1, 106, 50]);
     for rate in [json!(-0.1), json!(1.1), json!("not a rate")] {
         rejects("attention_dropout", rate);
     }

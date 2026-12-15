@@ -116,6 +116,7 @@ pub struct BpeTokenizer {
     metaspace_replace: bool,
     bos_token_id: Option<u32>,
     eos_token_id: Option<u32>,
+    eos_token_ids: Vec<u32>,
 }
 
 impl BpeTokenizer {
@@ -205,20 +206,32 @@ impl BpeTokenizer {
             .or_else(|| vocab.get("<s>"))
             .or_else(|| vocab.get("<|endoftext|>"))
             .copied();
+        let mut eos_token_ids = Vec::new();
         let eos_token_id = if vocab.contains_key("<bos>")
             && vocab.contains_key("<|turn>")
             && vocab.contains_key("<turn|>")
         {
-            vocab.get("<turn|>").or_else(|| vocab.get("<eos>")).copied()
+            for marker in ["<turn|>", "<eos>"] {
+                if let Some(&id) = vocab.get(marker)
+                    && !eos_token_ids.contains(&id)
+                {
+                    eos_token_ids.push(id);
+                }
+            }
+            eos_token_ids.first().copied()
         } else {
-            vocab
+            let primary = vocab
                 .get("<｜end▁of▁sentence｜>")
                 .or_else(|| vocab.get("<|im_end|>"))
                 .or_else(|| vocab.get("<|end_of_text|>"))
                 .or_else(|| vocab.get("</s>"))
                 .or_else(|| vocab.get("<eos>"))
                 .or_else(|| vocab.get("<|endoftext|>"))
-                .copied()
+                .copied();
+            if let Some(id) = primary {
+                eos_token_ids.push(id);
+            }
+            primary
         };
 
         Ok(Self {
@@ -236,6 +249,7 @@ impl BpeTokenizer {
             metaspace_replace,
             bos_token_id,
             eos_token_id,
+            eos_token_ids,
         })
     }
 
@@ -252,6 +266,35 @@ impl BpeTokenizer {
     /// Returns the detected EOS token ID, if present.
     pub fn eos_token_id(&self) -> Option<u32> {
         self.eos_token_id
+    }
+
+    /// Returns all recognized EOS/turn-termination token IDs in priority order.
+    pub fn eos_token_ids(&self) -> &[u32] {
+        &self.eos_token_ids
+    }
+
+    /// Returns true if `id` is any recognized EOS/turn-termination token ID.
+    pub fn is_eos(&self, id: u32) -> bool {
+        self.eos_token_id == Some(id) || self.eos_token_ids.contains(&id)
+    }
+
+    /// Override or extend the tokenizer's EOS token ID set (for example from `generation_config.json`).
+    pub fn with_eos_token_ids(mut self, ids: Vec<u32>) -> Self {
+        let mut deduped = Vec::with_capacity(ids.len());
+        for id in ids {
+            if !deduped.contains(&id) {
+                deduped.push(id);
+            }
+        }
+        if let Some(primary) = self.eos_token_id
+            && !deduped.contains(&primary)
+        {
+            deduped.insert(0, primary);
+        } else if self.eos_token_id.is_none() {
+            self.eos_token_id = deduped.first().copied();
+        }
+        self.eos_token_ids = deduped;
+        self
     }
 
     /// Looks up a token ID by exact token string.
@@ -307,14 +350,40 @@ impl BpeTokenizer {
             && self.vocab.contains_key("<turn|>")
     }
 
+    /// Returns true if this Gemma 4 tokenizer includes the upstream `<|think|>` reasoning control token.
+    pub fn supports_gemma4_thinking(&self) -> bool {
+        self.supports_gemma4_chat() && self.vocab.contains_key("<|think|>")
+    }
+
     /// Formats a system + user prompt into ChatML, Liquid ChatML (`<|startoftext|>`), Gemma 4 turns, DeepSeek R1, or Mistral `[INST]`.
     pub fn format_chat_prompt(&self, system: Option<&str>, user_prompt: &str) -> String {
+        self.format_chat_prompt_with_thinking(system, user_prompt, false)
+    }
+
+    /// Formats a system + user prompt while honoring Gemma 4's optional `<|think|>` system turn preamble.
+    pub fn format_chat_prompt_with_thinking(
+        &self,
+        system: Option<&str>,
+        user_prompt: &str,
+        enable_thinking: bool,
+    ) -> String {
         if self.supports_gemma4_chat() {
-            match system.filter(|s| !s.trim().is_empty()) {
-                Some(sys) => format!(
+            let think_prefix = if enable_thinking && self.vocab.contains_key("<|think|>") {
+                Some("<|think|>\n")
+            } else {
+                None
+            };
+            match (think_prefix, system.filter(|s| !s.trim().is_empty())) {
+                (Some(think), Some(sys)) => format!(
+                    "<bos><|turn>system\n{think}{sys}<turn|>\n<|turn>user\n{user_prompt}<turn|>\n<|turn>model\n"
+                ),
+                (Some(think), None) => format!(
+                    "<bos><|turn>system\n{think}<turn|>\n<|turn>user\n{user_prompt}<turn|>\n<|turn>model\n"
+                ),
+                (None, Some(sys)) => format!(
                     "<bos><|turn>system\n{sys}<turn|>\n<|turn>user\n{user_prompt}<turn|>\n<|turn>model\n"
                 ),
-                None => format!("<bos><|turn>user\n{user_prompt}<turn|>\n<|turn>model\n"),
+                (None, None) => format!("<bos><|turn>user\n{user_prompt}<turn|>\n<|turn>model\n"),
             }
         } else if self.supports_deepseek_chat() {
             // The pinned upstream template supplies no default system message
@@ -1280,8 +1349,9 @@ mod tests {
                 {"id": 3, "content": "<unk>", "special": true},
                 {"id": 105, "content": "<|turn>", "special": true},
                 {"id": 106, "content": "<turn|>", "special": true},
-                {"id": 107, "content": "<|thought>", "special": true},
-                {"id": 108, "content": "<thought|>", "special": true}
+                {"id": 107, "content": "<|channel>", "special": true},
+                {"id": 108, "content": "<channel|>", "special": true},
+                {"id": 109, "content": "<|think|>", "special": true}
             ],
             "normalizer": {"type": "Replace", "pattern": {"String": " "}, "content": "\u2581"},
             "pre_tokenizer": {"type": "Split", "pattern": {"String": " "}, "behavior": "MergedWithPrevious", "invert": false},
@@ -1302,15 +1372,21 @@ mod tests {
                     "\u2581": 16, "w": 17, "r": 18, "d": 19,
                     "\u2581w": 20, "world": 21, "\u2581world": 22,
                     "<0xCE>": 30, "<0xA3>": 31, "<0x21>": 32,
-                    "<|turn>": 105, "<turn|>": 106, "<|thought>": 107, "<thought|>": 108
+                    "<|turn>": 105, "<turn|>": 106, "<|channel>": 107, "<channel|>": 108, "<|think|>": 109
                 },
                 "merges": [["l", "l"], ["\u2581", "w"]]
             }
         }"#;
         let tok = BpeTokenizer::from_json_bytes(json.as_bytes()).unwrap();
         assert!(tok.supports_gemma4_chat());
+        assert!(tok.supports_gemma4_thinking());
         assert_eq!(tok.bos_token_id(), Some(2));
         assert_eq!(tok.eos_token_id(), Some(106));
+        assert_eq!(tok.eos_token_ids(), &[106, 1]);
+        assert!(tok.is_eos(106) && tok.is_eos(1) && !tok.is_eos(2));
+        let extended = tok.clone().with_eos_token_ids(vec![1, 106, 50]);
+        assert_eq!(extended.eos_token_ids(), &[1, 106, 50]);
+        assert!(extended.is_eos(50));
 
         let text = "Hello w! Σ";
         let ids = tok.encode(text);
@@ -1326,8 +1402,19 @@ mod tests {
             prompt,
             "<bos><|turn>system\nBe concise.<turn|>\n<|turn>user\nHi<turn|>\n<|turn>model\n"
         );
-        let pids = tok.encode(&prompt);
+        let think_prompt = tok.format_chat_prompt_with_thinking(Some("Be concise."), "Hi", true);
+        assert_eq!(
+            think_prompt,
+            "<bos><|turn>system\n<|think|>\nBe concise.<turn|>\n<|turn>user\nHi<turn|>\n<|turn>model\n"
+        );
+        let think_no_sys = tok.format_chat_prompt_with_thinking(None, "Hi", true);
+        assert_eq!(
+            think_no_sys,
+            "<bos><|turn>system\n<|think|>\n<turn|>\n<|turn>user\nHi<turn|>\n<|turn>model\n"
+        );
+        let pids = tok.encode(&think_prompt);
         assert_eq!(pids.first().copied(), Some(2));
         assert_eq!(tok.token_to_id("<|turn>"), Some(105));
+        assert_eq!(tok.token_to_id("<|think|>"), Some(109));
     }
 }

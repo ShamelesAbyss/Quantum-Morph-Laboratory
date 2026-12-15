@@ -150,6 +150,9 @@ pub struct CampaignConfig {
     pub source_model_id: Option<String>,
     #[serde(default)]
     pub source_revision: Option<String>,
+    /// Compression/execution scope (`"complete"` or `"text-only"` / `"text_only"`).
+    #[serde(default)]
+    pub model_scope: Option<String>,
     /// Keys from [`crate::catalog::research_profiles`].
     pub profiles: Vec<String>,
     pub streaming_reference: bool,
@@ -217,6 +220,13 @@ impl CampaignConfig {
         }
         if !matches!(self.kv_cache.as_str(), "int8" | "fp64") {
             return Err(format!("unsupported KV-cache mode {}", self.kv_cache));
+        }
+        if let Some(scope) = &self.model_scope
+            && !matches!(scope.as_str(), "complete" | "text_only" | "text-only")
+        {
+            return Err(format!(
+                "unsupported model scope {scope:?} (expected 'complete' or 'text-only')"
+            ));
         }
         let mut seen = std::collections::BTreeSet::new();
         let corpus = self.calibration_corpus.as_deref().unwrap_or("general");
@@ -651,6 +661,7 @@ pub(crate) fn test_config(root: &Path) -> CampaignConfig {
         tokenizer_json: root.join("tokenizer.json"),
         source_model_id: Some("synthetic/llama".into()),
         source_revision: None,
+        model_scope: None,
         profiles: vec!["int3".into(), "qmr-275".into()],
         streaming_reference: false,
         calibrate: false,
@@ -703,11 +714,15 @@ mod tests {
             |c: &mut CampaignConfig| c.benchmark_suite = "mmlu".into(),
             |c: &mut CampaignConfig| c.context_limit = Some(64),
             |c: &mut CampaignConfig| c.context_limit = Some(200_000),
+            |c: &mut CampaignConfig| c.model_scope = Some("audio_only".into()),
         ] {
             let mut c = ok.clone();
             mutate(&mut c);
             assert!(c.validate().is_err(), "{c:?}");
         }
+        let mut text_only_cfg = ok;
+        text_only_cfg.model_scope = Some("text-only".into());
+        assert!(text_only_cfg.validate().is_ok());
     }
 
     #[test]

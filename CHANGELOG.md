@@ -1,3 +1,13 @@
+## v0.12.4 | TITANFORGE (2026-12-15)
+
+Real pretrained Gemma 4 engineering remediation (`docs/releases/v0.12.4.md`):
+
+- **Bounded-memory chunked compression (`qml-model`, `qml-quant`, `qml-forge`, `qml-genesis`):** Added bounded `256 MiB` row-chunked safetensors FP64 readers and streaming chunked quantization/MAP-B paths, resolving the `17.50 GiB` whole-tensor decode failure on `[262144, 8960]` (`embed_tokens_per_layer.weight`) without raising `DEFAULT_MAX_TENSOR_BYTES` (`16.78–17.00 / 31.78 GiB` free host RAM maintained during real `E2B-it` qualification).
+- **Multimodal scope isolation (`--scope text-only` / `--text-only`):** Isolated text-backbone tensors from `vision_tower`/`audio_tower` during compression and inference, recorded `model_scope` in QMF v1 manifests, and skipped unnecessary vision tower loading.
+- **Segmented GPU storage buffers & honest residency:** Partitioned `PersistentGpuMatrix` across `max_storage_buffer_binding_size` with aligned row offsets on Vulkan/DX12, pinned `embed_tokens_per_layer` CPU-only, and gated `WGPU Full-Resident` telemetry on `full.has_lm_head()`.
+- **Gemma 4 multi-EOS & upstream reasoning:** Admitted `eos_token_id` arrays (`[1, 106]` and `generation_config.json` `[1, 106, 50]`), wired `SamplingParams.stop_token_ids` + `TransformerConfig.eos_token_ids` across all decode backends, and aligned `<|think|>` prompts and `<|channel>thought\n...<channel|>` extraction with upstream Gemma 4 templates.
+- **Pretrained qualification:** Verified `google/gemma-4-E2B-it` text-only `int3_hadamard.qmf` (`1,889,247,236` B, `3.252 bpp`, `888.2 MiB` VRAM, `KL = 1.846`, `Top-1 = 60.8%`) and `qmr-300.qmf` (`1,742,806,511` B, `3.000 bpp`, `748.5 MiB` VRAM, `KL = 1.964`, `Top-1 = 56.2%`), 100% greedy parity across `Cpu`/`GpuHybrid`/`GpuFull Fp32`/`GpuFull Int8`, and bit-exact regressions vs `v0.12.3` (`DeepSeek-R1-Distill-Qwen-1.5B` + `SmolLM2-135M`).
+
 ## v0.12.3 | KEYSTONE (2026-12-15)
 
 - Verify pinned Hugging Face revisions and sidecars before registration and select the correct archived runtime configuration.

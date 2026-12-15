@@ -465,6 +465,13 @@ fn ladder_args(state: &CampaignState, layout: &CampaignLayout, keys: &[String]) 
     if c.streaming_reference {
         a.push("--streaming-ref".into());
     }
+    if let Some(scope) = &c.model_scope {
+        let normalized = match scope.as_str() {
+            "text_only" | "text-only" => "text-only",
+            _ => "complete",
+        };
+        a.extend(["--scope".into(), normalized.into()]);
+    }
     if c.use_checkpoints {
         a.push("--checkpoint-dir".into());
         a.push(layout.checkpoints().display().to_string());
@@ -1831,6 +1838,7 @@ mod tests {
         s.config.max_threads = Some(6);
         s.config.calibrate = true;
         s.config.use_checkpoints = true;
+        s.config.model_scope = Some("text_only".into());
         let layout = CampaignLayout::new(&s.directory);
         let a = ladder_args(&s, &layout, &["int3".into()]);
         let joined = a.join(" ");
@@ -1842,6 +1850,7 @@ mod tests {
             "--max-threads 6",
             "--profiles int3",
             "--checkpoint-dir",
+            "--scope text-only",
         ] {
             assert!(joined.contains(needle), "missing {needle}: {joined}");
         }

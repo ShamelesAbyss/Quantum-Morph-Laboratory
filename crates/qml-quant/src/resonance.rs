@@ -410,6 +410,47 @@ impl Int3AsymGroupMatrix {
         })
     }
 
+    /// Assemble an `Int3AsymGroupMatrix` from ordered non-empty row chunks.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        group_size: usize,
+        hadamard: HadamardSpec,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let gpr = cols.div_ceil(group_size);
+        let prb = cols.div_ceil(8) * 3;
+        let mut scales_f16 = Vec::with_capacity(rows.saturating_mul(gpr));
+        let mut mins_f16 = Vec::with_capacity(rows.saturating_mul(gpr));
+        let mut packed = Vec::with_capacity(rows.saturating_mul(prb));
+        let mut seen_rows = 0_usize;
+        for chunk in chunks {
+            if chunk.cols != cols
+                || chunk.group_size != group_size
+                || chunk.hadamard != hadamard
+                || chunk.rows == 0
+            {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            seen_rows += chunk.rows;
+            scales_f16.extend(chunk.scales_f16);
+            mins_f16.extend(chunk.mins_f16);
+            packed.extend(chunk.packed);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_raw(
+            rows, cols, group_size, hadamard, scales_f16, mins_f16, packed,
+        )
+    }
+
     pub fn group_size(&self) -> usize {
         self.group_size
     }
@@ -678,6 +719,47 @@ impl Int2AsymGroupMatrix {
         })
     }
 
+    /// Assemble an `Int2AsymGroupMatrix` from ordered non-empty row chunks.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        group_size: usize,
+        hadamard: HadamardSpec,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let gpr = cols.div_ceil(group_size);
+        let prb = cols.div_ceil(4);
+        let mut scales_f16 = Vec::with_capacity(rows.saturating_mul(gpr));
+        let mut mins_f16 = Vec::with_capacity(rows.saturating_mul(gpr));
+        let mut packed = Vec::with_capacity(rows.saturating_mul(prb));
+        let mut seen_rows = 0_usize;
+        for chunk in chunks {
+            if chunk.cols != cols
+                || chunk.group_size != group_size
+                || chunk.hadamard != hadamard
+                || chunk.rows == 0
+            {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            seen_rows += chunk.rows;
+            scales_f16.extend(chunk.scales_f16);
+            mins_f16.extend(chunk.mins_f16);
+            packed.extend(chunk.packed);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_raw(
+            rows, cols, group_size, hadamard, scales_f16, mins_f16, packed,
+        )
+    }
+
     pub fn group_size(&self) -> usize {
         self.group_size
     }
@@ -915,6 +997,43 @@ impl TernaryPackedMatrix {
             scales_f16,
             packed,
         })
+    }
+
+    /// Assemble a `TernaryPackedMatrix` from ordered non-empty row chunks.
+    pub fn from_row_chunks(
+        rows: usize,
+        cols: usize,
+        group_size: usize,
+        hadamard: HadamardSpec,
+        chunks: Vec<Self>,
+    ) -> Result<Self, MatrixError> {
+        let gpr = cols.div_ceil(group_size);
+        let prb = cols.div_ceil(5);
+        let mut scales_f16 = Vec::with_capacity(rows.saturating_mul(gpr));
+        let mut packed = Vec::with_capacity(rows.saturating_mul(prb));
+        let mut seen_rows = 0_usize;
+        for chunk in chunks {
+            if chunk.cols != cols
+                || chunk.group_size != group_size
+                || chunk.hadamard != hadamard
+                || chunk.rows == 0
+            {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: cols,
+                    actual: chunk.cols,
+                });
+            }
+            seen_rows += chunk.rows;
+            scales_f16.extend(chunk.scales_f16);
+            packed.extend(chunk.packed);
+        }
+        if seen_rows != rows {
+            return Err(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: seen_rows,
+            });
+        }
+        Self::from_raw(rows, cols, group_size, hadamard, scales_f16, packed)
     }
 
     pub fn from_raw(
@@ -1263,6 +1382,263 @@ impl VectorQuantMatrix {
                     }
                 }
             }
+        }
+
+        Ok(Self {
+            rows,
+            cols,
+            subvec_dim,
+            codebook_size,
+            num_stages,
+            group_size,
+            hadamard,
+            codebooks_f16,
+            scales_f16,
+            codes,
+        })
+    }
+
+    /// Fit [`VectorQuantMatrix`] in bounded RAM by streaming row chunks (`[start_row..start_row+row_count)`)
+    /// without materializing the full `[rows, cols]` matrix or normalized `f64` table in RAM.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fit_chunked<F>(
+        rows: usize,
+        cols: usize,
+        subvec_dim: usize,
+        codebook_size: usize,
+        num_stages: usize,
+        group_size: usize,
+        hadamard: HadamardSpec,
+        seed: u64,
+        row_chunk: usize,
+        mut read_chunk: F,
+    ) -> Result<Self, MatrixError>
+    where
+        F: FnMut(usize, usize) -> Result<DenseMatrix, MatrixError>,
+    {
+        if rows == 0
+            || cols == 0
+            || subvec_dim == 0
+            || codebook_size == 0
+            || codebook_size > 256
+            || num_stages == 0
+            || num_stages > 2
+            || group_size == 0
+        {
+            return Err(MatrixError::DimensionMismatch {
+                expected: 1,
+                actual: 0,
+            });
+        }
+        let gpr = cols.div_ceil(group_size);
+        let subvecs_per_row = cols.div_ceil(subvec_dim);
+        let total_subvecs = rows * subvecs_per_row;
+        let sample_cap = total_subvecs.min(4096);
+        let mut rng = DeterministicRng::new(seed ^ 0x5651_5245_534f_4e41);
+        let sample_indices: Vec<usize> = if total_subvecs <= sample_cap {
+            (0..total_subvecs).collect()
+        } else {
+            let stride = (total_subvecs / sample_cap).max(1);
+            (0..sample_cap)
+                .map(|i| (i * stride + rng.next_usize(stride)) % total_subvecs)
+                .collect()
+        };
+
+        let mut sorted_samples: Vec<(usize, usize)> = sample_indices
+            .iter()
+            .enumerate()
+            .map(|(si, &sv_idx)| (sv_idx, si))
+            .collect();
+        sorted_samples.sort_unstable();
+
+        let mut scales_f16 = vec![0u16; rows * gpr];
+        let mut sample_buf = vec![0.0_f64; sample_indices.len() * subvec_dim];
+        let stride_sv = subvecs_per_row * subvec_dim;
+        let chunk_step = row_chunk.max(1);
+
+        // Pass 1: normalize chunk-by-chunk, store scales_f16, and harvest only the <= 4096 sampled subvectors.
+        let mut s_cursor = 0usize;
+        let mut r_start = 0usize;
+        while r_start < rows {
+            let count = (rows - r_start).min(chunk_step);
+            let mat = read_chunk(r_start, count)?;
+            if mat.rows() != count || mat.cols() != cols {
+                return Err(MatrixError::DimensionMismatch {
+                    expected: count,
+                    actual: mat.rows(),
+                });
+            }
+            let rotated = rotate_rows_if_enabled(&mat, hadamard);
+            let mut norm_chunk = vec![0.0_f64; count * stride_sv];
+            for lr in 0..count {
+                let row = &rotated[lr * cols..(lr + 1) * cols];
+                let dst = &mut norm_chunk[lr * stride_sv..(lr + 1) * stride_sv];
+                for g in 0..gpr {
+                    let start = g * group_size;
+                    let end = (start + group_size).min(cols);
+                    let slice = &row[start..end];
+                    let rms =
+                        (slice.iter().map(|v| v * v).sum::<f64>() / slice.len() as f64).sqrt();
+                    let s_bits = f32_to_f16(rms as f32);
+                    let scale = f64::from(f16_to_f32(s_bits));
+                    scales_f16[(r_start + lr) * gpr + g] = s_bits;
+                    if scale > 1e-12 {
+                        for c in start..end {
+                            dst[c] = row[c] / scale;
+                        }
+                    }
+                }
+            }
+            let sv_lo = r_start * subvecs_per_row;
+            let sv_hi = (r_start + count) * subvecs_per_row;
+            while s_cursor < sorted_samples.len() && sorted_samples[s_cursor].0 < sv_hi {
+                let (sv_idx, si) = sorted_samples[s_cursor];
+                if sv_idx >= sv_lo {
+                    let local_sv = sv_idx - sv_lo;
+                    sample_buf[si * subvec_dim..(si + 1) * subvec_dim].copy_from_slice(
+                        &norm_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim],
+                    );
+                }
+                s_cursor += 1;
+            }
+            r_start += count;
+        }
+
+        // Train stage codebooks exclusively on the <= 4096 sampled subvectors (exact match to fit()).
+        let mut sample_residual = sample_buf;
+        let mut codebooks_f16 = Vec::with_capacity(num_stages * codebook_size * subvec_dim);
+        let mut stage_cb_decoded: Vec<Vec<f64>> = Vec::with_capacity(num_stages);
+        let k_eff = codebook_size.min(sample_indices.len().max(1));
+
+        for _stage in 0..num_stages {
+            let mut centroids = vec![0.0_f64; codebook_size * subvec_dim];
+            let first_si = rng.next_usize(sample_indices.len());
+            centroids[..subvec_dim].copy_from_slice(
+                &sample_residual[first_si * subvec_dim..(first_si + 1) * subvec_dim],
+            );
+            let mut min_dists = vec![f64::INFINITY; sample_indices.len()];
+            for c_idx in 1..k_eff {
+                let prev = &centroids[(c_idx - 1) * subvec_dim..c_idx * subvec_dim];
+                let mut best_si = 0usize;
+                let mut best_d = -1.0_f64;
+                for si in 0..sample_indices.len() {
+                    let v = &sample_residual[si * subvec_dim..(si + 1) * subvec_dim];
+                    let d = sq_dist(v, prev);
+                    if d < min_dists[si] {
+                        min_dists[si] = d;
+                    }
+                    if min_dists[si] > best_d {
+                        best_d = min_dists[si];
+                        best_si = si;
+                    }
+                }
+                centroids[c_idx * subvec_dim..(c_idx + 1) * subvec_dim].copy_from_slice(
+                    &sample_residual[best_si * subvec_dim..(best_si + 1) * subvec_dim],
+                );
+            }
+
+            let mut sums = vec![0.0_f64; codebook_size * subvec_dim];
+            let mut counts = vec![0usize; codebook_size];
+            for _ in 0..6 {
+                sums.fill(0.0);
+                counts.fill(0);
+                for si in 0..sample_indices.len() {
+                    let v = &sample_residual[si * subvec_dim..(si + 1) * subvec_dim];
+                    let best_k = nearest_centroid(v, &centroids, k_eff, subvec_dim);
+                    counts[best_k] += 1;
+                    let dst = &mut sums[best_k * subvec_dim..(best_k + 1) * subvec_dim];
+                    for (s, &vv) in dst.iter_mut().zip(v) {
+                        *s += vv;
+                    }
+                }
+                for k in 0..k_eff {
+                    if counts[k] > 0 {
+                        let inv = 1.0 / counts[k] as f64;
+                        let dst = &mut centroids[k * subvec_dim..(k + 1) * subvec_dim];
+                        let src = &sums[k * subvec_dim..(k + 1) * subvec_dim];
+                        for (c_val, &s_val) in dst.iter_mut().zip(src) {
+                            *c_val = s_val * inv;
+                        }
+                    }
+                }
+            }
+
+            let mut stage_cb_f16 = Vec::with_capacity(codebook_size * subvec_dim);
+            let mut cb_decoded = vec![0.0_f64; codebook_size * subvec_dim];
+            for (i, &c) in centroids.iter().enumerate() {
+                let bits = f32_to_f16(c as f32);
+                stage_cb_f16.push(bits);
+                cb_decoded[i] = f64::from(f16_to_f32(bits));
+            }
+            codebooks_f16.extend_from_slice(&stage_cb_f16);
+            if _stage + 1 < num_stages {
+                for si in 0..sample_indices.len() {
+                    let v = &mut sample_residual[si * subvec_dim..(si + 1) * subvec_dim];
+                    let k = nearest_centroid(v, &cb_decoded, k_eff, subvec_dim);
+                    let cb = &cb_decoded[k * subvec_dim..(k + 1) * subvec_dim];
+                    for (rv, &cv) in v.iter_mut().zip(cb) {
+                        *rv -= cv;
+                    }
+                }
+            }
+            stage_cb_decoded.push(cb_decoded);
+        }
+
+        // Pass 2: assign nearest codes stage-by-stage per row chunk using stored scales_f16.
+        let mut codes = vec![0u8; total_subvecs * num_stages];
+        let mut r_start = 0usize;
+        while r_start < rows {
+            let count = (rows - r_start).min(chunk_step);
+            let mat = read_chunk(r_start, count)?;
+            let rotated = rotate_rows_if_enabled(&mat, hadamard);
+            let mut res_chunk = vec![0.0_f64; count * stride_sv];
+            for lr in 0..count {
+                let row = &rotated[lr * cols..(lr + 1) * cols];
+                let dst = &mut res_chunk[lr * stride_sv..(lr + 1) * stride_sv];
+                for g in 0..gpr {
+                    let start = g * group_size;
+                    let end = (start + group_size).min(cols);
+                    let s_bits = scales_f16[(r_start + lr) * gpr + g];
+                    let scale = f64::from(f16_to_f32(s_bits));
+                    if scale > 1e-12 {
+                        for c in start..end {
+                            dst[c] = row[c] / scale;
+                        }
+                    }
+                }
+            }
+            let chunk_sv = count * subvecs_per_row;
+            let sv_offset = r_start * subvecs_per_row;
+            for (stage, cb_decoded) in stage_cb_decoded.iter().enumerate() {
+                let assigned: Vec<u8> = if chunk_sv >= 512 {
+                    (0..chunk_sv)
+                        .into_par_iter()
+                        .map(|local_sv| {
+                            let v = &res_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim];
+                            nearest_centroid(v, cb_decoded, k_eff, subvec_dim) as u8
+                        })
+                        .collect()
+                } else {
+                    (0..chunk_sv)
+                        .map(|local_sv| {
+                            let v = &res_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim];
+                            nearest_centroid(v, cb_decoded, k_eff, subvec_dim) as u8
+                        })
+                        .collect()
+                };
+                for (local_sv, &k) in assigned.iter().enumerate() {
+                    codes[(sv_offset + local_sv) * num_stages + stage] = k;
+                    if stage + 1 < num_stages {
+                        let cb =
+                            &cb_decoded[k as usize * subvec_dim..(k as usize + 1) * subvec_dim];
+                        let v = &mut res_chunk[local_sv * subvec_dim..(local_sv + 1) * subvec_dim];
+                        for (rv, &cv) in v.iter_mut().zip(cb) {
+                            *rv -= cv;
+                        }
+                    }
+                }
+            }
+            r_start += count;
         }
 
         Ok(Self {
@@ -2293,6 +2669,254 @@ pub fn profile_tensor_for_resonance_calibrated(
     })
 }
 
+/// Generic bounded-memory chunked quantization helper: streams row chunks through `read_chunk`,
+/// applies `quant_chunk` to each chunk, and combines them with `assemble`.
+pub fn quantize_from_row_chunks<T, R, Q, A>(
+    rows: usize,
+    row_chunk: usize,
+    mut read_chunk: R,
+    mut quant_chunk: Q,
+    assemble: A,
+) -> Result<T, MatrixError>
+where
+    R: FnMut(usize, usize) -> Result<DenseMatrix, MatrixError>,
+    Q: FnMut(&DenseMatrix) -> Result<T, MatrixError>,
+    A: FnOnce(Vec<T>) -> Result<T, MatrixError>,
+{
+    if rows == 0 {
+        return Err(MatrixError::Empty);
+    }
+    let step = row_chunk.max(1);
+    let mut chunks = Vec::new();
+    let mut start = 0_usize;
+    while start < rows {
+        let count = (rows - start).min(step);
+        let mat = read_chunk(start, count)?;
+        chunks.push(quant_chunk(&mat)?);
+        start += count;
+    }
+    assemble(chunks)
+}
+
+/// Bounded-memory streaming equivalent of [`profile_tensor_for_resonance_calibrated`] for huge
+/// 2D tables (`[262144, 8960]` Gemma 4 PLE, `[262144, 1536]` vocab embeddings) that would exceed
+/// `DEFAULT_MAX_TENSOR_BYTES` or host RAM if decoded into a single `f64` matrix.
+#[allow(clippy::too_many_arguments)]
+pub fn profile_tensor_for_resonance_chunked<R>(
+    tensor_name: &str,
+    tensor_index: usize,
+    rows: usize,
+    cols: usize,
+    behavioral_weight: f64,
+    include_vq: bool,
+    cal: Option<&crate::gptq::LayerCalibrationStats>,
+    seed: u64,
+    row_chunk: usize,
+    mut read_chunk: R,
+) -> Result<ResonanceTensorProfile, MatrixError>
+where
+    R: FnMut(usize, usize) -> Result<DenseMatrix, MatrixError>,
+{
+    if rows == 0 || cols == 0 {
+        return Err(MatrixError::Empty);
+    }
+    let param_count = rows * cols;
+    let cal_matched = cal.filter(|s| s.cols == cols);
+    let mut probes = deterministic_probe_vectors(cols, 3, seed.wrapping_add(tensor_index as u64));
+    if let Some(stats) = cal_matched {
+        for p in &mut probes {
+            for (v, &rms) in p.iter_mut().zip(&stats.input_rms) {
+                *v *= rms;
+            }
+        }
+    }
+    let h_probes = cal_matched
+        .filter(|s| !s.hessian_blocks.is_empty())
+        .map(|stats| {
+            crate::gptq::build_hessian_probe_vectors(
+                stats,
+                4,
+                seed.wrapping_add(tensor_index as u64),
+            )
+        })
+        .unwrap_or_default();
+
+    // Stream row chunks once to accumulate exact Frobenius norm and reference probe matvecs.
+    let step = row_chunk.max(1);
+    let mut frob_sq = 0.0_f64;
+    let mut ref_outputs: Vec<Vec<f64>> = vec![Vec::with_capacity(rows); probes.len()];
+    let mut h_ref_outputs: Vec<Vec<f64>> = vec![Vec::with_capacity(rows); h_probes.len()];
+    let mut r_start = 0_usize;
+    while r_start < rows {
+        let count = (rows - r_start).min(step);
+        let chunk = read_chunk(r_start, count)?;
+        frob_sq += chunk.as_slice().iter().map(|v| v * v).sum::<f64>();
+        for (pi, p) in probes.iter().enumerate() {
+            ref_outputs[pi].extend_from_slice(&chunk.matvec(p)?);
+        }
+        for (hi, hp) in h_probes.iter().enumerate() {
+            h_ref_outputs[hi].extend_from_slice(&chunk.matvec(hp)?);
+        }
+        r_start += count;
+    }
+    let spectral_norm = frob_sq.sqrt() / (rows.min(cols) as f64).sqrt().max(1.0);
+    let had = HadamardSpec::new(64, seed ^ (tensor_index as u64).wrapping_mul(0x9e37_79b9));
+    let mut candidates = Vec::new();
+
+    macro_rules! push_eval {
+        ($kind:expr, $op:expr) => {{
+            let op = $op;
+            let sb = op.storage_breakdown();
+            let total_bytes = sb.total_bytes();
+            let effective_bpp = sb.effective_bits_per_param(param_count);
+            let mv_err = fast_probe_matvec_error(&ref_outputs, &probes, &op)?;
+            let hessian_rel_error = if !h_probes.is_empty() {
+                Some(fast_probe_matvec_error(&h_ref_outputs, &h_probes, &op)?)
+            } else {
+                None
+            };
+            candidates.push(ResonanceCandidateEval {
+                kind: $kind,
+                total_bytes,
+                effective_bpp,
+                rel_frob_error: mv_err,
+                matvec_rel_error: mv_err,
+                hessian_rel_error,
+            });
+        }};
+    }
+
+    if include_vq && cols >= 8 {
+        let cb_k = if rows > 8192 || cols > 8192 { 64 } else { 256 };
+        let vq = VectorQuantMatrix::fit_chunked(
+            rows,
+            cols,
+            8,
+            cb_k,
+            1,
+            64,
+            had,
+            seed + tensor_index as u64,
+            step,
+            &mut read_chunk,
+        )?;
+        push_eval!(ResonanceCandidateKind::VqD8Hadamard, vq);
+    }
+
+    let tern128 = quantize_from_row_chunks(
+        rows,
+        step,
+        &mut read_chunk,
+        |c| TernaryPackedMatrix::quantize(c, 128, had),
+        |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, 128, had, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::TernaryHadamardG128, tern128);
+
+    let tern64 = quantize_from_row_chunks(
+        rows,
+        step,
+        &mut read_chunk,
+        |c| TernaryPackedMatrix::quantize(c, 64, had),
+        |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, 64, had, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::TernaryHadamardG64, tern64);
+
+    let q2_256 = quantize_from_row_chunks(
+        rows,
+        step,
+        &mut read_chunk,
+        |c| Int2AsymGroupMatrix::quantize(c, 256, had),
+        |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 256, had, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::Int2HadamardG256, q2_256);
+
+    let q2_128 = quantize_from_row_chunks(
+        rows,
+        step,
+        &mut read_chunk,
+        |c| Int2AsymGroupMatrix::quantize(c, 128, had),
+        |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::Int2HadamardG128, q2_128);
+
+    let q2_64 = quantize_from_row_chunks(
+        rows,
+        step,
+        &mut read_chunk,
+        |c| Int2AsymGroupMatrix::quantize(c, 64, had),
+        |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 64, had, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::Int2HadamardG64, q2_64);
+
+    let q3_128 = quantize_from_row_chunks(
+        rows,
+        step,
+        &mut read_chunk,
+        |c| Int3AsymGroupMatrix::quantize(c, 128, had),
+        |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::Int3HadamardG128, q3_128);
+
+    let q3_64 = quantize_from_row_chunks(
+        rows,
+        step,
+        &mut read_chunk,
+        |c| Int3AsymGroupMatrix::quantize(c, 64, had),
+        |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, 64, had, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::Int3HadamardG64, q3_64);
+
+    let step_q4 = step.max(qml_model_align_helper(cols, 32, true));
+    let q4 = quantize_from_row_chunks(
+        rows,
+        step_q4,
+        &mut read_chunk,
+        |c| Int4SymGroupMatrix::quantize(c, 32),
+        |cs| Int4SymGroupMatrix::from_row_chunks(rows, cols, 32, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::Int4SymG32, q4);
+
+    let step_q8 = step.max(qml_model_align_helper(cols, 64, false));
+    let q8 = quantize_from_row_chunks(
+        rows,
+        step_q8,
+        &mut read_chunk,
+        |c| Int8SymMatrix::quantize(c, 64),
+        |cs| Int8SymMatrix::from_row_chunks(rows, cols, 64, cs),
+    )?;
+    push_eval!(ResonanceCandidateKind::Int8SymG64, q8);
+
+    candidates.sort_by(|a, b| {
+        a.total_bytes
+            .cmp(&b.total_bytes)
+            .then(a.matvec_rel_error.total_cmp(&b.matvec_rel_error))
+    });
+
+    Ok(ResonanceTensorProfile {
+        tensor_name: tensor_name.to_owned(),
+        tensor_index,
+        param_count,
+        spectral_norm,
+        behavioral_weight: behavioral_weight.max(0.1),
+        candidates,
+    })
+}
+
+fn qml_model_align_helper(cols: usize, group_size: usize, nibble_even_elems: bool) -> usize {
+    let mut a = cols.max(1);
+    let mut b = group_size.max(1);
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    let mut align = group_size.max(1) / a.max(1);
+    if nibble_even_elems && !(align * cols).is_multiple_of(2) {
+        align *= 2;
+    }
+    align.max(1)
+}
+
 /// Solve global behavior-aware `MAP-B` sub-3-bit allocation across all profiled tensors
 /// while accounting for `fixed_overhead_bytes` (1D norms, QMF JSON manifest, CRC-32, headers)
 /// so the **complete serialized artifact** targets `<= profile.target_bpp()`.
@@ -3197,5 +3821,85 @@ mod tests {
             hess_dist <= base_dist + 1e-12,
             "Hessian-weighted MAP-B should not worsen calibrated distortion: hess={hess_dist} vs base={base_dist}"
         );
+    }
+
+    #[test]
+    fn chunked_quantizers_and_resonance_profile_match_whole_matrix_exactly() {
+        // Use rows > 8192 or exact huge-table path comparison on a manageable shape (8200 x 128)
+        // to exercise the exact spectral/hessian branch parity as Gemma 4 PLE [262144, 8960].
+        let rows = 8200usize;
+        let cols = 128usize;
+        let mut rng = DeterministicRng::new(7331);
+        let data: Vec<f64> = (0..rows * cols).map(|_| rng.next_normal() * 0.05).collect();
+        let full = DenseMatrix::from_flat(rows, cols, data).unwrap();
+        let mut cal_samples = Vec::with_capacity(8);
+        for _ in 0..8 {
+            cal_samples.push((0..cols).map(|_| rng.next_normal()).collect::<Vec<f64>>());
+        }
+        let cal = crate::gptq::LayerCalibrationStats::from_samples(
+            "model.language_model.embed_tokens_per_layer.weight",
+            &cal_samples,
+            64,
+        )
+        .unwrap();
+        let had = HadamardSpec::new(64, 999);
+        let read_chunk = |s: usize, n: usize| -> Result<DenseMatrix, MatrixError> {
+            Ok(
+                DenseMatrix::from_flat(n, cols, full.as_slice()[s * cols..(s + n) * cols].to_vec())
+                    .unwrap(),
+            )
+        };
+
+        let q3_full = Int3AsymGroupMatrix::quantize(&full, 128, had).unwrap();
+        let q3_chunked = quantize_from_row_chunks(
+            rows,
+            1024,
+            read_chunk,
+            |c| Int3AsymGroupMatrix::quantize(c, 128, had),
+            |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
+        )
+        .unwrap();
+        assert_eq!(q3_full, q3_chunked);
+
+        let vq_full = VectorQuantMatrix::fit(&full, 8, 64, 1, 64, had, 1234).unwrap();
+        let vq_chunked =
+            VectorQuantMatrix::fit_chunked(rows, cols, 8, 64, 1, 64, had, 1234, 1024, read_chunk)
+                .unwrap();
+        assert_eq!(vq_full, vq_chunked);
+
+        let prof_full = profile_tensor_for_resonance_calibrated(
+            "model.language_model.embed_tokens_per_layer.weight",
+            3,
+            &full,
+            2.4,
+            true,
+            false,
+            Some(&cal),
+            42,
+        )
+        .unwrap();
+        let prof_chunked = profile_tensor_for_resonance_chunked(
+            "model.language_model.embed_tokens_per_layer.weight",
+            3,
+            rows,
+            cols,
+            2.4,
+            true,
+            Some(&cal),
+            42,
+            1024,
+            read_chunk,
+        )
+        .unwrap();
+        assert_eq!(prof_full.candidates.len(), prof_chunked.candidates.len());
+        for (a, b) in prof_full
+            .candidates
+            .iter()
+            .zip(prof_chunked.candidates.iter())
+        {
+            assert_eq!(a.kind, b.kind);
+            assert_eq!(a.total_bytes, b.total_bytes);
+            assert!((a.matvec_rel_error - b.matvec_rel_error).abs() < 1e-12);
+        }
     }
 }

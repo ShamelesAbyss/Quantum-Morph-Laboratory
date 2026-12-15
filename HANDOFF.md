@@ -1,4 +1,15 @@
-## WAVE II | PRISMATIC — Model 1 (Gemma 4 E2B-it) Blocker & `v0.13.0 | LUMINA` Handoff (2026-12-14)
+## v0.12.4 | TITANFORGE — KEYSTONE Blockers Remediated & Qualified (2026-12-15)
+
+- **Active Release Remediation (`v0.12.4 | TITANFORGE`):** Resolved all engineering blockers encountered on frozen `v0.12.3 | KEYSTONE` during `google/gemma-4-E2B-it`:
+  1. Bounded `256 MiB` row-chunked safetensors FP64 readers and chunked quantization/MAP-B compression for oversized `[262144, 8960]` PLE tables (`DEFAULT_MAX_TENSOR_BYTES` kept intact).
+  2. Explicit `--scope text-only` / `--text-only` multimodal isolation recording `model_scope` in QMF manifests and skipping `VisionTower` initialization.
+  3. Segmented `PersistentGpuMatrix` buffers across `max_storage_buffer_binding_size`, CPU-only `embed_tokens_per_layer` residency, and honest `full.has_lm_head()` residency reporting.
+  4. Multi-EOS admission (`config.json` + `generation_config.json` `[1, 106, 50]`), `SamplingParams.stop_token_ids` enforcement across CPU/`GpuHybrid`/`GpuFull`/multimodal decode, and upstream Gemma 4 `<|think|>` + `<|channel>thought\n...<channel|>` support.
+- **Pretrained Qualification & Regressions:** Passed `google/gemma-4-E2B-it` (`--scope text-only`) `int3_hadamard.qmf` (`1,889,247,236` B, `3.252 bpp`, `888.2 MiB` VRAM, `KL = 1.846`, `Top-1 = 60.8%`) and `qmr-300.qmf` (`1,742,806,511` B, `3.000 bpp`, `748.5 MiB` VRAM, `KL = 1.964`, `Top-1 = 56.2%`) while retaining `16.78–17.00 / 31.78 GiB` free host RAM; 100% greedy token parity across `Cpu`/`GpuHybrid`/`GpuFull Fp32`/`GpuFull Int8`, `31.20–36.25 tok/s` `GpuFull` decode (`277 GPU ops / 0 CPU ops`), clean `<turn|>` termination, and bit-exact regressions vs `v0.12.3` on `DeepSeek-R1-Distill-Qwen-1.5B` and `SmolLM2-135M-Instruct`.
+- **Notes for `v0.13.0 | LUMINA` (Perplexity):** (a) `profile_tensor_for_resonance_chunked` currently performs 10 separate row-chunked disk reads/quantizations sequentially on `[262144, 8960]` (~38 min in `QMR-300` Pass 1); unifying Pass 1 into a single shared chunked scan under `rayon_pool` will accelerate `E4B`/`12B`/`31B` campaigns by ~8–10×. (b) Under greedy `INT3` `--think` on `17 * 24`, E2B entered an arithmetic repetition loop (`408` succeeded un-thinking); benchmark behavior across `int3` and `qmr-300` will be quantified in the full PRISMATIC Model 1 run.
+- **Next Step:** Publish stable `v0.12.4`, freeze its verified Windows portable binary at `D:\QML-GENESIS\tools\v0.12.4\portable\qml.exe`, and execute the full PRISMATIC Model 1 (`google/gemma-4-E2B-it`) campaign without touching `E4B-it` or `12B-it`.
+
+## Historical Record — WAVE II | PRISMATIC Model 1 KEYSTONE Blocker (2026-12-14)
 
 - **Attempted Platform & Target:** Frozen `v0.12.3 | KEYSTONE` (`D:\QML-GENESIS\tools\v0.12.3\portable\qml.exe`, SHA-256 `e5a870e591be3ab783dd14537afa311712d570f3ed6d1e2445076e74aee8b8d4`) on [`google/gemma-4-E2B-it`](https://huggingface.co/google/gemma-4-E2B-it) (`4adf15748de9e1a0097b6274cee9c15836c41c37`, `apache-2.0`, `10,246,621,918` bytes, `2,011` tensors / `5,123,178,979` total params).
 - **Completed Stages:** `source_inspection`, `architecture_admission` (`gemma4 — 35 layers, hidden 1536, vocab 262144`), bounded streaming BF16 `reference_evaluation` (`_ref_logits.qref`), and streaming GPTQ `calibration` (`_cal_profile.qcal`).

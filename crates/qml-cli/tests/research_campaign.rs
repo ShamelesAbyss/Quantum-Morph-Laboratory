@@ -45,6 +45,7 @@ fn write_fixture(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
         rope_scaling: None,
         max_seq_len: 4096,
         tie_word_embeddings: false,
+        eos_token_ids: vec![],
         hybrid: None,
     };
     let model = dir.join("model.safetensors");
@@ -112,6 +113,7 @@ fn config(root: &Path, model: PathBuf, cfg: PathBuf, tok: PathBuf) -> CampaignCo
         tokenizer_json: tok,
         source_model_id: Some("synthetic/tiny-llama".into()),
         source_revision: None,
+        model_scope: None,
         profiles: vec!["int3".into(), "qmr-275".into()],
         streaming_reference: false,
         calibrate: false,

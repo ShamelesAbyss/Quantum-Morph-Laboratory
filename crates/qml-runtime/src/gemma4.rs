@@ -726,7 +726,7 @@ mod tests {
                     .generate_with_session(
                         tokens,
                         3,
-                        greedy,
+                        greedy.clone(),
                         None,
                         &mut cpu_sess,
                         || false,
@@ -737,7 +737,7 @@ mod tests {
                     .generate_with_session(
                         tokens,
                         3,
-                        greedy,
+                        greedy.clone(),
                         None,
                         &mut gpu_sess,
                         || false,
@@ -756,7 +756,7 @@ mod tests {
                     .generate_with_session(
                         &ext_prompt,
                         2,
-                        greedy,
+                        greedy.clone(),
                         None,
                         &mut cpu_sess,
                         || false,
@@ -767,7 +767,7 @@ mod tests {
                     .generate_with_session(
                         &ext_prompt,
                         2,
-                        greedy,
+                        greedy.clone(),
                         None,
                         &mut gpu_sess,
                         || false,

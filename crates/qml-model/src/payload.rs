@@ -23,6 +23,8 @@ pub const DEFAULT_MAX_TENSOR_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 pub const DEFAULT_MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 /// Default element count per streaming chunk (65,536 elements = 512 KiB in f64).
 pub const DEFAULT_STREAM_CHUNK_ELEMENTS: usize = 65_536;
+/// Recommended threshold above which 2D tensors switch to bounded row-chunked processing (256 MiB in decoded f64).
+pub const DEFAULT_ROW_CHUNK_F64_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Explicit memory and header bounds for Safetensors payload access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -330,6 +332,231 @@ impl<R: Read + Seek> SafetensorsFile<R> {
         Ok(DenseMatrix::from_flat(rows, cols, values)?)
     }
 
+    /// Read a contiguous slice of rows `[start_row..start_row + row_count)` from a 2D tensor into
+    /// a bounded `DenseMatrix`, seeking directly to `start_row` without loading the full tensor.
+    pub fn read_tensor_row_range_matrix(
+        &mut self,
+        name: &str,
+        start_row: usize,
+        row_count: usize,
+        budget: &PayloadBudget,
+    ) -> Result<DenseMatrix, PayloadError> {
+        let info = self
+            .tensor_metadata(name)
+            .ok_or_else(|| PayloadError::TensorNotFound(name.to_owned()))?
+            .clone();
+        if info.shape.len() != 2 {
+            return Err(PayloadError::NotTwoDimensional {
+                tensor: info.name,
+                shape: info.shape,
+            });
+        }
+        let rows = usize::try_from(info.shape[0]).map_err(|_| PayloadError::OffsetOverflow {
+            tensor: info.name.clone(),
+        })?;
+        let cols = usize::try_from(info.shape[1]).map_err(|_| PayloadError::OffsetOverflow {
+            tensor: info.name.clone(),
+        })?;
+        if cols == 0 || row_count == 0 || start_row.saturating_add(row_count) > rows {
+            return Err(PayloadError::Matrix(MatrixError::DimensionMismatch {
+                expected: rows,
+                actual: start_row.saturating_add(row_count),
+            }));
+        }
+        let dtype = DType::parse(&info.dtype).ok_or_else(|| PayloadError::UnsupportedDecode {
+            tensor: info.name.clone(),
+            reason: format!("unknown dtype {:?}", info.dtype),
+        })?;
+        if !dtype.supports_f64_decode() {
+            return Err(PayloadError::UnsupportedDecode {
+                tensor: info.name,
+                reason: format!("dtype {dtype} does not support scalar f64 decoding"),
+            });
+        }
+        let elem_bytes = dtype
+            .byte_width()
+            .ok_or_else(|| PayloadError::UnsupportedDecode {
+                tensor: info.name.clone(),
+                reason: format!("dtype {dtype} is sub-byte"),
+            })?;
+        let chunk_elems_u64 = (row_count as u64).checked_mul(cols as u64).ok_or_else(|| {
+            PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            }
+        })?;
+        let decoded_bytes = chunk_elems_u64
+            .checked_mul(std::mem::size_of::<f64>() as u64)
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        if decoded_bytes > budget.max_tensor_bytes {
+            return Err(PayloadError::TensorExceedsBudget {
+                tensor: info.name,
+                required_bytes: decoded_bytes,
+                limit_bytes: budget.max_tensor_bytes,
+            });
+        }
+        let raw_bytes_u64 = chunk_elems_u64
+            .checked_mul(elem_bytes as u64)
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        let next_total = self
+            .bytes_read_so_far
+            .checked_add(raw_bytes_u64)
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        if next_total > budget.max_total_bytes {
+            return Err(PayloadError::TotalBudgetExceeded {
+                cumulative_bytes: next_total,
+                limit_bytes: budget.max_total_bytes,
+            });
+        }
+        let raw_len = usize::try_from(raw_bytes_u64).map_err(|_| PayloadError::OffsetOverflow {
+            tensor: info.name.clone(),
+        })?;
+        let elem_count_usize =
+            usize::try_from(chunk_elems_u64).map_err(|_| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        let row_bytes = (cols as u64)
+            .checked_mul(elem_bytes as u64)
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        let file_offset = self
+            .data_start
+            .checked_add(info.data_offsets[0])
+            .and_then(|off| off.checked_add((start_row as u64).saturating_mul(row_bytes)))
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+
+        let mut raw = Vec::new();
+        raw.try_reserve_exact(raw_len)
+            .map_err(|_| PayloadError::AllocationFailed {
+                tensor: info.name.clone(),
+                bytes: raw_len,
+            })?;
+        raw.resize(raw_len, 0);
+        let mut values = Vec::new();
+        values
+            .try_reserve_exact(elem_count_usize)
+            .map_err(|_| PayloadError::AllocationFailed {
+                tensor: info.name.clone(),
+                bytes: elem_count_usize.saturating_mul(std::mem::size_of::<f64>()),
+            })?;
+
+        self.reader.seek(SeekFrom::Start(file_offset))?;
+        self.reader.read_exact(&mut raw)?;
+        self.bytes_read_so_far = next_total;
+        decode_chunk_to_f64(dtype, &raw, &mut values).map_err(|reason| {
+            PayloadError::UnsupportedDecode {
+                tensor: info.name,
+                reason,
+            }
+        })?;
+        Ok(DenseMatrix::from_flat(row_count, cols, values)?)
+    }
+
+    /// Stream and decode a tensor directly into `Vec<f32>` in bounded chunks without allocating
+    /// a full `Vec<f64>` intermediate buffer.
+    pub fn read_tensor_f32_chunked(
+        &mut self,
+        name: &str,
+        budget: &PayloadBudget,
+    ) -> Result<Vec<f32>, PayloadError> {
+        let info = self
+            .tensor_metadata(name)
+            .ok_or_else(|| PayloadError::TensorNotFound(name.to_owned()))?
+            .clone();
+        let dtype = DType::parse(&info.dtype).ok_or_else(|| PayloadError::UnsupportedDecode {
+            tensor: info.name.clone(),
+            reason: format!("unknown dtype {:?}", info.dtype),
+        })?;
+        if !dtype.supports_f64_decode() {
+            return Err(PayloadError::UnsupportedDecode {
+                tensor: info.name,
+                reason: format!("dtype {dtype} does not support scalar f64 decoding"),
+            });
+        }
+        let elem_bytes = dtype
+            .byte_width()
+            .ok_or_else(|| PayloadError::UnsupportedDecode {
+                tensor: info.name.clone(),
+                reason: format!("dtype {dtype} is sub-byte"),
+            })?;
+        let total_elements = tensor_element_count(&info)?;
+        let f32_bytes = total_elements
+            .checked_mul(std::mem::size_of::<f32>() as u64)
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        if f32_bytes > budget.max_tensor_bytes {
+            return Err(PayloadError::TensorExceedsBudget {
+                tensor: info.name,
+                required_bytes: f32_bytes,
+                limit_bytes: budget.max_tensor_bytes,
+            });
+        }
+        let raw_bytes_u64 = info.data_offsets[1]
+            .checked_sub(info.data_offsets[0])
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        let next_total = self
+            .bytes_read_so_far
+            .checked_add(raw_bytes_u64)
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        if next_total > budget.max_total_bytes {
+            return Err(PayloadError::TotalBudgetExceeded {
+                cumulative_bytes: next_total,
+                limit_bytes: budget.max_total_bytes,
+            });
+        }
+        let elem_count_usize =
+            usize::try_from(total_elements).map_err(|_| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(elem_count_usize)
+            .map_err(|_| PayloadError::AllocationFailed {
+                tensor: info.name.clone(),
+                bytes: elem_count_usize.saturating_mul(std::mem::size_of::<f32>()),
+            })?;
+
+        let file_offset = self
+            .data_start
+            .checked_add(info.data_offsets[0])
+            .ok_or_else(|| PayloadError::OffsetOverflow {
+                tensor: info.name.clone(),
+            })?;
+        self.reader.seek(SeekFrom::Start(file_offset))?;
+
+        let chunk_elems = budget.stream_chunk_elements.clamp(1, 1_048_576);
+        let mut raw_buf = vec![0_u8; chunk_elems * elem_bytes];
+        let mut decoded_buf = Vec::with_capacity(chunk_elems);
+        let mut remaining = total_elements;
+        while remaining > 0 {
+            let take = (remaining.min(chunk_elems as u64)) as usize;
+            let take_bytes = take * elem_bytes;
+            self.reader.read_exact(&mut raw_buf[..take_bytes])?;
+            decode_chunk_to_f64(dtype, &raw_buf[..take_bytes], &mut decoded_buf).map_err(
+                |reason| PayloadError::UnsupportedDecode {
+                    tensor: info.name.clone(),
+                    reason,
+                },
+            )?;
+            out.extend(decoded_buf.iter().map(|&v| v as f32));
+            remaining -= take as u64;
+        }
+        self.bytes_read_so_far = next_total;
+        Ok(out)
+    }
+
     /// Read specific rows of a 2D tensor directly by seeking to each row's byte offset,
     /// avoiding loading multi-GB embedding tables into RAM.
     pub fn read_tensor_rows_f64(
@@ -547,6 +774,58 @@ pub fn tensor_element_count(info: &TensorMetadata) -> Result<u64, PayloadError> 
         .ok_or_else(|| PayloadError::OffsetOverflow {
             tensor: info.name.clone(),
         })
+}
+
+/// Compute decoded `f64` byte size (`elements * 8`) from tensor metadata without touching payload bytes.
+pub fn tensor_decoded_f64_bytes(info: &TensorMetadata) -> Option<u64> {
+    info.shape
+        .iter()
+        .try_fold(1_u64, |acc, &dim| acc.checked_mul(dim))
+        .and_then(|count| count.checked_mul(std::mem::size_of::<f64>() as u64))
+}
+
+fn gcd_usize(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a.max(1)
+}
+
+/// Choose a bounded row chunk size whose decoded `f64` footprint stays at or below `max_chunk_bytes`
+/// (never exceeding `rows`), aligned to a multiple of `row_align` whenever `rows > row_align`.
+pub fn recommended_row_chunk(
+    rows: usize,
+    cols: usize,
+    max_chunk_bytes: u64,
+    row_align: usize,
+) -> usize {
+    if rows == 0 || cols == 0 {
+        return 1;
+    }
+    let row_f64_bytes = (cols as u64)
+        .saturating_mul(std::mem::size_of::<f64>() as u64)
+        .max(1);
+    let align = row_align.max(1);
+    let raw_max_rows = (max_chunk_bytes / row_f64_bytes).max(align as u64) as usize;
+    let aligned = (raw_max_rows / align).max(1) * align;
+    aligned.min(rows).max(1)
+}
+
+/// Minimum row chunk alignment so `(chunk_rows * cols)` falls on an exact group boundary (`group_size`)
+/// and nibble byte boundary when `nibble_even_elems` is set.
+pub fn row_chunk_alignment_for_group(
+    cols: usize,
+    group_size: usize,
+    nibble_even_elems: bool,
+) -> usize {
+    let g = group_size.max(1);
+    let mut align = g / gcd_usize(cols.max(1), g);
+    if nibble_even_elems && !(align * cols).is_multiple_of(2) {
+        align *= 2;
+    }
+    align.max(1)
 }
 
 /// Validated metadata from a Hugging Face sharded Safetensors index (`model.safetensors.index.json`).
@@ -784,6 +1063,26 @@ impl SafetensorsSource {
         st.read_tensor_matrix(name, budget)
     }
 
+    pub fn read_tensor_row_range_matrix(
+        &mut self,
+        name: &str,
+        start_row: usize,
+        row_count: usize,
+        budget: &PayloadBudget,
+    ) -> Result<DenseMatrix, PayloadError> {
+        let st = self.shard_for_tensor(name, budget)?;
+        st.read_tensor_row_range_matrix(name, start_row, row_count, budget)
+    }
+
+    pub fn read_tensor_f32_chunked(
+        &mut self,
+        name: &str,
+        budget: &PayloadBudget,
+    ) -> Result<Vec<f32>, PayloadError> {
+        let st = self.shard_for_tensor(name, budget)?;
+        st.read_tensor_f32_chunked(name, budget)
+    }
+
     pub fn read_tensor_rows_f64(
         &mut self,
         name: &str,
@@ -964,5 +1263,43 @@ mod tests {
             parse_shard_index(Cursor::new(evil)),
             Err(PayloadError::InvalidShardIndex(_))
         ));
+    }
+
+    #[test]
+    fn row_range_matrix_and_f32_chunked_respect_tight_budget() {
+        let mut raw = Vec::new();
+        for r in 0..4u32 {
+            for c in 0..3u32 {
+                raw.extend_from_slice(&((r * 10 + c) as f32).to_le_bytes());
+            }
+        }
+        let meta = BTreeMap::new();
+        let bytes = encode_safetensors(&[("m", DType::F32, &[4, 3], &raw)], &meta).unwrap();
+        let tight = PayloadBudget {
+            max_tensor_bytes: 48, // full matrix in f64 = 96 B (rejected), 2 rows in f64 = 48 B (allowed), f32 = 48 B (allowed)
+            max_total_bytes: 512,
+            stream_chunk_elements: 3,
+            ..PayloadBudget::default()
+        };
+        let mut file = SafetensorsFile::open(Cursor::new(bytes), &tight).unwrap();
+        assert!(matches!(
+            file.read_tensor_matrix("m", &tight),
+            Err(PayloadError::TensorExceedsBudget { .. })
+        ));
+        let top = file
+            .read_tensor_row_range_matrix("m", 0, 2, &tight)
+            .unwrap();
+        let bot = file
+            .read_tensor_row_range_matrix("m", 2, 2, &tight)
+            .unwrap();
+        assert_eq!(top.as_slice(), &[0.0, 1.0, 2.0, 10.0, 11.0, 12.0]);
+        assert_eq!(bot.as_slice(), &[20.0, 21.0, 22.0, 30.0, 31.0, 32.0]);
+        let flat_f32 = file.read_tensor_f32_chunked("m", &tight).unwrap();
+        assert_eq!(
+            flat_f32,
+            vec![
+                0.0, 1.0, 2.0, 10.0, 11.0, 12.0, 20.0, 21.0, 22.0, 30.0, 31.0, 32.0
+            ]
+        );
     }
 }

@@ -1,5 +1,7 @@
 ## v0.12.3 | KEYSTONE distribution checkpoint
 
+- Stable tag `v0.12.3` points to `4eb250bb0bd9950123f039bb89b4d0b0e4b09d65`. Windows, Linux and dependency policy passed on the tagged source; both packaged CLIs generated on CPU with the exact pinned SmolLM2 INT3 pilot.
+- Release run `49436180737` published all seven files and passed the public manifest/checksum contract, but its final compliance check compared a Windows CRLF checkout lock digest against Linux LF bytes. Independent public readback reproduced that exact projection, verified all seven downloads and the separate license and SBOM inventories, and confirmed Windows standalone/portable executable parity. The published tag and assets are unchanged. Future builds enforce canonical lock bytes on both targets.
 - Based on public REFRACTION commit `de6b749b179df8cd71e11dcfda06459227d15132`; its public artifacts and checksums were independently verified.
 - KEYSTONE is a distribution release, not a new research platform for frozen PRISMATIC runs. Retain REFRACTION executable identity and per-run provenance for those runs.
 - Exact this-commit workspace CI and packaged CPU pilot results are recorded by GitHub Actions before publication. See [KEYSTONE release notes](docs/releases/v0.12.3.md) for commands and scope.

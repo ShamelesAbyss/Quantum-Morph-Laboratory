@@ -36,6 +36,11 @@ jobs:
           & ./experiments/genesis-wave2/run-deepseek-reasoning.ps1 -SelfTest
           & ./experiments/genesis-wave2/run-smol-micro.ps1 -SelfTest
           & ./experiments/genesis/controller/test-adaptive-controller.ps1
+      - name: Require canonical workspace lock bytes for compliance
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show HEAD:Cargo.lock | cmp - Cargo.lock
       - name: Exercise target-specific release compliance
         shell: pwsh
         run: |

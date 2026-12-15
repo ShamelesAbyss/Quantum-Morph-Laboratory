@@ -22,3 +22,6 @@ experiments/genesis/templates/** text eol=lf
 
 # Third-party notice hashes identify exact upstream bytes on every target.
 /compliance/upstream/** -text
+
+# The release compliance index hashes the exact committed workspace lock.
+/Cargo.lock text eol=lf

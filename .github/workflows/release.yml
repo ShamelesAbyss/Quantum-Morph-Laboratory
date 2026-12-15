@@ -60,6 +60,11 @@ jobs:
               exit 1
             fi
           done
+      - name: Require canonical workspace lock bytes for compliance
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show HEAD:Cargo.lock | cmp - Cargo.lock
       - name: Package desktop, CLI and complete offline documentation
         shell: pwsh
         run: ./scripts/package-release.ps1 -Tag $env:RELEASE_TAG

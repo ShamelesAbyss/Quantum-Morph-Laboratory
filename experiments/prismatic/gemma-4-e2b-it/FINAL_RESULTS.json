@@ -1,0 +1,376 @@
+{
+  "schema": "qml-prismatic-final-results-v1",
+  "wave": "PROJECT CONVERGENCE Wave II | PRISMATIC",
+  "model_index": 1,
+  "status": "emergency_closure_published_with_partial_reasoning",
+  "model": "google/gemma-4-E2B-it",
+  "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+  "license": "apache-2.0",
+  "model_scope": "text_only",
+  "architecture": "Gemma4ForConditionalGeneration (gemma4_text, 35 layers, hidden 1536, intermediate 6144, head_dim 256 / global 512, 20 KV-shared layers, PLE [262144, 8960], tie_word_embeddings=true)",
+  "total_parameters_multimodal": 5123178979,
+  "text_backbone_parameters": 4647449891,
+  "platform": {
+    "schema": "qml-prismatic-platform-provenance-v1",
+    "wave": "PROJECT CONVERGENCE Wave II | PRISMATIC",
+    "model_index": 1,
+    "model": "google/gemma-4-E2B-it",
+    "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+    "license": "apache-2.0",
+    "model_scope": "text_only",
+    "excluded_multimodal_scopes": [
+      "model.vision_tower",
+      "model.audio_tower",
+      "embed_vision",
+      "embed_audio"
+    ],
+    "qml_version": "0.12.4",
+    "release_codename": "TITANFORGE",
+    "release_tag": "v0.12.4",
+    "source_commit": "c11ff33f0558294c881795808e1c806f98564bae",
+    "portable_zip_sha256": "bf1e7bca4b833b1ef8b737ffc65fcd71079662c281514ef928ea93ffcc98b96d",
+    "executable_sha256": "6a8f3d0e16fb504b47560c6701ef131e63e17d956b28e06227bb39647a4c8c90",
+    "previous_halted_platform": "v0.12.3 | KEYSTONE (blocked at embed_tokens_per_layer.weight [262144, 8960]; preserved untouched in BLOCKER_REPORT.json)",
+    "emergency_closure": true,
+    "emergency_closure_reason": "Windows BSOD interrupted qmr-300-general extended reasoning R11-R12 (and queued R05/R06/R10 timeouts); closed safely without additional runs or local deletions."
+  },
+  "bf16_memory_preflight": {
+    "schema": "qml-bf16-memory-preflight-v1",
+    "model": "google/gemma-4-E2B-it",
+    "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+    "source_safetensors_bytes": 10246621918,
+    "text_backbone_parameters": 4647449891,
+    "total_multimodal_parameters": 5123178979,
+    "host_safety_floor_bytes": 6442450944,
+    "vram_budget_bytes": 8335130624,
+    "resident_bf16_vram_fits_8gb": false,
+    "resident_bf16_admitted": false,
+    "streaming_reference_reused": true,
+    "ref_logits_sha256": "81b6e23b53db3b9510840cd75fdde54dcfaca214fe37c8fd7e67775850c75c8b",
+    "cal_profile_general_sha256": "235539b523554ed190b36cba5c1f8e042741f4c2ac8e8318fa7720a28c2fa64c",
+    "decision": "Resident BF16 (9.54 GiB safetensors; ~8.66 GiB text-only BF16) exceeds 7.76 GiB GPU VRAM ceiling and safety floor headroom; reused verified bounded streaming BF16 reference logits (_ref_logits.qref) and calibrated GPTQ activations (_cal_profile.qcal).",
+    "recorded_at": "2026-12-15T10:30:54.434079+00:00"
+  },
+  "adaptive_specialization": {
+    "schema": "qml-adaptive-specialization-decision-v1",
+    "policy": "experiments/genesis/policies/adaptive-specialization-v1.json",
+    "thresholds": {
+      "TITAN": "9/12",
+      "CHIMERA": "9/12",
+      "SCRIBE": "12/16",
+      "CONVERGENCE": "exploratory_non_trigger"
+    },
+    "trigger_representation": "int3-general",
+    "trigger_metric": {
+      "suite": "chimera-suite-v1",
+      "passed": 9,
+      "total": 12,
+      "threshold_met": true
+    },
+    "other_qualifiers": [],
+    "decision": "trigger_qmr275_latex",
+    "specialized_campaign": "prismatic-gemma-4-e2b-it-latex-v0124",
+    "specialized_calibration_corpus": "latex",
+    "specialized_outcome": {
+      "effective_bpp": 2.7500146471186557,
+      "bytes": 1597569409,
+      "sha256": "31319dfeacefba2e8ec2b9b6746b766c8cfdbd2531071f6efe2dc69420629ca8",
+      "titan": "0/12",
+      "chimera": "0/12",
+      "scribe": "0/16",
+      "convergence": "0/24",
+      "micro": "0/10",
+      "assessment": "Precision cliff collapse with severe 1024-token repetition degeneration; published explicitly labeled as negative scientific research evidence only."
+    }
+  },
+  "ctx8192_vram_preflight": {
+    "schema": "qml-ctx8192-vram-preflight-v1",
+    "model": "google/gemma-4-E2B-it",
+    "qml_version": "0.12.4",
+    "context_limit": 8192,
+    "kv_cache": "int8",
+    "checks": [
+      {
+        "representation": "int3-general",
+        "gpufull_ctx8192_admitted": true,
+        "tokens_per_second": 19.601453447773153,
+        "free_ram_gib": 18.68,
+        "error": null
+      },
+      {
+        "representation": "qmr-300-general",
+        "gpufull_ctx8192_admitted": true,
+        "tokens_per_second": 15.204211566603949,
+        "free_ram_gib": 18.7,
+        "error": null
+      },
+      {
+        "representation": "qmr-275-latex",
+        "gpufull_ctx8192_admitted": true,
+        "tokens_per_second": 12.18219693739569,
+        "free_ram_gib": 18.7,
+        "error": null
+      }
+    ]
+  },
+  "representations": [
+    {
+      "id": "int3-general",
+      "filename": "int3-general.qmf",
+      "bytes": 1889247236,
+      "sha256": "adc54ec3a34f2923c28f2b54e23ecbefa32a8efed1f2c193e0b9e8018cec49fa",
+      "effective_bpp": 3.2521013120053026,
+      "compression_ratio_vs_text_backbone_bf16": 4.919895927268675,
+      "compression_ratio_vs_full_multimodal_safetensors": 5.423513536372325,
+      "vram_weight_mib": 888.2102813720703,
+      "vram_weight_bytes_approx": 931355984,
+      "gpu_resident_ops": 277,
+      "cpu_fallback_ops": 0,
+      "integrity_verified_blobs": 1236,
+      "mean_rel_frobenius_error": 0.21540850338315004,
+      "ref_perplexity": 22750.85955475608,
+      "cand_perplexity": 14582.29174327988,
+      "perplexity_ratio": 0.6409556398598331,
+      "mean_logit_kl": 1.845500987707242,
+      "top1_agreement": 0.6079545454545454,
+      "final_layer_cosine": 0.994234877552861,
+      "composite_numerical_fidelity_pct": 80.39772727272727,
+      "eval_tok_per_sec": 17.081025162756937,
+      "generation_probe_tok_per_sec": 18.6532537336819,
+      "backend_primary": "gpu (GpuFull, int8 KV)",
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 8,
+          "total": 12,
+          "decode_tok_s": 32.03777852679626,
+          "ttft_ms": 1034.0060833333334,
+          "repetition_failures": 2,
+          "report_sha256": "9501ab9e58e29b30ac4da2d361e6ae73f86db325fc41035522fa4cd816bfd82d"
+        },
+        "chimera-suite-v1": {
+          "passed": 9,
+          "total": 12,
+          "decode_tok_s": 30.7039167351642,
+          "ttft_ms": 1021.244,
+          "repetition_failures": 0,
+          "report_sha256": "bc657ade90b1388c18bc382e5c5bbc4fc699f504414fa451b166848becb5a895"
+        },
+        "scribe-suite-v1": {
+          "passed": 0,
+          "total": 16,
+          "decode_tok_s": 28.142004691974297,
+          "ttft_ms": 2011.2633125,
+          "repetition_failures": 2,
+          "report_sha256": "c4c573f50f573c298390e6d662611ba4cea7429c0a689e3a32143543321b95cc"
+        },
+        "convergence-suite-v1": {
+          "passed": 3,
+          "total": 24,
+          "decode_tok_s": 27.014057408661927,
+          "ttft_ms": 2516.018375000001,
+          "repetition_failures": 2,
+          "report_sha256": "4f107f80652a0ca5632f01ebc0679aa88afb2ad6565ea0db22f83deb8c0b2f1d"
+        }
+      },
+      "micro_suite_v1": {
+        "passed": 9,
+        "total": 10,
+        "unscored": 2,
+        "min_free_ram_gib": 18.68
+      },
+      "reasoning_eval_8k_4k": {
+        "status": "completed",
+        "cases_completed": 12,
+        "cases_total": 12,
+        "incomplete_case_ids": [],
+        "strict_passed": 0,
+        "boxed_matches_expected": 0,
+        "completed_reasoning_channel": 1,
+        "max_tokens_capped": 11,
+        "repeated_line_flags": 8,
+        "mean_decode_tok_s": 17.696926266756304
+      }
+    },
+    {
+      "id": "qmr-300-general",
+      "filename": "qmr-300-general.qmf",
+      "bytes": 1742806511,
+      "sha256": "345e53086e7fc52acd9c0c9eaa91d0e5d4acfd26a44f0edf7e57e5bf04771124",
+      "effective_bpp": 3.000022036816405,
+      "compression_ratio_vs_text_backbone_bf16": 5.333294157058609,
+      "compression_ratio_vs_full_multimodal_safetensors": 5.879228642610918,
+      "vram_weight_mib": 748.5305023193359,
+      "vram_weight_bytes_approx": 784891120,
+      "gpu_resident_ops": 277,
+      "cpu_fallback_ops": 0,
+      "integrity_verified_blobs": 1231,
+      "mean_rel_frobenius_error": 0.2402377694710552,
+      "ref_perplexity": 22750.85955475608,
+      "cand_perplexity": 30344.78297543256,
+      "perplexity_ratio": 1.3337862203579454,
+      "mean_logit_kl": 1.9635070475845104,
+      "top1_agreement": 0.5625,
+      "final_layer_cosine": 0.9927686164473876,
+      "composite_numerical_fidelity_pct": 65.61226687743228,
+      "eval_tok_per_sec": 15.36035930952497,
+      "generation_probe_tok_per_sec": 17.328454795693187,
+      "backend_primary": "gpu (GpuFull, int8 KV)",
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 1,
+          "total": 12,
+          "decode_tok_s": 31.23725245340749,
+          "ttft_ms": 950.3405,
+          "repetition_failures": 4,
+          "report_sha256": "c83ea5232ba5727cb09ae51d6860d827ad6a158a41d771e44c0b3c2af186e6b1"
+        },
+        "chimera-suite-v1": {
+          "passed": 3,
+          "total": 12,
+          "decode_tok_s": 25.301373817493147,
+          "ttft_ms": 1168.4735833333334,
+          "repetition_failures": 4,
+          "report_sha256": "451c979b3936a90a271c56d20e89113d43586ea7042a535b5233f89d81f0eb5f"
+        },
+        "scribe-suite-v1": {
+          "passed": 0,
+          "total": 16,
+          "decode_tok_s": 26.25789027793039,
+          "ttft_ms": 2163.68,
+          "repetition_failures": 5,
+          "report_sha256": "013f4f5d5cfa1c603903f2896e67366d5cf3ff4fdde9e7af106800c9bc2c4236"
+        },
+        "convergence-suite-v1": {
+          "passed": 1,
+          "total": 24,
+          "decode_tok_s": 26.694883487052092,
+          "ttft_ms": 2724.7461666666672,
+          "repetition_failures": 1,
+          "report_sha256": "05efb2db8cdb800874d4ac43fdb4e3d7837674bcd7e03621c5efdf44d6502c0a"
+        }
+      },
+      "micro_suite_v1": {
+        "passed": 3,
+        "total": 10,
+        "unscored": 2,
+        "min_free_ram_gib": 18.83
+      },
+      "reasoning_eval_8k_4k": {
+        "status": "interrupted_by_host_bsod",
+        "cases_completed": 7,
+        "cases_total": 12,
+        "incomplete_case_ids": [
+          "R05",
+          "R06",
+          "R10",
+          "R11",
+          "R12"
+        ],
+        "strict_passed": 0,
+        "boxed_matches_expected": 0,
+        "completed_reasoning_channel": 0,
+        "max_tokens_capped": 7,
+        "repeated_line_flags": 5,
+        "mean_decode_tok_s": 15.264320689093337
+      }
+    },
+    {
+      "id": "qmr-275-latex",
+      "filename": "qmr-275-latex.qmf",
+      "bytes": 1597569409,
+      "sha256": "31319dfeacefba2e8ec2b9b6746b766c8cfdbd2531071f6efe2dc69420629ca8",
+      "effective_bpp": 2.7500146471186557,
+      "compression_ratio_vs_text_backbone_bf16": 5.818150829401616,
+      "compression_ratio_vs_full_multimodal_safetensors": 6.413716925397136,
+      "vram_weight_mib": 612.2687835693359,
+      "vram_weight_bytes_approx": 642010352,
+      "gpu_resident_ops": 277,
+      "cpu_fallback_ops": 0,
+      "integrity_verified_blobs": 1175,
+      "mean_rel_frobenius_error": 0.33842145935813517,
+      "ref_perplexity": 22750.859222665844,
+      "cand_perplexity": 12413.07942754324,
+      "perplexity_ratio": 0.545609258360517,
+      "mean_logit_kl": 2.8654505910617956,
+      "top1_agreement": 0.4886363636363637,
+      "final_layer_cosine": 0.996391056159387,
+      "composite_numerical_fidelity_pct": 74.43181818181819,
+      "eval_tok_per_sec": 37.45206136145733,
+      "generation_probe_tok_per_sec": 25.99536242734296,
+      "backend_primary": "gpu (GpuFull, int8 KV)",
+      "suites": {
+        "titan-suite-v1": {
+          "passed": 0,
+          "total": 12,
+          "decode_tok_s": 20.15929975401473,
+          "ttft_ms": 1182.6695,
+          "repetition_failures": 1,
+          "report_sha256": "9d2be841fb172af1c5e17495aeb991eda5eb4a08c71bf5632c0f3b9dd5726b2e"
+        },
+        "chimera-suite-v1": {
+          "passed": 0,
+          "total": 12,
+          "decode_tok_s": 20.306806097479456,
+          "ttft_ms": 1116.4550833333333,
+          "repetition_failures": 2,
+          "report_sha256": "cfc8e535e40835afcc41ee47e2fb659d7d529cfb5952e628d7645fbcd82b18b0"
+        },
+        "scribe-suite-v1": {
+          "passed": 0,
+          "total": 16,
+          "decode_tok_s": 23.099011153999797,
+          "ttft_ms": 1785.4760625,
+          "repetition_failures": 1,
+          "report_sha256": "57b2af7debede5a3733f54a4fd440b06da10bbe5248fa958e1fb28d0d5a7074f"
+        },
+        "convergence-suite-v1": {
+          "passed": 0,
+          "total": 24,
+          "decode_tok_s": 20.005454562601503,
+          "ttft_ms": 2708.932499999999,
+          "repetition_failures": 0,
+          "report_sha256": "d84286a960f4283e8c9a7371a24727a0820c72a6b403f6a3cef68d4c93db4ffb"
+        }
+      },
+      "micro_suite_v1": {
+        "passed": 0,
+        "total": 10,
+        "unscored": 2,
+        "min_free_ram_gib": 18.72
+      },
+      "reasoning_eval_8k_4k": {
+        "status": "not_executed_collapsed_on_all_standard_suites",
+        "cases_completed": 0,
+        "cases_total": 12,
+        "incomplete_case_ids": [
+          "R01",
+          "R02",
+          "R03",
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12"
+        ],
+        "strict_passed": null,
+        "boxed_matches_expected": null,
+        "completed_reasoning_channel": null,
+        "max_tokens_capped": null,
+        "repeated_line_flags": null,
+        "mean_decode_tok_s": null
+      }
+    }
+  ],
+  "hf_repo": "ShamelesAbyss/Gemma-4-E2B-it-QMF",
+  "collection_slug": "ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c",
+  "transient_windows_incidents": [
+    "int3_hadamard/convergence-suite-v1 run1 aborted at exit 0xc0000005 after case 23/24; recovered cleanly via campaign resume run2.",
+    "qmr-275/chimera-suite-v1 run1 exited 0xc0000005; recovered cleanly via campaign resume run2.",
+    "qmr-300-general reasoning R01 exited 0xc0000005 before succeeding cleanly on retry; R05/R06/R10 timed out at 300s (~14.3-14.9 tok/s near 296s) and Host BSOD halted re-execution before R05/R06/R10/R11/R12."
+  ],
+  "recorded_at": "2026-12-15T10:30:54.436287+00:00"
+}

@@ -1,13 +1,17 @@
 {
   "schema": "qml-bf16-memory-preflight-v1",
   "model": "google/gemma-4-E2B-it",
-  "safetensors_bytes": 10246621918,
-  "language_model_bytes": 9294899782,
-  "host_free_ram_bytes": 19018186752,
-  "safety_floor_bytes": 6442450944,
+  "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+  "source_safetensors_bytes": 10246621918,
+  "text_backbone_parameters": 4647449891,
+  "total_multimodal_parameters": 5123178979,
+  "host_safety_floor_bytes": 6442450944,
+  "vram_budget_bytes": 8335130624,
   "resident_bf16_vram_fits_8gb": false,
-  "resident_bf16_ram_headroom_bytes": 8771564834,
   "resident_bf16_admitted": false,
-  "decision": "Refuse resident BF16 GpuFull/inference (9.54 GiB total / 8.66 GiB text Safetensors exceeds 7.76 GiB RTX 4070 VRAM and leaves narrow host RAM margin once KV cache and runtime scratch are allocated under the 6 GiB safety floor); use bounded streaming_reference=true for exact BF16 reference logits/PPL/KL.",
-  "recorded_at": "2026-12-14T18:01:28-08:00"
+  "streaming_reference_reused": true,
+  "ref_logits_sha256": "81b6e23b53db3b9510840cd75fdde54dcfaca214fe37c8fd7e67775850c75c8b",
+  "cal_profile_general_sha256": "235539b523554ed190b36cba5c1f8e042741f4c2ac8e8318fa7720a28c2fa64c",
+  "decision": "Resident BF16 (9.54 GiB safetensors; ~8.66 GiB text-only BF16) exceeds 7.76 GiB GPU VRAM ceiling and safety floor headroom; reused verified bounded streaming BF16 reference logits (_ref_logits.qref) and calibrated GPTQ activations (_cal_profile.qcal).",
+  "recorded_at": "2026-12-15T10:30:54.434079+00:00"
 }

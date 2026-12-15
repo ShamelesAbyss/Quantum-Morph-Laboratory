@@ -22,9 +22,15 @@ Search is public, identifier-text search rather than semantic discovery. The cur
 
 ## Published Quantum Morph Laboratory Model Archives
 
-### Wave I | COGNITION (`v0.12.0` -> `v0.12.1 | RESONANCE`) — COMPLETE
+**Current Master Collection Inventory:** **16 repositories, 45 QMF files, `111,750,822,001` weight bytes** ([official collection](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)).
 
-**Current Collection Inventory:** **15 repositories, 42 QMF files, 106,521,198,845 weight bytes** ([official collection](https://huggingface.co/collections/ShamelesAbyss/quantum-morph-laboratory-6b15f26335f8a6a66b63fa0c)) · [Consolidated DeepSeek Family Study](research/COGNITION_DEEPSEEK_FAMILY.md).
+### Wave II | PRISMATIC (`v0.12.4 | TITANFORGE`) — Model 1 Emergency Closure
+
+- [`ShamelesAbyss/Gemma-4-E2B-it-QMF`](https://huggingface.co/ShamelesAbyss/Gemma-4-E2B-it-QMF) (pinned commit `e417e9f5274add12f0a5bc63ea800f1b084d577d`, Apache-2.0, `text_only` scope, `v0.12.4 | TITANFORGE`) — `int3-general.qmf` (`1,889,247,236` B, recommended), `qmr-300-general.qmf` (`1,742,806,511` B), and `qmr-275-latex.qmf` (`1,597,569,409` B, negative `0/64` collapse research evidence); all three verified via anonymous Hub API LFS SHA-256 + anonymous curl readbacks of `README.md` / `SHA256SUMS.txt`. Notice: `qmr-300-general` `8K/4K` extended reasoning closed partially (`7/12`) following a host Windows BSOD. See [`PRISMATIC_GEMMA4_E2B.md`](research/PRISMATIC_GEMMA4_E2B.md) and [`public-verification.json`](../experiments/prismatic/gemma-4-e2b-it/public-verification.json).
+
+### Wave I | COGNITION (`v0.12.0` -> `v0.12.1 | RESONANCE`) — COMPLETE (`15` Repos / `42` QMFs / `106,521,198,845` B Baseline)
+
+- Consolidated synthesis: [Consolidated DeepSeek Family Study](research/COGNITION_DEEPSEEK_FAMILY.md).
 
 - [`ShamelesAbyss/DeepSeek-R1-Distill-Qwen-14B-QMF`](https://huggingface.co/ShamelesAbyss/DeepSeek-R1-Distill-Qwen-14B-QMF) (pinned commit `589603ee54a47e1c3261824e6b4fbe5e7213ee6a`, MIT, `v0.12.1 | RESONANCE`) — `int3-general.qmf` (`6,003,510,565` B), `qmr-300-general.qmf` (`5,538,753,679` B); both passed full anonymous curl SHA-256 readbacks. See [`COGNITION_DEEPSEEK_R1_QWEN_14B.md`](research/COGNITION_DEEPSEEK_R1_QWEN_14B.md) and [`public-verification.json`](../experiments/cognition/deepseek-r1-qwen-14b/public-verification.json).
 - [`ShamelesAbyss/DeepSeek-R1-0528-Qwen3-8B-QMF`](https://huggingface.co/ShamelesAbyss/DeepSeek-R1-0528-Qwen3-8B-QMF) (pinned commit `4298dcf16323f7d40fe807113ab6362eb72497df`, MIT, `v0.12.1 | RESONANCE`, YaRN) — `int3-general.qmf` (`3,328,710,471` B), `qmr-300-general.qmf` (`3,071,507,204` B); both passed full anonymous curl SHA-256 readbacks. See [`COGNITION_DEEPSEEK_R1_0528_QWEN3_8B.md`](research/COGNITION_DEEPSEEK_R1_0528_QWEN3_8B.md) and [`public-verification.json`](../experiments/cognition/deepseek-r1-0528-qwen3-8b/public-verification.json).

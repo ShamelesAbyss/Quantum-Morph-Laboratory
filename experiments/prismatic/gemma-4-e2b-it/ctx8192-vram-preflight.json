@@ -1,0 +1,30 @@
+{
+  "schema": "qml-ctx8192-vram-preflight-v1",
+  "model": "google/gemma-4-E2B-it",
+  "qml_version": "0.12.4",
+  "context_limit": 8192,
+  "kv_cache": "int8",
+  "checks": [
+    {
+      "representation": "int3-general",
+      "gpufull_ctx8192_admitted": true,
+      "tokens_per_second": 19.601453447773153,
+      "free_ram_gib": 18.68,
+      "error": null
+    },
+    {
+      "representation": "qmr-300-general",
+      "gpufull_ctx8192_admitted": true,
+      "tokens_per_second": 15.204211566603949,
+      "free_ram_gib": 18.7,
+      "error": null
+    },
+    {
+      "representation": "qmr-275-latex",
+      "gpufull_ctx8192_admitted": true,
+      "tokens_per_second": 12.18219693739569,
+      "free_ram_gib": 18.7,
+      "error": null
+    }
+  ]
+}

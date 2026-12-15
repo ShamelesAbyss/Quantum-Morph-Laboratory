@@ -1,0 +1,32 @@
+{
+  "schema": "qml-adaptive-specialization-decision-v1",
+  "policy": "experiments/genesis/policies/adaptive-specialization-v1.json",
+  "thresholds": {
+    "TITAN": "9/12",
+    "CHIMERA": "9/12",
+    "SCRIBE": "12/16",
+    "CONVERGENCE": "exploratory_non_trigger"
+  },
+  "trigger_representation": "int3-general",
+  "trigger_metric": {
+    "suite": "chimera-suite-v1",
+    "passed": 9,
+    "total": 12,
+    "threshold_met": true
+  },
+  "other_qualifiers": [],
+  "decision": "trigger_qmr275_latex",
+  "specialized_campaign": "prismatic-gemma-4-e2b-it-latex-v0124",
+  "specialized_calibration_corpus": "latex",
+  "specialized_outcome": {
+    "effective_bpp": 2.7500146471186557,
+    "bytes": 1597569409,
+    "sha256": "31319dfeacefba2e8ec2b9b6746b766c8cfdbd2531071f6efe2dc69420629ca8",
+    "titan": "0/12",
+    "chimera": "0/12",
+    "scribe": "0/16",
+    "convergence": "0/24",
+    "micro": "0/10",
+    "assessment": "Precision cliff collapse with severe 1024-token repetition degeneration; published explicitly labeled as negative scientific research evidence only."
+  }
+}

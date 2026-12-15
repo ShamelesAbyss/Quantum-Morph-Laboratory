@@ -1,0 +1,24 @@
+{
+  "schema": "qml-prismatic-platform-provenance-v1",
+  "wave": "PROJECT CONVERGENCE Wave II | PRISMATIC",
+  "model_index": 1,
+  "model": "google/gemma-4-E2B-it",
+  "revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+  "license": "apache-2.0",
+  "model_scope": "text_only",
+  "excluded_multimodal_scopes": [
+    "model.vision_tower",
+    "model.audio_tower",
+    "embed_vision",
+    "embed_audio"
+  ],
+  "qml_version": "0.12.4",
+  "release_codename": "TITANFORGE",
+  "release_tag": "v0.12.4",
+  "source_commit": "c11ff33f0558294c881795808e1c806f98564bae",
+  "portable_zip_sha256": "bf1e7bca4b833b1ef8b737ffc65fcd71079662c281514ef928ea93ffcc98b96d",
+  "executable_sha256": "6a8f3d0e16fb504b47560c6701ef131e63e17d956b28e06227bb39647a4c8c90",
+  "previous_halted_platform": "v0.12.3 | KEYSTONE (blocked at embed_tokens_per_layer.weight [262144, 8960]; preserved untouched in BLOCKER_REPORT.json)",
+  "emergency_closure": true,
+  "emergency_closure_reason": "Windows BSOD interrupted qmr-300-general extended reasoning R11-R12 (and queued R05/R06/R10 timeouts); closed safely without additional runs or local deletions."
+}

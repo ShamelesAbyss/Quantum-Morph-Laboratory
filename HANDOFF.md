@@ -1,3 +1,22 @@
+## WAVE II | PRISMATIC Model 1 (`google/gemma-4-E2B-it`) — EMERGENCY CLOSURE (2026-12-15)
+
+- **Trigger:** Host PC suffered an unexpected Windows BSOD while executing the remaining `qmr-300-general` extended reasoning cases (`R05, R06, R10, R11, R12`) under frozen `v0.12.4 | TITANFORGE`. Per **EMERGENCY PRISMATIC CLOSURE**, all further evaluations, compression, builds/releases, and destructive cleanups were halted immediately.
+- **Frozen Platform (`v0.12.4 | TITANFORGE`):** `D:\QML-GENESIS\tools\v0.12.4\portable\qml.exe` (SHA-256 `6a8f3d0e16fb504b47560c6701ef131e63e17d956b28e06227bb39647a4c8c90`, commit `c11ff33f0558294c881795808e1c806f98564bae`).
+- **Published Hugging Face Bundle:** [`ShamelesAbyss/Gemma-4-E2B-it-QMF`](https://huggingface.co/ShamelesAbyss/Gemma-4-E2B-it-QMF) at pinned commit **`e417e9f5274add12f0a5bc63ea800f1b084d577d`** (`apache-2.0`, `library_name: quantum-morph-laboratory`, `text_only` scope). Official collection reconciled to **16 repositories, 45 QMF artifacts, `111,750,822,001` weight bytes**:
+  1. `int3-general.qmf` (`1,889,247,236` B, SHA-256 `adc54ec3a34f2923c28f2b54e23ecbefa32a8efed1f2c193e0b9e8018cec49fa`, `3.2521` bpp, `888.2 MiB` VRAM, **Recommended** — `TITAN 8/12`, `CHIMERA 9/12`, `SCRIBE 0/16`, `CONVERGENCE 3/24`, `MICRO 9/10`, Reasoning `12/12` done / `0/12` strict).
+  2. `qmr-300-general.qmf` (`1,742,806,511` B, SHA-256 `345e53086e7fc52acd9c0c9eaa91d0e5d4acfd26a44f0edf7e57e5bf04771124`, `3.0000` bpp, `748.5 MiB` VRAM — `TITAN 1/12`, `CHIMERA 3/12`, `SCRIBE 0/16`, `CONVERGENCE 1/24`, `MICRO 3/10`, Reasoning **`7/12` completed pre-BSOD**, `R05, R06, R10, R11, R12` incomplete).
+  3. `qmr-275-latex.qmf` (`1,597,569,409` B, SHA-256 `31319dfeacefba2e8ec2b9b6746b766c8cfdbd2531071f6efe2dc69420629ca8`, `2.7500` bpp, `612.3 MiB` VRAM — **negative research evidence**, `0/64` + `0/10 MICRO` repetition collapse).
+- **Preserved Local Artifacts (NO Destructive Cleanup Performed):**
+  - Source weights & configs: `D:\QML-GENESIS\source-models\prismatic\gemma-4-E2B-it\`
+  - Canonical `v0.12.4` campaigns: `D:\QML-GENESIS\compressed-artifacts\prismatic\prismatic-gemma-4-e2b-it-titanforge-v0124\` & `prismatic-gemma-4-e2b-it-latex-v0124\`
+  - Preserved KEYSTONE `v0.12.3` blocker & caches: `D:\QML-GENESIS\compressed-artifacts\prismatic\prismatic-gemma-4-e2b-it-general-1797300175\`
+  - Partial reasoning evidence: `D:\QML-GENESIS\benchmark-evidence\prismatic\gemma-4-e2b-it\reasoning\` (`int3-general` `R01–R12`; `qmr-300-general` `R01–R04, R07–R09`)
+  - MICRO evidence: `D:\QML-GENESIS\benchmark-evidence\prismatic\gemma-4-e2b-it\micro\`
+  - Staging bundle & scripts: `D:\QML-GENESIS\publication-staging\prismatic-gemma-4-e2b-it-v0124\` & `D:\QML-GENESIS\scratch\prismatic\run_prismatic_reasoning.py`
+  - Repo evidence: [`experiments/prismatic/gemma-4-e2b-it/`](experiments/prismatic/gemma-4-e2b-it/FINAL_RESULTS.json) & [`docs/research/PRISMATIC_GEMMA4_E2B.md`](docs/research/PRISMATIC_GEMMA4_E2B.md).
+- **Resuming Later in Codex (if desired):** Execute `python -u D:\QML-GENESIS\scratch\prismatic\run_prismatic_reasoning.py` (automatically reuses all completed `int3-general` and `7/12` `qmr-300-general` cases and finishes `R05, R06, R10, R11, R12` under a `420s` per-case timeout), then rerun `harvest_and_stage_emergency.py` / sync repo. Do NOT start `E4B-it` or `12B-it` without explicit owner authorization.
+- **LUMINA Pass-1 / Vulkan Notes:** Unify `profile_tensor_for_resonance_chunked` into one shared row-chunked scan (`~8–10×` speedup for large PLE tables) and investigate transient Vulkan `0xc0000005` process exits between sequential GPU subprocesses.
+
 ## v0.12.4 | TITANFORGE — KEYSTONE Blockers Remediated & Qualified (2026-12-15)
 
 - **Active Release Remediation (`v0.12.4 | TITANFORGE`):** Resolved all engineering blockers encountered on frozen `v0.12.3 | KEYSTONE` during `google/gemma-4-E2B-it`:

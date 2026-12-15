@@ -60,8 +60,9 @@ CONTINUUM supersedes earlier authorization limits for continued correctness and 
 ## TITANFORGE & KEYSTONE distribution and ecosystem
 
 - [v0.12.4 | TITANFORGE](docs/releases/v0.12.4.md): bounded-memory row-chunked compression (`embed_tokens_per_layer`), `--scope text-only` isolation, segmented WGPU storage buffers, and upstream Gemma 4 multi-EOS / `<|channel>thought` reasoning compliance.
+- **Wave II | PRISMATIC Model 1 (`google/gemma-4-E2B-it` Emergency Closure, 2026-12-15):** Executed `int3-general.qmf` (`8/12` TITAN, `9/12` CHIMERA, `9/10` MICRO), `qmr-300-general.qmf` (`1/12` TITAN, `3/12` CHIMERA, `3/10` MICRO), and Adaptive-Specialization-triggered `qmr-275-latex.qmf` (`0/64` + `0/10 MICRO` repetition collapse) `100%` GPU-resident (`277/0`, INT8 KV), published all three to [`ShamelesAbyss/Gemma-4-E2B-it-QMF`](https://huggingface.co/ShamelesAbyss/Gemma-4-E2B-it-QMF) (`e417e9f5274add12f0a5bc63ea800f1b084d577d`, `16` repos / `45` QMFs / `111,750,822,001` B), recorded partial `8K/4K` reasoning (`12/12` `int3`, `7/12` `qmr-300` prior to host BSOD), preserved all local checkpoints without cleanup, and paused before `E4B-it` / `12B-it` (see [`PRISMATIC_GEMMA4_E2B.md`](docs/research/PRISMATIC_GEMMA4_E2B.md)).
 - [v0.12.3 | KEYSTONE](docs/releases/v0.12.3.md): portable Linux packaging, pinned Hub loading, target-specific notices/SBOMs, and release validation.
-- The Hugging Face registry contribution is separate from the application release and remains subject to upstream acceptance.
+- Hugging Face library registration (`library_name: quantum-morph-laboratory`) is merged and live on [`ShamelesAbyss/Gemma-4-E2B-it-QMF`](https://huggingface.co/ShamelesAbyss/Gemma-4-E2B-it-QMF).
 
 ## PROJECT CONVERGENCE (`v0.12.0` → `v0.12.2 | REFRACTION`) — Cross-Architecture Expansion
 

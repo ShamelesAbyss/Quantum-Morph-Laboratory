@@ -1,0 +1,22 @@
+[
+  {
+    "label": "QMR-275_GPTQ",
+    "target_bpp": 2.75,
+    "complete_qmf_bytes": 1597569409,
+    "complete_qmf_bpp": 2.7500146471186557,
+    "vram_weight_mib": 612.2687835693359,
+    "gpu_resident_ops": 277,
+    "cpu_fallback_ops": 0,
+    "eval_tok_per_sec": 37.45206136145733,
+    "generation_tok_per_sec": 25.99536242734296,
+    "ref_perplexity": 22750.859222665844,
+    "cand_perplexity": 12413.07942754324,
+    "perplexity_ratio": 0.545609258360517,
+    "mean_logit_kl": 2.8654505910617956,
+    "top1_agreement": 0.48863636363636365,
+    "final_layer_cosine": 0.996391056159387,
+    "composite_numerical_fidelity_pct": 74.43181818181819,
+    "catastrophic_failure": false,
+    "sample_output": "This is a concise assistant. The binary search. The binary search. The binary search"
+  }
+]

@@ -17,7 +17,7 @@
   <img src="assets/badges/research.svg" alt="Experimental Research"/>
   <a href="LICENSE"><img src="assets/badges/license-mit.svg" alt="MIT License"/></a>
   <img src="assets/badges/platforms.svg" alt="Windows and Linux x64"/>
-  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="42 Verified QMF Models on Hugging Face"/></a>
+  <a href="docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives"><img src="assets/badges/huggingface.svg" alt="45 Verified QMF Models on Hugging Face"/></a>
 </p>
 
 <p>
@@ -51,11 +51,12 @@ Compiled executables, portable packages, source archives, release notes and SHA-
 | Distribution Channel | Contents | Where to Inspect |
 |---|---|---|
 | **Native Desktop & CLI (`v0.12.4`)** | Standalone Windows `.exe`, Windows portable `.zip`, Linux `.tar.gz`, source archive, manifest & checksums | [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases) · [v0.12.4 Release Notes](docs/releases/v0.12.4.md) |
-| **Hugging Face QMF Collection (`42` Artifacts)** | Verified `24B`, `14B`, DeepSeek `14B` / `0528-Qwen3-8B` / `Llama-8B` / `Qwen-7B` / `Qwen-1.5B` (`MIT`), `7B`, `1.5B`, SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
+| **Hugging Face QMF Collection (`45` Artifacts)** | Verified Gemma 4 `E2B-it` (`Apache-2.0`, `text_only`), `24B`, `14B`, DeepSeek `14B` / `0528-Qwen3-8B` / `Llama-8B` / `Qwen-7B` / `Qwen-1.5B` (`MIT`), `7B`, `1.5B`, SmolLM2 `135M` / `360M` / `1.7B` (`Apache-2.0`), plus Liquid Hybrid/MoE `8B-A1B`, `1.7B`, `350M` (`LFM Open License v1.0`) QMF-v1 bundles | [HF Catalog & Collection Links](docs/QSYNAPSE_HF_DISCOVERY.md#published-quantum-morph-laboratory-model-archives) · [CHIMERA Manifest](experiments/chimera-archival-manifest.json) |
 
 - `ShamelesAbyss/Qwen2.5-Coder-1.5B-Instruct-QMF` *(Apache-2.0)* — four validated representations, 2,267,942,817 bytes; see the GENESIS table below.
 
 **Published Hugging Face Repositories (`Quantum Morph Laboratory` Collection):**
+- `ShamelesAbyss/Gemma-4-E2B-it-QMF` *(Apache-2.0, `text_only`)* — `int3-general.qmf` (`1.76 GiB`, recommended), `qmr-300-general.qmf` (`1.62 GiB`), `qmr-275-latex.qmf` (`1.49 GiB`, `0/64` collapse negative evidence); [PRISMATIC E2B-it report](docs/research/PRISMATIC_GEMMA4_E2B.md) · [FINAL_RESULTS.json](experiments/prismatic/gemma-4-e2b-it/FINAL_RESULTS.json).
 - `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-14B-QMF` *(MIT)* — `int3-general.qmf` (`5.59 GiB`), `qmr-300-general.qmf` (`5.16 GiB`); [COGNITION Model 5 report](docs/research/COGNITION_DEEPSEEK_R1_QWEN_14B.md) · [Family Study](docs/research/COGNITION_DEEPSEEK_FAMILY.md).
 - `ShamelesAbyss/DeepSeek-R1-0528-Qwen3-8B-QMF` *(MIT)* — `int3-general.qmf` (`3.10 GiB`), `qmr-300-general.qmf` (`2.86 GiB`); [COGNITION Model 4 report](docs/research/COGNITION_DEEPSEEK_R1_0528_QWEN3_8B.md).
 - `ShamelesAbyss/DeepSeek-R1-Distill-Llama-8B-QMF` *(MIT)* — `int3-general.qmf` (`3.04 GiB`), `qmr-300-general.qmf` (`2.80 GiB`); [COGNITION Model 3 report](docs/research/COGNITION_DEEPSEEK_R1_LLAMA_8B.md).
@@ -88,6 +89,18 @@ Under [AGENTS.md](AGENTS.md), **`INT3` (`int3_hadamard`)** serves as QML's singl
 <p align="center"><img src="assets/brand/qml-divider.svg" alt="" width="100%"/></p>
 
 ## Scientific Highlights
+
+### Wave II | PRISMATIC — `google/gemma-4-E2B-it` (`text_only`, `v0.12.4 | TITANFORGE`, 2026-12-15 Emergency Closure)
+
+Following `v0.12.4 | TITANFORGE` remediation of `[262144, 8960]` PLE row-chunked compression, multimodal scoping, segmented WGPU storage buffers, multi-EOS `[1, 106, 50]`, and `<|channel>thought` alignment, `google/gemma-4-E2B-it` (`4,647,449,891` text-backbone params) ran **100% GPU-resident (`277` GPU / `0` CPU ops, INT8 KV, `888.2–612.3 MiB` weight VRAM + CPU PLE)** across all 64 core tasks (`TITAN`, `CHIMERA`, `SCRIBE`, `CONVERGENCE`) + `MICRO` + `ctx=8192` preflight:
+
+| Variant | Complete QMF Bytes | BPP | VRAM Weights | TITAN `/12` | CHIMERA `/12` | SCRIBE `/16` | CONVERGENCE `/24` | MICRO `/10` | `8K/4K` Reasoning (`--think`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`int3-general`** *(rec.)* | `1,889,247,236` | `3.2521` | `888.2 MiB` | **`8`** (`32.0 tok/s`) | **`9`** *(LaTeX trigger)* | `0` | **`3`** | **`9`** | `12/12` done: `0/12` strict (`11` capped) |
+| `qmr-300-general` | `1,742,806,511` | `3.0000` | `748.5 MiB` | `1` (`31.2 tok/s`) | `3` | `0` | `1` | `3` | `7/12` done pre-BSOD (`0/7` strict; `R05,R06,R10-12` inc.) |
+| `qmr-275-latex` *(collapse)* | `1,597,569,409` | `2.7500` | `612.3 MiB` | `0` *(collapse)* | `0` | `0` | `0` | `0` | *Skipped (`0/64` collapse negative evidence)* |
+
+- **Collection Reconciled:** **16 repositories, 45 QMF artifacts, `111,750,822,001` weight bytes** (`ShamelesAbyss/Gemma-4-E2B-it-QMF` @ `e417e9f5274add12f0a5bc63ea800f1b084d577d`, `library_name: quantum-morph-laboratory`). Paused strictly before `E4B-it` / `12B-it`; full archive in [`PRISMATIC_GEMMA4_E2B.md`](docs/research/PRISMATIC_GEMMA4_E2B.md).
 
 ### Wave I | COGNITION — Consolidated DeepSeek Family Study (`1.5B` → `14B`, 2026-12-14, COMPLETE)
 

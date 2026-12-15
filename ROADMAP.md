@@ -57,10 +57,10 @@ CONTINUUM supersedes earlier authorization limits for continued correctness and 
 
 ---
 
-## PROJECT CONVERGENCE (`v0.12.0` → `v0.12.1 | RESONANCE`) — Cross-Architecture Expansion
+## PROJECT CONVERGENCE (`v0.12.0` → `v0.12.2 | REFRACTION`) — Cross-Architecture Expansion
 
-- **Delivered in `v0.12.0 | CONVERGENCE` & `v0.12.1 | RESONANCE`:**
-  - Native **Gemma 4** admission, tokenizer/chat formatting, PLE, KV sharing, `k_eq_v`, proportional RoPE, and `26B-A4B` dense+fused-3D MoE runtime across CPU, INT8 KV, `GpuHybrid`, and streaming calibration (`docs/GEMMA4_ARCHITECTURE.md`).
+- **Delivered in `v0.12.0 | CONVERGENCE`, `v0.12.1 | RESONANCE`, & `v0.12.2 | REFRACTION`:**
+  - Native **Gemma 4** admission, tokenizer/chat formatting, PLE, KV sharing, `k_eq_v`, proportional RoPE, and `26B-A4B` dense+fused-3D MoE runtime across CPU, INT8 KV, `GpuHybrid`, streaming calibration, and (`v0.12.2 | REFRACTION`) native single-submission **`GpuFull`** (`head_dim <= 512`, `Fp32`/`Int8` KV) for dense/PLE/KV-shared architectures (`docs/GEMMA4_ARCHITECTURE.md`, `docs/releases/v0.12.2.md`).
   - Native **Llama 3** & **YaRN** RoPE scaling (`v0.12.1 | RESONANCE`) across CPU, `GpuHybrid`, streaming BF16 reference/calibration, and `GpuFull` (`Fp32`/`Int8` KV), unblocking Models 3–4 (`docs/releases/v0.12.1.md`).
   - **Mathematical Evolution:** Block-Hessian quadratic distortion (`hessian_quadratic_rel_error`), Hessian-weighted `MAP-B` screening, condition-aware GPTQ shrinkage damping, and Gemma 4 PLE role protections (`docs/research/CONVERGENCE_MATHEMATICS.md`).
   - **Frozen `convergence-suite-v1` (24 Tasks / 8 Categories):** Deterministic cross-domain benchmark integrated into CLI, `qml-campaign`, and Q-Synapse/Desktop campaign selectors (`74` total tasks across 5 suites).

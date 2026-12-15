@@ -1,11 +1,13 @@
 //! Full GPU-Resident Transformer Compute Engine (`qml-hardware::gpu_full`).
 //!
-//! Executes an entire decoder-only transformer forward step — RMSNorm, optional
-//! Qwen2 Q/K/V biases, RoPE, persistent VRAM KV-cache (FP32 or INT8-compressed),
-//! Grouped-Query Attention, SwiGLU MLP, residual connections, GPU blockwise
-//! Fast Walsh–Hadamard pre-rotation, and direct compressed matvecs — inside a
-//! **SINGLE `wgpu::CommandEncoder` submission per token** with zero intermediate
-//! CPU↔GPU readbacks.
+//! Executes an entire decoder-only or Gemma 4 dense/PLE/KV-shared transformer
+//! forward step — RMSNorm, optional biases, standard/proportional/YaRN RoPE,
+//! persistent VRAM KV-cache (FP32 or INT8-compressed, with KV sharing &
+//! sliding-window attention), Grouped-Query Attention, SwiGLU / GeGLU-tanh MLP,
+//! 4-norm sandwich paths, Per-Layer Embeddings (PLE), layer scalars, residual
+//! connections, GPU blockwise Fast Walsh–Hadamard pre-rotation, and direct
+//! compressed matvecs — inside a **SINGLE `wgpu::CommandEncoder` submission per
+//! token** with zero intermediate CPU↔GPU readbacks.
 
 use crate::{GpuComputeError, PersistentGpuMatrix, WgpuMatvecEngine};
 use qml_quant::hadamard_signs;
@@ -32,15 +34,28 @@ struct HadamardParams {
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct StepParams {
+struct TokenStepParams {
     pos: u32,
     seq_len: u32,
+    _pad0: u32,
+    _pad1: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct LayerAttnParams {
     num_heads: u32,
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
+    rotary_pairs: u32,
+    sliding_window: u32,
+    attn_scale: f32,
     rope_attention_factor: f32,
-    inv_sqrt_head_dim: f32,
+    kv_shared: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 }
 
 #[repr(C)]
@@ -50,6 +65,24 @@ struct VecLenParams {
     _pad0: u32,
     _pad1: u32,
     _pad2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SliceOpParams {
+    len: u32,
+    offset: u32,
+    _pad0: u32,
+    _pad1: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct ScaleOpParams {
+    len: u32,
+    scale: f32,
+    _pad0: u32,
+    _pad1: u32,
 }
 
 /// WGSL RMSNorm: single workgroup computes exact mean-square in shared memory, then scales by weight.
@@ -286,63 +319,82 @@ fn main(
 "#;
 
 /// WGSL in-place RoPE on Q and K heads + write K and V into persistent VRAM KV-cache at `pos`.
+/// Supports proportional RoPE (`rotary_pairs <= head_dim / 2`) and KV-shared consumer layers (`kv_shared != 0`).
 const ROPE_AND_KV_APPEND_WGSL: &str = r#"
-struct StepParams {
+struct TokenStepParams {
     pos: u32,
     seq_len: u32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+struct LayerAttnParams {
     num_heads: u32,
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
+    rotary_pairs: u32,
+    sliding_window: u32,
+    attn_scale: f32,
     rope_attention_factor: f32,
-    inv_sqrt_head_dim: f32,
+    kv_shared: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
-@group(0) @binding(0) var<uniform> sp: StepParams;
-@group(0) @binding(1) var<storage, read_write> q_buf: array<f32>;
-@group(0) @binding(2) var<storage, read_write> k_buf: array<f32>;
-@group(0) @binding(3) var<storage, read> v_buf: array<f32>;
-@group(0) @binding(4) var<storage, read_write> kv_k: array<f32>;
-@group(0) @binding(5) var<storage, read_write> kv_v: array<f32>;
-@group(0) @binding(6) var<storage, read> rope_inv_freq: array<f32>;
+@group(0) @binding(0) var<uniform> sp: TokenStepParams;
+@group(0) @binding(1) var<uniform> lp: LayerAttnParams;
+@group(0) @binding(2) var<storage, read_write> q_buf: array<f32>;
+@group(0) @binding(3) var<storage, read_write> k_buf: array<f32>;
+@group(0) @binding(4) var<storage, read> v_buf: array<f32>;
+@group(0) @binding(5) var<storage, read_write> kv_k: array<f32>;
+@group(0) @binding(6) var<storage, read_write> kv_v: array<f32>;
+@group(0) @binding(7) var<storage, read> rope_inv_freq: array<f32>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let half = sp.head_dim >> 1u;
-    let total_q_pairs = sp.num_heads * half;
-    let total_k_pairs = sp.num_kv_heads * half;
+    let half = lp.head_dim >> 1u;
+    let total_q_pairs = lp.num_heads * half;
+    let total_k_pairs = lp.num_kv_heads * half;
     let idx = gid.x;
 
     // 1. Apply RoPE to Q
     if (idx < total_q_pairs) {
         let h = idx / half;
         let i = idx % half;
-        let angle = f32(sp.pos) * rope_inv_freq[i];
-        let c = cos(angle) * sp.rope_attention_factor;
-        let s = sin(angle) * sp.rope_attention_factor;
-        let off = h * sp.head_dim;
-        let x0 = q_buf[off + i];
-        let x1 = q_buf[off + i + half];
-        q_buf[off + i] = x0 * c - x1 * s;
-        q_buf[off + i + half] = x0 * s + x1 * c;
+        if (i < lp.rotary_pairs) {
+            let angle = f32(sp.pos) * rope_inv_freq[i];
+            let c = cos(angle) * lp.rope_attention_factor;
+            let s = sin(angle) * lp.rope_attention_factor;
+            let off = h * lp.head_dim;
+            let x0 = q_buf[off + i];
+            let x1 = q_buf[off + i + half];
+            q_buf[off + i] = x0 * c - x1 * s;
+            q_buf[off + i + half] = x0 * s + x1 * c;
+        }
     }
 
-    // 2. Apply RoPE to K and write both rotated K and V into persistent KV-cache slot `sp.pos`
-    if (idx < total_k_pairs) {
+    // 2. Apply RoPE to K and write both K and V into persistent KV-cache slot `sp.pos`
+    if (lp.kv_shared == 0u && idx < total_k_pairs) {
         let kh = idx / half;
         let i = idx % half;
-        let angle = f32(sp.pos) * rope_inv_freq[i];
-        let c = cos(angle) * sp.rope_attention_factor;
-        let s = sin(angle) * sp.rope_attention_factor;
-        let off = kh * sp.head_dim;
+        let off = kh * lp.head_dim;
         let x0 = k_buf[off + i];
         let x1 = k_buf[off + i + half];
-        let r0 = x0 * c - x1 * s;
-        let r1 = x0 * s + x1 * c;
-        k_buf[off + i] = r0;
-        k_buf[off + i + half] = r1;
+        var r0 = x0;
+        var r1 = x1;
+        if (i < lp.rotary_pairs) {
+            let angle = f32(sp.pos) * rope_inv_freq[i];
+            let c = cos(angle) * lp.rope_attention_factor;
+            let s = sin(angle) * lp.rope_attention_factor;
+            r0 = x0 * c - x1 * s;
+            r1 = x0 * s + x1 * c;
+            k_buf[off + i] = r0;
+            k_buf[off + i + half] = r1;
+        }
 
-        let cache_base = sp.pos * sp.kv_dim + off;
+        let cache_base = sp.pos * lp.kv_dim + off;
         kv_k[cache_base + i] = r0;
         kv_k[cache_base + i + half] = r1;
         kv_v[cache_base + i] = v_buf[off + i];
@@ -351,25 +403,37 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
-/// WGSL Grouped-Query Attention (causal, numerically stable online softmax across arbitrary seq_len).
+/// WGSL Grouped-Query Attention (causal or sliding-window, online softmax across arbitrary seq_len, `head_dim <= 512`).
 /// 1 workgroup per query head `h` (`@workgroup_size(64)`).
 const GQA_ATTN_WGSL: &str = r#"
-struct StepParams {
+struct TokenStepParams {
     pos: u32,
     seq_len: u32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+struct LayerAttnParams {
     num_heads: u32,
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
+    rotary_pairs: u32,
+    sliding_window: u32,
+    attn_scale: f32,
     rope_attention_factor: f32,
-    inv_sqrt_head_dim: f32,
+    kv_shared: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
-@group(0) @binding(0) var<uniform> sp: StepParams;
-@group(0) @binding(1) var<storage, read> q_buf: array<f32>;
-@group(0) @binding(2) var<storage, read> kv_k: array<f32>;
-@group(0) @binding(3) var<storage, read> kv_v: array<f32>;
-@group(0) @binding(4) var<storage, read_write> attn_out: array<f32>;
+@group(0) @binding(0) var<uniform> sp: TokenStepParams;
+@group(0) @binding(1) var<uniform> lp: LayerAttnParams;
+@group(0) @binding(2) var<storage, read> q_buf: array<f32>;
+@group(0) @binding(3) var<storage, read> kv_k: array<f32>;
+@group(0) @binding(4) var<storage, read> kv_v: array<f32>;
+@group(0) @binding(5) var<storage, read_write> attn_out: array<f32>;
 
 var<workgroup> sh_dot: array<f32, 64>;
 var<workgroup> sh_prob: f32;
@@ -381,29 +445,38 @@ fn main(
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
     let h = wid.x;
-    if (h >= sp.num_heads) {
+    if (h >= lp.num_heads) {
         return;
     }
     let tid = lid.x;
-    let kv_groups = sp.num_heads / sp.num_kv_heads;
+    let kv_groups = lp.num_heads / lp.num_kv_heads;
     let kv_h = h / kv_groups;
-    let q_off = h * sp.head_dim;
-    let kv_off = kv_h * sp.head_dim;
+    let q_off = h * lp.head_dim;
+    let kv_off = kv_h * lp.head_dim;
 
-    // Each thread accumulates output elements `d = tid, tid + 64, ...` (up to head_dim <= 256 -> 4 regs).
+    // Each thread accumulates output elements `d = tid, tid + 64, ...` (up to head_dim <= 512 -> 8 regs).
     var acc0: f32 = 0.0;
     var acc1: f32 = 0.0;
     var acc2: f32 = 0.0;
     var acc3: f32 = 0.0;
+    var acc4: f32 = 0.0;
+    var acc5: f32 = 0.0;
+    var acc6: f32 = 0.0;
+    var acc7: f32 = 0.0;
 
     var running_max: f32 = -1e30;
     var running_sum: f32 = 0.0;
 
-    for (var t: u32 = 0u; t < sp.seq_len; t = t + 1u) {
-        let k_base = t * sp.kv_dim + kv_off;
+    var t_start: u32 = 0u;
+    if (lp.sliding_window > 0u && sp.seq_len > lp.sliding_window) {
+        t_start = sp.seq_len - lp.sliding_window;
+    }
+
+    for (var t: u32 = t_start; t < sp.seq_len; t = t + 1u) {
+        let k_base = t * lp.kv_dim + kv_off;
         var part: f32 = 0.0;
         var d = tid;
-        while (d < sp.head_dim) {
+        while (d < lp.head_dim) {
             part = part + q_buf[q_off + d] * kv_k[k_base + d];
             d = d + 64u;
         }
@@ -420,7 +493,7 @@ fn main(
         }
 
         if (tid == 0u) {
-            let score = sh_dot[0] * sp.inv_sqrt_head_dim;
+            let score = sh_dot[0] * lp.attn_scale;
             let new_max = max(running_max, score);
             let alpha = exp(running_max - new_max);
             let p = exp(score - new_max);
@@ -433,18 +506,30 @@ fn main(
 
         let alpha = sh_alpha;
         let p = sh_prob;
-        let v_base = t * sp.kv_dim + kv_off;
-        if (tid < sp.head_dim) {
+        let v_base = t * lp.kv_dim + kv_off;
+        if (tid < lp.head_dim) {
             acc0 = acc0 * alpha + p * kv_v[v_base + tid];
         }
-        if (tid + 64u < sp.head_dim) {
+        if (tid + 64u < lp.head_dim) {
             acc1 = acc1 * alpha + p * kv_v[v_base + tid + 64u];
         }
-        if (tid + 128u < sp.head_dim) {
+        if (tid + 128u < lp.head_dim) {
             acc2 = acc2 * alpha + p * kv_v[v_base + tid + 128u];
         }
-        if (tid + 192u < sp.head_dim) {
+        if (tid + 192u < lp.head_dim) {
             acc3 = acc3 * alpha + p * kv_v[v_base + tid + 192u];
+        }
+        if (tid + 256u < lp.head_dim) {
+            acc4 = acc4 * alpha + p * kv_v[v_base + tid + 256u];
+        }
+        if (tid + 320u < lp.head_dim) {
+            acc5 = acc5 * alpha + p * kv_v[v_base + tid + 320u];
+        }
+        if (tid + 384u < lp.head_dim) {
+            acc6 = acc6 * alpha + p * kv_v[v_base + tid + 384u];
+        }
+        if (tid + 448u < lp.head_dim) {
+            acc7 = acc7 * alpha + p * kv_v[v_base + tid + 448u];
         }
         workgroupBarrier();
     }
@@ -455,46 +540,71 @@ fn main(
     workgroupBarrier();
     let inv_sum = sh_alpha;
 
-    if (tid < sp.head_dim) {
+    if (tid < lp.head_dim) {
         attn_out[q_off + tid] = acc0 * inv_sum;
     }
-    if (tid + 64u < sp.head_dim) {
+    if (tid + 64u < lp.head_dim) {
         attn_out[q_off + tid + 64u] = acc1 * inv_sum;
     }
-    if (tid + 128u < sp.head_dim) {
+    if (tid + 128u < lp.head_dim) {
         attn_out[q_off + tid + 128u] = acc2 * inv_sum;
     }
-    if (tid + 192u < sp.head_dim) {
+    if (tid + 192u < lp.head_dim) {
         attn_out[q_off + tid + 192u] = acc3 * inv_sum;
+    }
+    if (tid + 256u < lp.head_dim) {
+        attn_out[q_off + tid + 256u] = acc4 * inv_sum;
+    }
+    if (tid + 320u < lp.head_dim) {
+        attn_out[q_off + tid + 320u] = acc5 * inv_sum;
+    }
+    if (tid + 384u < lp.head_dim) {
+        attn_out[q_off + tid + 384u] = acc6 * inv_sum;
+    }
+    if (tid + 448u < lp.head_dim) {
+        attn_out[q_off + tid + 448u] = acc7 * inv_sum;
     }
 }
 "#;
 
 /// WGSL in-place RoPE on Q and K heads + per-head symmetric INT8 quantization into packed VRAM KV-cache (`~3.88x` smaller KV VRAM).
+/// Supports `head_dim <= 512`, proportional RoPE (`rotary_pairs`), and KV sharing (`kv_shared != 0`).
 /// Dispatched with `max(num_heads, num_kv_heads)` workgroups (`@workgroup_size(64)`).
 const ROPE_AND_KV_APPEND_INT8_WGSL: &str = r#"
-struct StepParams {
+struct TokenStepParams {
     pos: u32,
     seq_len: u32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+struct LayerAttnParams {
     num_heads: u32,
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
+    rotary_pairs: u32,
+    sliding_window: u32,
+    attn_scale: f32,
     rope_attention_factor: f32,
-    inv_sqrt_head_dim: f32,
+    kv_shared: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
-@group(0) @binding(0) var<uniform> sp: StepParams;
-@group(0) @binding(1) var<storage, read_write> q_buf: array<f32>;
-@group(0) @binding(2) var<storage, read_write> k_buf: array<f32>;
-@group(0) @binding(3) var<storage, read> v_buf: array<f32>;
-@group(0) @binding(4) var<storage, read_write> kv_k_i8: array<u32>;
-@group(0) @binding(5) var<storage, read_write> kv_v_i8: array<u32>;
-@group(0) @binding(6) var<storage, read_write> kv_scales: array<f32>;
-@group(0) @binding(7) var<storage, read> rope_inv_freq: array<f32>;
+@group(0) @binding(0) var<uniform> sp: TokenStepParams;
+@group(0) @binding(1) var<uniform> lp: LayerAttnParams;
+@group(0) @binding(2) var<storage, read_write> q_buf: array<f32>;
+@group(0) @binding(3) var<storage, read_write> k_buf: array<f32>;
+@group(0) @binding(4) var<storage, read> v_buf: array<f32>;
+@group(0) @binding(5) var<storage, read_write> kv_k_i8: array<u32>;
+@group(0) @binding(6) var<storage, read_write> kv_v_i8: array<u32>;
+@group(0) @binding(7) var<storage, read_write> kv_scales: array<f32>;
+@group(0) @binding(8) var<storage, read> rope_inv_freq: array<f32>;
 
-var<workgroup> sh_k: array<f32, 256>;
-var<workgroup> sh_v: array<f32, 256>;
+var<workgroup> sh_k: array<f32, 512>;
+var<workgroup> sh_v: array<f32, 512>;
 var<workgroup> sh_mk: array<f32, 64>;
 var<workgroup> sh_mv: array<f32, 64>;
 
@@ -505,16 +615,16 @@ fn main(
 ) {
     let head = wid.x;
     let tid = lid.x;
-    let half = sp.head_dim >> 1u;
+    let half = lp.head_dim >> 1u;
 
     // 1. Apply RoPE to Q head `head`
-    if (head < sp.num_heads) {
-        let q_off = head * sp.head_dim;
+    if (head < lp.num_heads) {
+        let q_off = head * lp.head_dim;
         var i = tid;
-        while (i < half) {
+        while (i < lp.rotary_pairs) {
             let angle = f32(sp.pos) * rope_inv_freq[i];
-            let c = cos(angle) * sp.rope_attention_factor;
-            let s = sin(angle) * sp.rope_attention_factor;
+            let c = cos(angle) * lp.rope_attention_factor;
+            let s = sin(angle) * lp.rope_attention_factor;
             let x0 = q_buf[q_off + i];
             let x1 = q_buf[q_off + i + half];
             q_buf[q_off + i] = x0 * c - x1 * s;
@@ -524,19 +634,23 @@ fn main(
     }
 
     // 2. Apply RoPE to K head `head`, quantize K & V to per-head symmetric INT8, pack 4x i8/u32
-    if (head < sp.num_kv_heads) {
-        let kv_off = head * sp.head_dim;
+    if (lp.kv_shared == 0u && head < lp.num_kv_heads) {
+        let kv_off = head * lp.head_dim;
         var i = tid;
         while (i < half) {
-            let angle = f32(sp.pos) * rope_inv_freq[i];
-            let c = cos(angle) * sp.rope_attention_factor;
-            let s = sin(angle) * sp.rope_attention_factor;
             let x0 = k_buf[kv_off + i];
             let x1 = k_buf[kv_off + i + half];
-            let r0 = x0 * c - x1 * s;
-            let r1 = x0 * s + x1 * c;
-            k_buf[kv_off + i] = r0;
-            k_buf[kv_off + i + half] = r1;
+            var r0 = x0;
+            var r1 = x1;
+            if (i < lp.rotary_pairs) {
+                let angle = f32(sp.pos) * rope_inv_freq[i];
+                let c = cos(angle) * lp.rope_attention_factor;
+                let s = sin(angle) * lp.rope_attention_factor;
+                r0 = x0 * c - x1 * s;
+                r1 = x0 * s + x1 * c;
+                k_buf[kv_off + i] = r0;
+                k_buf[kv_off + i + half] = r1;
+            }
             sh_k[i] = r0;
             sh_k[i + half] = r1;
             sh_v[i] = v_buf[kv_off + i];
@@ -548,7 +662,7 @@ fn main(
         var loc_mk: f32 = 0.0;
         var loc_mv: f32 = 0.0;
         var d = tid;
-        while (d < sp.head_dim) {
+        while (d < lp.head_dim) {
             loc_mk = max(loc_mk, abs(sh_k[d]));
             loc_mv = max(loc_mv, abs(sh_v[d]));
             d = d + 64u;
@@ -573,13 +687,13 @@ fn main(
         let inv_vs = select(1.0 / v_scale, 0.0, v_scale <= 0.0);
 
         if (tid == 0u) {
-            let s_base = (sp.pos * sp.num_kv_heads + head) * 2u;
+            let s_base = (sp.pos * lp.num_kv_heads + head) * 2u;
             kv_scales[s_base] = k_scale;
             kv_scales[s_base + 1u] = v_scale;
         }
 
-        let words_per_head = sp.head_dim >> 2u;
-        let words_per_tok = sp.kv_dim >> 2u;
+        let words_per_head = lp.head_dim >> 2u;
+        let words_per_tok = lp.kv_dim >> 2u;
         let cache_word_base = sp.pos * words_per_tok + head * words_per_head;
         var w_idx = tid;
         while (w_idx < words_per_head) {
@@ -600,25 +714,37 @@ fn main(
 }
 "#;
 
-/// WGSL Grouped-Query Attention reading packed per-head symmetric INT8 KV-cache directly in VRAM.
+/// WGSL Grouped-Query Attention reading packed per-head symmetric INT8 KV-cache directly in VRAM (`head_dim <= 512`).
 const GQA_ATTN_INT8_WGSL: &str = r#"
-struct StepParams {
+struct TokenStepParams {
     pos: u32,
     seq_len: u32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+struct LayerAttnParams {
     num_heads: u32,
     num_kv_heads: u32,
     head_dim: u32,
     kv_dim: u32,
+    rotary_pairs: u32,
+    sliding_window: u32,
+    attn_scale: f32,
     rope_attention_factor: f32,
-    inv_sqrt_head_dim: f32,
+    kv_shared: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
-@group(0) @binding(0) var<uniform> sp: StepParams;
-@group(0) @binding(1) var<storage, read> q_buf: array<f32>;
-@group(0) @binding(2) var<storage, read> kv_k_i8: array<u32>;
-@group(0) @binding(3) var<storage, read> kv_v_i8: array<u32>;
-@group(0) @binding(4) var<storage, read> kv_scales: array<f32>;
-@group(0) @binding(5) var<storage, read_write> attn_out: array<f32>;
+@group(0) @binding(0) var<uniform> sp: TokenStepParams;
+@group(0) @binding(1) var<uniform> lp: LayerAttnParams;
+@group(0) @binding(2) var<storage, read> q_buf: array<f32>;
+@group(0) @binding(3) var<storage, read> kv_k_i8: array<u32>;
+@group(0) @binding(4) var<storage, read> kv_v_i8: array<u32>;
+@group(0) @binding(5) var<storage, read> kv_scales: array<f32>;
+@group(0) @binding(6) var<storage, read_write> attn_out: array<f32>;
 
 var<workgroup> sh_dot: array<f32, 64>;
 var<workgroup> sh_prob: f32;
@@ -630,33 +756,42 @@ fn main(
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
     let h = wid.x;
-    if (h >= sp.num_heads) {
+    if (h >= lp.num_heads) {
         return;
     }
     let tid = lid.x;
-    let kv_groups = sp.num_heads / sp.num_kv_heads;
+    let kv_groups = lp.num_heads / lp.num_kv_heads;
     let kv_h = h / kv_groups;
-    let q_off = h * sp.head_dim;
-    let words_per_head = sp.head_dim >> 2u;
-    let words_per_tok = sp.kv_dim >> 2u;
+    let q_off = h * lp.head_dim;
+    let words_per_head = lp.head_dim >> 2u;
+    let words_per_tok = lp.kv_dim >> 2u;
 
     var acc0: f32 = 0.0;
     var acc1: f32 = 0.0;
     var acc2: f32 = 0.0;
     var acc3: f32 = 0.0;
+    var acc4: f32 = 0.0;
+    var acc5: f32 = 0.0;
+    var acc6: f32 = 0.0;
+    var acc7: f32 = 0.0;
 
     var running_max: f32 = -1e30;
     var running_sum: f32 = 0.0;
 
-    for (var t: u32 = 0u; t < sp.seq_len; t = t + 1u) {
+    var t_start: u32 = 0u;
+    if (lp.sliding_window > 0u && sp.seq_len > lp.sliding_window) {
+        t_start = sp.seq_len - lp.sliding_window;
+    }
+
+    for (var t: u32 = t_start; t < sp.seq_len; t = t + 1u) {
         let word_base = t * words_per_tok + kv_h * words_per_head;
-        let s_base = (t * sp.num_kv_heads + kv_h) * 2u;
+        let s_base = (t * lp.num_kv_heads + kv_h) * 2u;
         let k_scale = kv_scales[s_base];
         let v_scale = kv_scales[s_base + 1u];
 
         var part: f32 = 0.0;
         var d = tid;
-        while (d < sp.head_dim) {
+        while (d < lp.head_dim) {
             let w = kv_k_i8[word_base + (d >> 2u)];
             let kv = f32(extractBits(i32(w), (d & 3u) * 8u, 8u)) * k_scale;
             part = part + q_buf[q_off + d] * kv;
@@ -675,7 +810,7 @@ fn main(
         }
 
         if (tid == 0u) {
-            let score = sh_dot[0] * sp.inv_sqrt_head_dim;
+            let score = sh_dot[0] * lp.attn_scale;
             let new_max = max(running_max, score);
             let alpha = exp(running_max - new_max);
             let p = exp(score - new_max);
@@ -688,24 +823,44 @@ fn main(
 
         let alpha = sh_alpha;
         let p_scaled = sh_prob * v_scale;
-        if (tid < sp.head_dim) {
+        if (tid < lp.head_dim) {
             let w = kv_v_i8[word_base + (tid >> 2u)];
             acc0 = acc0 * alpha + p_scaled * f32(extractBits(i32(w), (tid & 3u) * 8u, 8u));
         }
-        if (tid + 64u < sp.head_dim) {
+        if (tid + 64u < lp.head_dim) {
             let d1 = tid + 64u;
             let w = kv_v_i8[word_base + (d1 >> 2u)];
             acc1 = acc1 * alpha + p_scaled * f32(extractBits(i32(w), (d1 & 3u) * 8u, 8u));
         }
-        if (tid + 128u < sp.head_dim) {
+        if (tid + 128u < lp.head_dim) {
             let d2 = tid + 128u;
             let w = kv_v_i8[word_base + (d2 >> 2u)];
             acc2 = acc2 * alpha + p_scaled * f32(extractBits(i32(w), (d2 & 3u) * 8u, 8u));
         }
-        if (tid + 192u < sp.head_dim) {
+        if (tid + 192u < lp.head_dim) {
             let d3 = tid + 192u;
             let w = kv_v_i8[word_base + (d3 >> 2u)];
             acc3 = acc3 * alpha + p_scaled * f32(extractBits(i32(w), (d3 & 3u) * 8u, 8u));
+        }
+        if (tid + 256u < lp.head_dim) {
+            let d4 = tid + 256u;
+            let w = kv_v_i8[word_base + (d4 >> 2u)];
+            acc4 = acc4 * alpha + p_scaled * f32(extractBits(i32(w), (d4 & 3u) * 8u, 8u));
+        }
+        if (tid + 320u < lp.head_dim) {
+            let d5 = tid + 320u;
+            let w = kv_v_i8[word_base + (d5 >> 2u)];
+            acc5 = acc5 * alpha + p_scaled * f32(extractBits(i32(w), (d5 & 3u) * 8u, 8u));
+        }
+        if (tid + 384u < lp.head_dim) {
+            let d6 = tid + 384u;
+            let w = kv_v_i8[word_base + (d6 >> 2u)];
+            acc6 = acc6 * alpha + p_scaled * f32(extractBits(i32(w), (d6 & 3u) * 8u, 8u));
+        }
+        if (tid + 448u < lp.head_dim) {
+            let d7 = tid + 448u;
+            let w = kv_v_i8[word_base + (d7 >> 2u)];
+            acc7 = acc7 * alpha + p_scaled * f32(extractBits(i32(w), (d7 & 3u) * 8u, 8u));
         }
         workgroupBarrier();
     }
@@ -716,17 +871,29 @@ fn main(
     workgroupBarrier();
     let inv_sum = sh_alpha;
 
-    if (tid < sp.head_dim) {
+    if (tid < lp.head_dim) {
         attn_out[q_off + tid] = acc0 * inv_sum;
     }
-    if (tid + 64u < sp.head_dim) {
+    if (tid + 64u < lp.head_dim) {
         attn_out[q_off + tid + 64u] = acc1 * inv_sum;
     }
-    if (tid + 128u < sp.head_dim) {
+    if (tid + 128u < lp.head_dim) {
         attn_out[q_off + tid + 128u] = acc2 * inv_sum;
     }
-    if (tid + 192u < sp.head_dim) {
+    if (tid + 192u < lp.head_dim) {
         attn_out[q_off + tid + 192u] = acc3 * inv_sum;
+    }
+    if (tid + 256u < lp.head_dim) {
+        attn_out[q_off + tid + 256u] = acc4 * inv_sum;
+    }
+    if (tid + 320u < lp.head_dim) {
+        attn_out[q_off + tid + 320u] = acc5 * inv_sum;
+    }
+    if (tid + 384u < lp.head_dim) {
+        attn_out[q_off + tid + 384u] = acc6 * inv_sum;
+    }
+    if (tid + 448u < lp.head_dim) {
+        attn_out[q_off + tid + 448u] = acc7 * inv_sum;
     }
 }
 "#;
@@ -755,6 +922,56 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
+/// WGSL GeGLU (`gelu_pytorch_tanh`) activation: `gate[i] = gelu_tanh(gate[i]) * up[i]`.
+const GEGLU_TANH_WGSL: &str = r#"
+struct Params {
+    len: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read_write> gate: array<f32>;
+@group(0) @binding(2) var<storage, read> up: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= params.len) {
+        return;
+    }
+    let g = gate[i];
+    let inner = clamp(0.7978845608 * (g + 0.044715 * g * g * g), -15.0, 15.0);
+    gate[i] = (0.5 * g * (1.0 + tanh(inner))) * up[i];
+}
+"#;
+
+/// WGSL offset GeGLU activation for Per-Layer Embeddings: `gate[i] = gelu_tanh(gate[i]) * ple[offset + i]`.
+const GEGLU_TANH_OFFSET_WGSL: &str = r#"
+struct SliceParams {
+    len: u32,
+    offset: u32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: SliceParams;
+@group(0) @binding(1) var<storage, read_write> gate: array<f32>;
+@group(0) @binding(2) var<storage, read> ple: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= params.len) {
+        return;
+    }
+    let g = gate[i];
+    let inner = clamp(0.7978845608 * (g + 0.044715 * g * g * g), -15.0, 15.0);
+    gate[i] = (0.5 * g * (1.0 + tanh(inner))) * ple[params.offset + i];
+}
+"#;
+
 /// WGSL in-place vector addition: `dst[i] = dst[i] + src[i]` (residuals, biases, ECHO adapters).
 const VEC_ADD_WGSL: &str = r#"
 struct Params {
@@ -778,6 +995,51 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
+/// WGSL vector copy: `dst[i] = src[i]` (used for Gemma 4 `attention_k_eq_v` raw K -> V copy).
+const VEC_COPY_WGSL: &str = r#"
+struct Params {
+    len: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+@group(0) @binding(2) var<storage, read> src: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= params.len) {
+        return;
+    }
+    dst[i] = src[i];
+}
+"#;
+
+/// WGSL in-place scalar multiplication: `dst[i] = dst[i] * scale` (Gemma 4 `layer_scalar`).
+const VEC_SCALE_WGSL: &str = r#"
+struct ScaleParams {
+    len: u32,
+    scale: f32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: ScaleParams;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= params.len) {
+        return;
+    }
+    dst[i] = dst[i] * params.scale;
+}
+"#;
+
 /// Configuration for a Full GPU-Resident Transformer model.
 #[derive(Debug, Clone)]
 pub struct GpuFullConfig {
@@ -788,6 +1050,8 @@ pub struct GpuFullConfig {
     pub num_heads: usize,
     pub num_kv_heads: usize,
     pub head_dim: usize,
+    pub ple_dim: usize,
+    pub final_logit_softcapping: Option<f64>,
     pub rms_norm_eps: f64,
     pub rope_theta: f64,
     pub rope_inv_freq: Vec<f32>,
@@ -805,22 +1069,40 @@ pub enum GpuFullOperator {
     },
 }
 
-/// Layer weights & optional biases/norms handed to [`GpuFullModel::new`].
+/// Layer weights, heterogeneous dimensions, & optional biases/norms handed to [`GpuFullModel::new`].
 pub struct GpuFullLayerSpec {
+    pub head_dim: usize,
+    pub num_kv_heads: usize,
+    pub intermediate_size: usize,
+    pub sliding_window: Option<usize>,
+    pub attn_scale: Option<f32>,
+    pub rope_inv_freq: Vec<f32>,
+    pub rotary_pairs: Option<usize>,
+    pub rope_attention_factor: Option<f32>,
+    pub kv_shared_from: Option<usize>,
+    pub k_eq_v: bool,
+    pub v_norm_no_scale: bool,
     pub input_norm: Vec<f64>,
+    pub post_operator_norm: Option<Vec<f64>>,
     pub q_proj: GpuFullOperator,
     pub q_bias: Option<Vec<f64>>,
     pub q_norm: Option<Vec<f64>>,
-    pub k_proj: GpuFullOperator,
+    pub k_proj: Option<GpuFullOperator>,
     pub k_bias: Option<Vec<f64>>,
     pub k_norm: Option<Vec<f64>>,
-    pub v_proj: GpuFullOperator,
+    pub v_proj: Option<GpuFullOperator>,
     pub v_bias: Option<Vec<f64>>,
     pub o_proj: GpuFullOperator,
     pub post_attn_norm: Vec<f64>,
+    pub post_ffn_norm: Option<Vec<f64>>,
     pub gate_proj: GpuFullOperator,
     pub up_proj: GpuFullOperator,
     pub down_proj: GpuFullOperator,
+    pub use_gelu_tanh: bool,
+    pub ple_gate: Option<GpuFullOperator>,
+    pub ple_proj: Option<GpuFullOperator>,
+    pub post_ple_norm: Option<Vec<f64>>,
+    pub layer_scalar: Option<f32>,
 }
 
 /// Precision mode for GPU-resident persistent VRAM KV-cache.
@@ -839,9 +1121,9 @@ pub struct GpuKvCache {
     max_kv_len: usize,
     seq_len: usize,
     kv_bytes: u64,
-    _k_bufs: Vec<wgpu::Buffer>,
-    _v_bufs: Vec<wgpu::Buffer>,
-    _scale_bufs: Vec<wgpu::Buffer>,
+    _k_bufs: Vec<Option<wgpu::Buffer>>,
+    _v_bufs: Vec<Option<wgpu::Buffer>>,
+    _scale_bufs: Vec<Option<wgpu::Buffer>>,
     rope_kv_bgs: Vec<wgpu::BindGroup>,
     attn_bgs: Vec<wgpu::BindGroup>,
 }
@@ -890,21 +1172,46 @@ struct BoundOperator {
     echo_add_bg: Option<(wgpu::BindGroup, u32)>,
 }
 
+#[derive(Clone, Copy)]
+struct LayerAttnMeta {
+    head_dim: usize,
+    num_kv_heads: usize,
+    kv_dim: usize,
+    kv_shared_from: Option<usize>,
+}
+
 struct BoundLayer {
+    num_kv_heads: usize,
+    rope_wg: u32,
+    inter_wg: u32,
+    kv_shared: bool,
+    attn_params_buf: wgpu::Buffer,
+    rope_inv_freq_buf: wgpu::Buffer,
     input_norm_bg: wgpu::BindGroup,
     q_proj: BoundOperator,
     q_bias_add: Option<(wgpu::BindGroup, u32)>,
     q_norm_bg: Option<wgpu::BindGroup>,
-    k_proj: BoundOperator,
+    k_proj: Option<BoundOperator>,
     k_bias_add: Option<(wgpu::BindGroup, u32)>,
+    k_to_v_copy: Option<(wgpu::BindGroup, u32)>,
     k_norm_bg: Option<wgpu::BindGroup>,
-    v_proj: BoundOperator,
+    v_proj: Option<BoundOperator>,
     v_bias_add: Option<(wgpu::BindGroup, u32)>,
+    v_norm_bg: Option<wgpu::BindGroup>,
     o_proj: BoundOperator,
+    post_operator_norm_bg: Option<wgpu::BindGroup>,
     post_attn_norm_bg: wgpu::BindGroup,
     gate_proj: BoundOperator,
     up_proj: BoundOperator,
+    mlp_act_bg: wgpu::BindGroup,
+    use_gelu_tanh: bool,
     down_proj: BoundOperator,
+    post_ffn_norm_bg: Option<wgpu::BindGroup>,
+    ple_gate_op: Option<BoundOperator>,
+    ple_act_bg: Option<(wgpu::BindGroup, u32)>,
+    ple_proj_op: Option<BoundOperator>,
+    post_ple_norm_bg: Option<wgpu::BindGroup>,
+    layer_scalar_bg: Option<(wgpu::BindGroup, u32)>,
     _owned_bufs: Vec<wgpu::Buffer>,
 }
 
@@ -913,6 +1220,7 @@ struct BoundLayer {
 pub struct GpuFullModel {
     engine: Arc<WgpuMatvecEngine>,
     config: GpuFullConfig,
+    layer_meta: Vec<LayerAttnMeta>,
     pipeline_rmsnorm: wgpu::ComputePipeline,
     pipeline_head_rmsnorm: wgpu::ComputePipeline,
     pipeline_hadamard: wgpu::ComputePipeline,
@@ -922,16 +1230,20 @@ pub struct GpuFullModel {
     pipeline_rope_kv_int8: wgpu::ComputePipeline,
     pipeline_gqa_attn_int8: wgpu::ComputePipeline,
     pipeline_swiglu: wgpu::ComputePipeline,
+    pipeline_geglu_tanh: wgpu::ComputePipeline,
+    pipeline_geglu_tanh_offset: wgpu::ComputePipeline,
     pipeline_vec_add: wgpu::ComputePipeline,
+    pipeline_vec_copy: wgpu::ComputePipeline,
+    pipeline_vec_scale: wgpu::ComputePipeline,
     bgl_rope_kv: wgpu::BindGroupLayout,
     bgl_gqa_attn: wgpu::BindGroupLayout,
     bgl_rope_kv_int8: wgpu::BindGroupLayout,
     bgl_gqa_attn_int8: wgpu::BindGroupLayout,
     step_params_buf: wgpu::Buffer,
-    rope_inv_freq_buf: wgpu::Buffer,
-    rope_attention_factor: f32,
+    ple_step_buf: wgpu::Buffer,
     prefill_embed_stage_buf: wgpu::Buffer,
     prefill_step_stage_buf: wgpu::Buffer,
+    prefill_ple_stage_buf: wgpu::Buffer,
     hidden_buf: wgpu::Buffer,
     hidden_readback_buf: wgpu::Buffer,
     q_buf: wgpu::Buffer,
@@ -942,7 +1254,7 @@ pub struct GpuFullModel {
     logits_readback_buf: Option<wgpu::Buffer>,
     attn_res_add_bg: wgpu::BindGroup,
     mlp_res_add_bg: wgpu::BindGroup,
-    swiglu_bg: wgpu::BindGroup,
+    norm_res_add_bg: wgpu::BindGroup,
     final_norm_bg: Option<wgpu::BindGroup>,
     lm_head: Option<BoundOperator>,
     layers: Vec<BoundLayer>,
@@ -983,16 +1295,67 @@ impl GpuFullModel {
         lm_head: Option<GpuFullOperator>,
     ) -> Result<Self, GpuComputeError> {
         let device = &engine.device;
-        let head_dim = config.head_dim;
-        if head_dim == 0 || head_dim > 256 || !head_dim.is_multiple_of(2) {
+        let max_layer_hd = layer_specs
+            .iter()
+            .map(|s| {
+                if s.head_dim > 0 {
+                    s.head_dim
+                } else {
+                    config.head_dim
+                }
+            })
+            .fold(config.head_dim, usize::max);
+        for spec in &layer_specs {
+            let hd = if spec.head_dim > 0 {
+                spec.head_dim
+            } else {
+                config.head_dim
+            };
+            if hd == 0 || hd > 512 || !hd.is_multiple_of(2) {
+                return Err(GpuComputeError::DimensionExceedsScratch {
+                    dim: hd,
+                    max_dim: 512,
+                });
+            }
+        }
+        if max_layer_hd == 0 || max_layer_hd > 512 || !max_layer_hd.is_multiple_of(2) {
             return Err(GpuComputeError::DimensionExceedsScratch {
-                dim: head_dim,
-                max_dim: 256,
+                dim: max_layer_hd,
+                max_dim: 512,
             });
         }
-        let q_dim = config.num_heads * head_dim;
-        let kv_dim = config.num_kv_heads * head_dim;
-        let max_inner = config.hidden_size.max(config.intermediate_size).max(q_dim);
+        let max_q_dim = config.num_heads * max_layer_hd;
+        let max_kv_dim = layer_specs
+            .iter()
+            .map(|s| {
+                let hd = if s.head_dim > 0 {
+                    s.head_dim
+                } else {
+                    config.head_dim
+                };
+                let kv = if s.num_kv_heads > 0 {
+                    s.num_kv_heads
+                } else {
+                    config.num_kv_heads
+                };
+                kv * hd
+            })
+            .fold(config.num_kv_heads * config.head_dim, usize::max);
+        let max_inter = layer_specs
+            .iter()
+            .map(|s| {
+                if s.intermediate_size > 0 {
+                    s.intermediate_size
+                } else {
+                    config.intermediate_size
+                }
+            })
+            .fold(config.intermediate_size, usize::max);
+        let max_inner = config
+            .hidden_size
+            .max(max_inter)
+            .max(max_q_dim)
+            .max(config.ple_dim);
 
         let mk_shader = |label, src: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1009,10 +1372,14 @@ impl GpuFullModel {
         let sh_rope_i8 = mk_shader("qml-full-rope-kv-int8", ROPE_AND_KV_APPEND_INT8_WGSL);
         let sh_attn_i8 = mk_shader("qml-full-gqa-attn-int8", GQA_ATTN_INT8_WGSL);
         let sh_swiglu = mk_shader("qml-full-swiglu", SWIGLU_WGSL);
+        let sh_geglu = mk_shader("qml-full-geglu-tanh", GEGLU_TANH_WGSL);
+        let sh_geglu_off = mk_shader("qml-full-geglu-tanh-off", GEGLU_TANH_OFFSET_WGSL);
         let sh_add = mk_shader("qml-full-vec-add", VEC_ADD_WGSL);
+        let sh_copy = mk_shader("qml-full-vec-copy", VEC_COPY_WGSL);
+        let sh_scale = mk_shader("qml-full-vec-scale", VEC_SCALE_WGSL);
 
-        let u_entry = wgpu::BindGroupLayoutEntry {
-            binding: 0,
+        let u_entry = |b| wgpu::BindGroupLayoutEntry {
+            binding: b,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
@@ -1044,35 +1411,58 @@ impl GpuFullModel {
 
         let bgl_norm = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-norm-bgl"),
-            entries: &[u_entry, ro(1), ro(2), rw(3)],
+            entries: &[u_entry(0), ro(1), ro(2), rw(3)],
         });
         let bgl_head_norm = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-head-norm-bgl"),
-            entries: &[u_entry, rw(1), ro(2)],
+            entries: &[u_entry(0), rw(1), ro(2)],
         });
         let bgl_had = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-had-bgl"),
-            entries: &[u_entry, ro(1), ro(2), rw(3)],
+            entries: &[u_entry(0), ro(1), ro(2), rw(3)],
         });
         let bgl_rope_kv = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-rope-kv-bgl"),
-            entries: &[u_entry, rw(1), rw(2), ro(3), rw(4), rw(5), ro(6)],
+            entries: &[
+                u_entry(0),
+                u_entry(1),
+                rw(2),
+                rw(3),
+                ro(4),
+                rw(5),
+                rw(6),
+                ro(7),
+            ],
         });
         let bgl_gqa_attn = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-gqa-attn-bgl"),
-            entries: &[u_entry, ro(1), ro(2), ro(3), rw(4)],
+            entries: &[u_entry(0), u_entry(1), ro(2), ro(3), ro(4), rw(5)],
         });
         let bgl_rope_kv_int8 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-rope-kv-int8-bgl"),
-            entries: &[u_entry, rw(1), rw(2), ro(3), rw(4), rw(5), rw(6), ro(7)],
+            entries: &[
+                u_entry(0),
+                u_entry(1),
+                rw(2),
+                rw(3),
+                ro(4),
+                rw(5),
+                rw(6),
+                rw(7),
+                ro(8),
+            ],
         });
         let bgl_gqa_attn_int8 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-gqa-attn-int8-bgl"),
-            entries: &[u_entry, ro(1), ro(2), ro(3), ro(4), rw(5)],
+            entries: &[u_entry(0), u_entry(1), ro(2), ro(3), ro(4), ro(5), rw(6)],
         });
         let bgl_2vec = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("full-2vec-bgl"),
-            entries: &[u_entry, rw(1), ro(2)],
+            entries: &[u_entry(0), rw(1), ro(2)],
+        });
+        let bgl_1vec = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("full-1vec-bgl"),
+            entries: &[u_entry(0), rw(1)],
         });
 
         let mk_pipe = |label, bgl: &wgpu::BindGroupLayout, sh: &wgpu::ShaderModule| {
@@ -1103,7 +1493,11 @@ impl GpuFullModel {
         let pipeline_gqa_attn_int8 =
             mk_pipe("full-gqa-attn-int8-pipe", &bgl_gqa_attn_int8, &sh_attn_i8);
         let pipeline_swiglu = mk_pipe("full-swiglu-pipe", &bgl_2vec, &sh_swiglu);
+        let pipeline_geglu_tanh = mk_pipe("full-geglu-pipe", &bgl_2vec, &sh_geglu);
+        let pipeline_geglu_tanh_offset = mk_pipe("full-geglu-off-pipe", &bgl_2vec, &sh_geglu_off);
         let pipeline_vec_add = mk_pipe("full-vec-add-pipe", &bgl_2vec, &sh_add);
+        let pipeline_vec_copy = mk_pipe("full-vec-copy-pipe", &bgl_2vec, &sh_copy);
+        let pipeline_vec_scale = mk_pipe("full-vec-scale-pipe", &bgl_1vec, &sh_scale);
 
         let f32_sz = std::mem::size_of::<f32>() as u64;
         let mk_buf = |label, elems: usize, extra: wgpu::BufferUsages| {
@@ -1128,24 +1522,27 @@ impl GpuFullModel {
         });
         let norm_buf = mk_buf("full-norm", config.hidden_size, wgpu::BufferUsages::empty());
         let rot_buf = mk_buf("full-rot", max_inner, wgpu::BufferUsages::empty());
-        let q_buf = mk_buf("full-q", q_dim, wgpu::BufferUsages::empty());
-        let k_buf = mk_buf("full-k", kv_dim, wgpu::BufferUsages::empty());
-        let v_buf = mk_buf("full-v", kv_dim, wgpu::BufferUsages::empty());
-        let attn_out_buf = mk_buf("full-attn-out", q_dim, wgpu::BufferUsages::empty());
+        let q_buf = mk_buf("full-q", max_q_dim, wgpu::BufferUsages::empty());
+        let k_buf = mk_buf("full-k", max_kv_dim, wgpu::BufferUsages::empty());
+        let v_buf = mk_buf("full-v", max_kv_dim, wgpu::BufferUsages::empty());
+        let attn_out_buf = mk_buf("full-attn-out", max_q_dim, wgpu::BufferUsages::empty());
         let proj_tmp_buf = mk_buf(
             "full-proj-tmp",
             config.hidden_size,
             wgpu::BufferUsages::empty(),
         );
-        let gate_buf = mk_buf(
-            "full-gate",
-            config.intermediate_size,
+        let gate_buf = mk_buf("full-gate", max_inter, wgpu::BufferUsages::empty());
+        let up_buf = mk_buf("full-up", max_inter, wgpu::BufferUsages::empty());
+        let ple_act_buf = mk_buf(
+            "full-ple-act",
+            config.ple_dim.max(1),
             wgpu::BufferUsages::empty(),
         );
-        let up_buf = mk_buf(
-            "full-up",
-            config.intermediate_size,
-            wgpu::BufferUsages::empty(),
+        let ple_step_elems = (layer_specs.len().max(1) * config.ple_dim).max(1);
+        let ple_step_buf = mk_buf(
+            "full-ple-step",
+            ple_step_elems,
+            wgpu::BufferUsages::COPY_DST,
         );
         let echo_mid_buf = mk_buf("full-echo-mid", 256, wgpu::BufferUsages::empty());
         let echo_delta_elems = if lm_head.is_some() {
@@ -1174,37 +1571,23 @@ impl GpuFullModel {
             })
         });
 
-        let half_dim = head_dim / 2;
-        let rope_inv_freq: Vec<f32> = if config.rope_inv_freq.is_empty() {
-            (0..half_dim)
-                .map(|i| {
-                    (1.0_f64 / config.rope_theta.powf((2 * i) as f64 / head_dim as f64)) as f32
-                })
-                .collect()
-        } else {
-            if config.rope_inv_freq.len() != half_dim {
-                return Err(GpuComputeError::DimensionExceedsScratch {
-                    dim: config.rope_inv_freq.len(),
-                    max_dim: half_dim,
-                });
-            }
-            config.rope_inv_freq.clone()
-        };
-        let rope_attention_factor =
+        let ones_head_f32 = vec![1.0_f32; max_layer_hd];
+        let ones_head_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("full-ones-head"),
+            contents: bytemuck::cast_slice(&ones_head_f32),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+
+        let default_attn_factor =
             if config.rope_attention_factor.is_finite() && config.rope_attention_factor > 0.0 {
                 config.rope_attention_factor
             } else {
                 1.0
             };
-        let rope_inv_freq_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("full-rope-inv-freq"),
-            contents: bytemuck::cast_slice(&rope_inv_freq),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
 
         let step_params_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("full-step-params"),
-            size: std::mem::size_of::<StepParams>() as u64,
+            size: std::mem::size_of::<TokenStepParams>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1216,7 +1599,13 @@ impl GpuFullModel {
         });
         let prefill_step_stage_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("full-prefill-step-stage"),
-            size: (GPU_PREFILL_CHUNK_SIZE * std::mem::size_of::<StepParams>()) as u64,
+            size: (GPU_PREFILL_CHUNK_SIZE * std::mem::size_of::<TokenStepParams>()) as u64,
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let prefill_ple_stage_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("full-prefill-ple-stage"),
+            size: (GPU_PREFILL_CHUNK_SIZE * ple_step_elems) as u64 * f32_sz,
             usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1225,16 +1614,6 @@ impl GpuFullModel {
             label: Some("full-norm-params"),
             contents: bytemuck::bytes_of(&RmsNormParams {
                 len: config.hidden_size as u32,
-                eps: config.rms_norm_eps as f32,
-                _pad0: 0,
-                _pad1: 0,
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let head_norm_params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("full-head-norm-params"),
-            contents: bytemuck::bytes_of(&RmsNormParams {
-                len: head_dim as u32,
                 eps: config.rms_norm_eps as f32,
                 _pad0: 0,
                 _pad1: 0,
@@ -1251,30 +1630,10 @@ impl GpuFullModel {
             }),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let q_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("full-q-len"),
+        let ple_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("full-ple-len"),
             contents: bytemuck::bytes_of(&VecLenParams {
-                len: q_dim as u32,
-                _pad0: 0,
-                _pad1: 0,
-                _pad2: 0,
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let kv_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("full-kv-len"),
-            contents: bytemuck::bytes_of(&VecLenParams {
-                len: kv_dim as u32,
-                _pad0: 0,
-                _pad1: 0,
-                _pad2: 0,
-            }),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let inter_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("full-inter-len"),
-            contents: bytemuck::bytes_of(&VecLenParams {
-                len: config.intermediate_size as u32,
+                len: config.ple_dim.max(1) as u32,
                 _pad0: 0,
                 _pad1: 0,
                 _pad2: 0,
@@ -1283,18 +1642,19 @@ impl GpuFullModel {
         });
 
         let mut vram_runtime_bytes: u64 = ((config.hidden_size * (3 + GPU_PREFILL_CHUNK_SIZE * 2)
-            + q_dim * 2
-            + kv_dim * 2
+            + max_q_dim * 2
+            + max_kv_dim * 2
             + max_inner
             + echo_delta_elems
-            + config.intermediate_size * 2
+            + max_inter * 2
+            + ple_step_elems * (1 + GPU_PREFILL_CHUNK_SIZE)
+            + max_layer_hd
             + if lm_head.is_some() {
                 config.vocab_size * 2
             } else {
                 0
             }
-            + 256
-            + half_dim) as u64)
+            + 256) as u64)
             * f32_sz;
 
         let bind_matvec = |mat: Arc<PersistentGpuMatrix>,
@@ -1404,75 +1764,226 @@ impl GpuFullModel {
             }
         };
 
+        let norm_res_add_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("norm-res-add-bg"),
+            layout: &bgl_2vec,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: hidden_len_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: hidden_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: norm_buf.as_entire_binding(),
+                },
+            ],
+        });
+
+        let mut layer_meta = Vec::with_capacity(layer_specs.len());
         let mut layers = Vec::with_capacity(layer_specs.len());
-        for spec in layer_specs {
+        for (l_idx, spec) in layer_specs.into_iter().enumerate() {
+            let l_hd = if spec.head_dim > 0 {
+                spec.head_dim
+            } else {
+                config.head_dim
+            };
+            let l_kv_heads = if spec.num_kv_heads > 0 {
+                spec.num_kv_heads
+            } else {
+                config.num_kv_heads
+            };
+            let l_kv_dim = l_kv_heads * l_hd;
+            let l_q_dim = config.num_heads * l_hd;
+            let l_inter = if spec.intermediate_size > 0 {
+                spec.intermediate_size
+            } else {
+                config.intermediate_size
+            };
+            let l_half = l_hd / 2;
+
+            if let Some(src) = spec.kv_shared_from
+                && (src >= l_idx
+                    || layer_meta
+                        .get(src)
+                        .is_none_or(|m: &LayerAttnMeta| m.kv_shared_from.is_some()))
+            {
+                return Err(GpuComputeError::DimensionExceedsScratch {
+                    dim: src,
+                    max_dim: l_idx,
+                });
+            }
+
+            let l_inv_freq: Vec<f32> = if spec.rope_inv_freq.is_empty() {
+                if l_hd == config.head_dim && config.rope_inv_freq.len() == l_half {
+                    config.rope_inv_freq.clone()
+                } else {
+                    (0..l_half)
+                        .map(|i| {
+                            (1.0_f64 / config.rope_theta.powf((2 * i) as f64 / l_hd as f64)) as f32
+                        })
+                        .collect()
+                }
+            } else {
+                let mut v = spec.rope_inv_freq.clone();
+                if v.len() > l_half {
+                    return Err(GpuComputeError::DimensionExceedsScratch {
+                        dim: v.len(),
+                        max_dim: l_half,
+                    });
+                }
+                v.resize(l_half, 0.0);
+                v
+            };
+            let rotary_pairs = spec.rotary_pairs.unwrap_or(l_half).min(l_half);
+            let l_attn_factor = spec
+                .rope_attention_factor
+                .filter(|f| f.is_finite() && *f > 0.0)
+                .unwrap_or(default_attn_factor);
+            let l_attn_scale = spec
+                .attn_scale
+                .unwrap_or_else(|| 1.0 / (l_hd as f32).sqrt());
+            let kv_shared = spec.kv_shared_from.is_some();
+
+            layer_meta.push(LayerAttnMeta {
+                head_dim: l_hd,
+                num_kv_heads: l_kv_heads,
+                kv_dim: l_kv_dim,
+                kv_shared_from: spec.kv_shared_from,
+            });
+
             let mut owned = Vec::new();
-            let in_norm_f32: Vec<f32> = spec.input_norm.iter().map(|&v| v as f32).collect();
-            let in_norm_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("layer-in-norm"),
-                contents: bytemuck::cast_slice(&in_norm_f32),
+            let attn_params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("layer-attn-params"),
+                contents: bytemuck::bytes_of(&LayerAttnParams {
+                    num_heads: config.num_heads as u32,
+                    num_kv_heads: l_kv_heads as u32,
+                    head_dim: l_hd as u32,
+                    kv_dim: l_kv_dim as u32,
+                    rotary_pairs: rotary_pairs as u32,
+                    sliding_window: spec.sliding_window.unwrap_or(0) as u32,
+                    attn_scale: l_attn_scale,
+                    rope_attention_factor: l_attn_factor,
+                    kv_shared: u32::from(kv_shared),
+                    _pad0: 0,
+                    _pad1: 0,
+                    _pad2: 0,
+                }),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let rope_inv_freq_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("layer-rope-inv-freq"),
+                contents: bytemuck::cast_slice(&l_inv_freq),
                 usage: wgpu::BufferUsages::STORAGE,
             });
-            vram_runtime_bytes += (in_norm_f32.len() as u64) * f32_sz;
-            let input_norm_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("layer-in-norm-bg"),
-                layout: &bgl_norm,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: norm_params_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: hidden_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: in_norm_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: norm_buf.as_entire_binding(),
-                    },
-                ],
-            });
-            owned.push(in_norm_buf);
+            vram_runtime_bytes += (l_inv_freq.len() as u64) * f32_sz;
 
-            let post_norm_f32: Vec<f32> = spec.post_attn_norm.iter().map(|&v| v as f32).collect();
-            let post_norm_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("layer-post-norm"),
-                contents: bytemuck::cast_slice(&post_norm_f32),
-                usage: wgpu::BufferUsages::STORAGE,
+            let head_norm_params_buf =
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("layer-head-norm-params"),
+                    contents: bytemuck::bytes_of(&RmsNormParams {
+                        len: l_hd as u32,
+                        eps: config.rms_norm_eps as f32,
+                        _pad0: 0,
+                        _pad1: 0,
+                    }),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+            let q_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("layer-q-len"),
+                contents: bytemuck::bytes_of(&VecLenParams {
+                    len: l_q_dim as u32,
+                    _pad0: 0,
+                    _pad1: 0,
+                    _pad2: 0,
+                }),
+                usage: wgpu::BufferUsages::UNIFORM,
             });
-            vram_runtime_bytes += (post_norm_f32.len() as u64) * f32_sz;
-            let post_attn_norm_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("layer-post-norm-bg"),
-                layout: &bgl_norm,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: norm_params_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: hidden_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: post_norm_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: norm_buf.as_entire_binding(),
-                    },
-                ],
+            let kv_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("layer-kv-len"),
+                contents: bytemuck::bytes_of(&VecLenParams {
+                    len: l_kv_dim as u32,
+                    _pad0: 0,
+                    _pad1: 0,
+                    _pad2: 0,
+                }),
+                usage: wgpu::BufferUsages::UNIFORM,
             });
-            owned.push(post_norm_buf);
+            let inter_len_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("layer-inter-len"),
+                contents: bytemuck::bytes_of(&VecLenParams {
+                    len: l_inter as u32,
+                    _pad0: 0,
+                    _pad1: 0,
+                    _pad2: 0,
+                }),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
 
-            let mut make_bias = |bias: Option<Vec<f64>>,
-                                 dst_buf: &wgpu::Buffer,
-                                 len_buf: &wgpu::Buffer|
-             -> Option<(wgpu::BindGroup, u32)> {
+            let make_hidden_norm = |w_vec: Vec<f64>,
+                                    src_buf: &wgpu::Buffer,
+                                    dst_buf: &wgpu::Buffer|
+             -> (wgpu::BindGroup, wgpu::Buffer, u64) {
+                let wf32: Vec<f32> = w_vec.iter().map(|&v| v as f32).collect();
+                let bytes = (wf32.len() as u64) * f32_sz;
+                let w_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("layer-hidden-norm"),
+                    contents: bytemuck::cast_slice(&wf32),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("layer-hidden-norm-bg"),
+                    layout: &bgl_norm,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: norm_params_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: src_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: w_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: dst_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+                (bg, w_buf, bytes)
+            };
+
+            let (input_norm_bg, in_norm_wbuf, in_norm_bytes) =
+                make_hidden_norm(spec.input_norm, &hidden_buf, &norm_buf);
+            owned.push(in_norm_wbuf);
+            vram_runtime_bytes += in_norm_bytes;
+            let post_operator_norm_bg = spec.post_operator_norm.map(|w| {
+                let (bg, wbuf, bytes) = make_hidden_norm(w, &proj_tmp_buf, &norm_buf);
+                owned.push(wbuf);
+                vram_runtime_bytes += bytes;
+                bg
+            });
+            let (post_attn_norm_bg, post_attn_wbuf, post_attn_bytes) =
+                make_hidden_norm(spec.post_attn_norm, &hidden_buf, &norm_buf);
+            owned.push(post_attn_wbuf);
+            vram_runtime_bytes += post_attn_bytes;
+            let post_ffn_norm_bg = spec.post_ffn_norm.map(|w| {
+                let (bg, wbuf, bytes) = make_hidden_norm(w, &proj_tmp_buf, &norm_buf);
+                owned.push(wbuf);
+                vram_runtime_bytes += bytes;
+                bg
+            });
+
+            let make_bias = |bias: Option<Vec<f64>>,
+                             dst_buf: &wgpu::Buffer,
+                             len_buf: &wgpu::Buffer|
+             -> Option<(wgpu::BindGroup, u32, wgpu::Buffer)> {
                 let b = bias?;
                 let bf32: Vec<f32> = b.iter().map(|&v| v as f32).collect();
                 let wg = (bf32.len() as u32).div_ceil(64);
@@ -1499,51 +2010,117 @@ impl GpuFullModel {
                         },
                     ],
                 });
-                owned.push(b_buf);
-                Some((bg, wg))
+                Some((bg, wg, b_buf))
             };
 
-            let q_bias_add = make_bias(spec.q_bias, &q_buf, &q_len_buf);
-            let k_bias_add = make_bias(spec.k_bias, &k_buf, &kv_len_buf);
-            let v_bias_add = make_bias(spec.v_bias, &v_buf, &kv_len_buf);
+            let q_bias_add = make_bias(spec.q_bias, &q_buf, &q_len_buf).map(|(bg, wg, buf)| {
+                owned.push(buf);
+                (bg, wg)
+            });
+            let k_bias_add = make_bias(spec.k_bias, &k_buf, &kv_len_buf).map(|(bg, wg, buf)| {
+                owned.push(buf);
+                (bg, wg)
+            });
+            let v_bias_add = make_bias(spec.v_bias, &v_buf, &kv_len_buf).map(|(bg, wg, buf)| {
+                owned.push(buf);
+                (bg, wg)
+            });
 
-            let mut make_head_norm =
-                |norm: Option<Vec<f64>>, target_buf: &wgpu::Buffer| -> Option<wgpu::BindGroup> {
-                    let w = norm?;
-                    let wf32: Vec<f32> = w.iter().map(|&v| v as f32).collect();
-                    let w_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("layer-head-norm"),
-                        contents: bytemuck::cast_slice(&wf32),
-                        usage: wgpu::BufferUsages::STORAGE,
-                    });
-                    vram_runtime_bytes += (wf32.len() as u64) * f32_sz;
-                    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("layer-head-norm-bg"),
-                        layout: &bgl_head_norm,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: head_norm_params_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: target_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: w_buf.as_entire_binding(),
-                            },
-                        ],
-                    });
-                    owned.push(w_buf);
-                    Some(bg)
-                };
-            let q_norm_bg = make_head_norm(spec.q_norm, &q_buf);
-            let k_norm_bg = make_head_norm(spec.k_norm, &k_buf);
+            let make_head_norm = |norm: Option<Vec<f64>>,
+                                  target_buf: &wgpu::Buffer|
+             -> Option<(wgpu::BindGroup, wgpu::Buffer, u64)> {
+                let w = norm?;
+                let wf32: Vec<f32> = w.iter().map(|&v| v as f32).collect();
+                let bytes = (wf32.len() as u64) * f32_sz;
+                let w_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("layer-head-norm"),
+                    contents: bytemuck::cast_slice(&wf32),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("layer-head-norm-bg"),
+                    layout: &bgl_head_norm,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: head_norm_params_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: target_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: w_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+                Some((bg, w_buf, bytes))
+            };
+            let q_norm_bg = make_head_norm(spec.q_norm, &q_buf).map(|(bg, buf, bytes)| {
+                owned.push(buf);
+                vram_runtime_bytes += bytes;
+                bg
+            });
+            let k_norm_bg = make_head_norm(spec.k_norm, &k_buf).map(|(bg, buf, bytes)| {
+                owned.push(buf);
+                vram_runtime_bytes += bytes;
+                bg
+            });
+            let v_norm_bg = if !kv_shared && spec.v_norm_no_scale {
+                Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("layer-v-norm-noscale-bg"),
+                    layout: &bgl_head_norm,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: head_norm_params_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: v_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: ones_head_buf.as_entire_binding(),
+                        },
+                    ],
+                }))
+            } else {
+                None
+            };
 
             let q_proj = bind_op(spec.q_proj, &norm_buf, &q_buf, &q_len_buf);
-            let mut k_proj = bind_op(spec.k_proj, &norm_buf, &k_buf, &kv_len_buf);
-            let mut v_proj = bind_op(spec.v_proj, &norm_buf, &v_buf, &kv_len_buf);
+            let mut k_proj = spec
+                .k_proj
+                .map(|kp| bind_op(kp, &norm_buf, &k_buf, &kv_len_buf));
+            let mut v_proj = spec
+                .v_proj
+                .map(|vp| bind_op(vp, &norm_buf, &v_buf, &kv_len_buf));
+            let k_to_v_copy = if !kv_shared && v_proj.is_none() && spec.k_eq_v {
+                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("layer-k-to-v-bg"),
+                    layout: &bgl_2vec,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: kv_len_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: v_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: k_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+                Some((bg, (l_kv_dim as u32).div_ceil(64)))
+            } else {
+                None
+            };
+
             let op_preserves_rot = |op: &BoundOperator| {
                 op.echo_right
                     .as_ref()
@@ -1556,21 +2133,24 @@ impl GpuFullModel {
             if q_proj.primary.hadamard_bg.is_some() && op_preserves_rot(&q_proj) {
                 let q_had = q_proj.primary.matrix.hadamard();
                 let mut rot_valid = true;
-                if k_proj.primary.hadamard_bg.is_some() {
-                    if k_proj.primary.matrix.hadamard() == q_had {
-                        k_proj.primary.hadamard_bg = None;
-                    } else {
+                if let Some(kp) = k_proj.as_mut() {
+                    if kp.primary.hadamard_bg.is_some() {
+                        if kp.primary.matrix.hadamard() == q_had {
+                            kp.primary.hadamard_bg = None;
+                        } else {
+                            rot_valid = false;
+                        }
+                    }
+                    if !op_preserves_rot(kp) {
                         rot_valid = false;
                     }
                 }
-                if !op_preserves_rot(&k_proj) {
-                    rot_valid = false;
-                }
                 if rot_valid
-                    && v_proj.primary.hadamard_bg.is_some()
-                    && v_proj.primary.matrix.hadamard() == q_had
+                    && let Some(vp) = v_proj.as_mut()
+                    && vp.primary.hadamard_bg.is_some()
+                    && vp.primary.matrix.hadamard() == q_had
                 {
-                    v_proj.primary.hadamard_bg = None;
+                    vp.primary.hadamard_bg = None;
                 }
             }
 
@@ -1583,22 +2163,139 @@ impl GpuFullModel {
             {
                 up_proj.primary.hadamard_bg = None;
             }
+            let mlp_act_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("layer-mlp-act-bg"),
+                layout: &bgl_2vec,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: inter_len_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: gate_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: up_buf.as_entire_binding(),
+                    },
+                ],
+            });
+
+            let (ple_gate_op, ple_act_bg, ple_proj_op, post_ple_norm_bg) = if config.ple_dim > 0
+                && let (Some(pg), Some(pp), Some(pn)) =
+                    (spec.ple_gate, spec.ple_proj, spec.post_ple_norm)
+            {
+                let pg_op = bind_op(pg, &hidden_buf, &ple_act_buf, &ple_len_buf);
+                let slice_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("layer-ple-slice"),
+                    contents: bytemuck::bytes_of(&SliceOpParams {
+                        len: config.ple_dim as u32,
+                        offset: (l_idx * config.ple_dim) as u32,
+                        _pad0: 0,
+                        _pad1: 0,
+                    }),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let act_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("layer-ple-act-bg"),
+                    layout: &bgl_2vec,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: slice_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: ple_act_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: ple_step_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+                owned.push(slice_buf);
+                let pp_op = bind_op(pp, &ple_act_buf, &proj_tmp_buf, &hidden_len_buf);
+                let (pn_bg, pn_wbuf, pn_bytes) = make_hidden_norm(pn, &proj_tmp_buf, &norm_buf);
+                owned.push(pn_wbuf);
+                vram_runtime_bytes += pn_bytes;
+                (
+                    Some(pg_op),
+                    Some((act_bg, (config.ple_dim as u32).div_ceil(64))),
+                    Some(pp_op),
+                    Some(pn_bg),
+                )
+            } else {
+                (None, None, None, None)
+            };
+
+            let layer_scalar_bg = spec.layer_scalar.map(|scale| {
+                let s_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("layer-scalar-params"),
+                    contents: bytemuck::bytes_of(&ScaleOpParams {
+                        len: config.hidden_size as u32,
+                        scale,
+                        _pad0: 0,
+                        _pad1: 0,
+                    }),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("layer-scalar-bg"),
+                    layout: &bgl_1vec,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: s_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: hidden_buf.as_entire_binding(),
+                        },
+                    ],
+                });
+                owned.push(s_buf);
+                (bg, (config.hidden_size as u32).div_ceil(64))
+            });
+
+            owned.push(head_norm_params_buf);
+            owned.push(q_len_buf);
+            owned.push(kv_len_buf);
+            owned.push(inter_len_buf);
 
             layers.push(BoundLayer {
+                num_kv_heads: l_kv_heads,
+                rope_wg: ((config.num_heads * l_half) as u32).div_ceil(64),
+                inter_wg: (l_inter as u32).div_ceil(64),
+                kv_shared,
+                attn_params_buf,
+                rope_inv_freq_buf,
                 input_norm_bg,
                 q_proj,
                 q_bias_add,
                 q_norm_bg,
                 k_proj,
                 k_bias_add,
+                k_to_v_copy,
                 k_norm_bg,
                 v_proj,
                 v_bias_add,
+                v_norm_bg,
                 o_proj: bind_op(spec.o_proj, &attn_out_buf, &proj_tmp_buf, &hidden_len_buf),
+                post_operator_norm_bg,
                 post_attn_norm_bg,
                 gate_proj,
                 up_proj,
+                mlp_act_bg,
+                use_gelu_tanh: spec.use_gelu_tanh,
                 down_proj: bind_op(spec.down_proj, &gate_buf, &proj_tmp_buf, &hidden_len_buf),
+                post_ffn_norm_bg,
+                ple_gate_op,
+                ple_act_bg,
+                ple_proj_op,
+                post_ple_norm_bg,
+                layer_scalar_bg,
                 _owned_bufs: owned,
             });
         }
@@ -1688,24 +2385,6 @@ impl GpuFullModel {
                 },
             ],
         });
-        let swiglu_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("swiglu-bg"),
-            layout: &bgl_2vec,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: inter_len_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: gate_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: up_buf.as_entire_binding(),
-                },
-            ],
-        });
 
         let mut shared_bufs = vec![
             norm_buf,
@@ -1713,20 +2392,20 @@ impl GpuFullModel {
             proj_tmp_buf,
             gate_buf,
             up_buf,
+            ple_act_buf,
+            ones_head_buf,
             echo_mid_buf,
             echo_delta_buf,
             norm_params_buf,
-            head_norm_params_buf,
             hidden_len_buf,
-            q_len_buf,
-            kv_len_buf,
-            inter_len_buf,
+            ple_len_buf,
         ];
         shared_bufs.extend(extra_shared_bufs);
 
         Ok(Self {
             engine,
             config,
+            layer_meta,
             pipeline_rmsnorm,
             pipeline_head_rmsnorm,
             pipeline_hadamard,
@@ -1736,16 +2415,20 @@ impl GpuFullModel {
             pipeline_rope_kv_int8,
             pipeline_gqa_attn_int8,
             pipeline_swiglu,
+            pipeline_geglu_tanh,
+            pipeline_geglu_tanh_offset,
             pipeline_vec_add,
+            pipeline_vec_copy,
+            pipeline_vec_scale,
             bgl_rope_kv,
             bgl_gqa_attn,
             bgl_rope_kv_int8,
             bgl_gqa_attn_int8,
             step_params_buf,
-            rope_inv_freq_buf,
-            rope_attention_factor,
+            ple_step_buf,
             prefill_embed_stage_buf,
             prefill_step_stage_buf,
+            prefill_ple_stage_buf,
             hidden_buf,
             hidden_readback_buf,
             q_buf,
@@ -1756,7 +2439,7 @@ impl GpuFullModel {
             logits_readback_buf,
             attn_res_add_bg,
             mlp_res_add_bg,
-            swiglu_bg,
+            norm_res_add_bg,
             final_norm_bg,
             lm_head: lm_head_bound,
             layers,
@@ -1778,40 +2461,55 @@ impl GpuFullModel {
         self.create_kv_cache_with_mode(max_kv_len, GpuKvMode::Fp32)
     }
 
-    /// Allocate a persistent GPU-resident KV-cache (`Fp32` or `~3.88x` smaller `Int8`) in VRAM.
+    /// Allocate a persistent GPU-resident KV-cache (`Fp32` or `~3.88x` smaller `Int8`) in VRAM,
+    /// automatically skipping KV buffer allocation for KV-shared consumer layers.
     pub fn create_kv_cache_with_mode(&self, max_kv_len: usize, mode: GpuKvMode) -> GpuKvCache {
         let len = max_kv_len.min(self.config.max_kv_len).max(1);
-        let head_dim = self.config.head_dim;
-        let effective_mode = if mode == GpuKvMode::Int8 && head_dim.is_multiple_of(4) {
+        let effective_mode = if mode == GpuKvMode::Int8
+            && self.layer_meta.iter().all(|m| m.head_dim.is_multiple_of(4))
+        {
             GpuKvMode::Int8
         } else {
             GpuKvMode::Fp32
         };
-        let kv_dim = self.config.num_kv_heads * head_dim;
         let gpu_layers = self.layers.len();
-        let mut k_bufs = Vec::with_capacity(gpu_layers);
-        let mut v_bufs = Vec::with_capacity(gpu_layers);
-        let mut scale_bufs = Vec::new();
+        let mut k_bufs: Vec<Option<wgpu::Buffer>> = Vec::with_capacity(gpu_layers);
+        let mut v_bufs: Vec<Option<wgpu::Buffer>> = Vec::with_capacity(gpu_layers);
+        let mut scale_bufs: Vec<Option<wgpu::Buffer>> = Vec::with_capacity(gpu_layers);
         let mut rope_kv_bgs = Vec::with_capacity(gpu_layers);
         let mut attn_bgs = Vec::with_capacity(gpu_layers);
         let mut total_kv_bytes: u64 = 0;
 
-        for _ in 0..gpu_layers {
+        for (l_idx, layer) in self.layers.iter().enumerate() {
+            let meta = self.layer_meta[l_idx];
             match effective_mode {
                 GpuKvMode::Fp32 => {
-                    let per_buf_bytes = (len * kv_dim * std::mem::size_of::<f32>()) as u64;
-                    let kb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("gpu-kv-k"),
-                        size: per_buf_bytes,
-                        usage: wgpu::BufferUsages::STORAGE,
-                        mapped_at_creation: false,
-                    });
-                    let vb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("gpu-kv-v"),
-                        size: per_buf_bytes,
-                        usage: wgpu::BufferUsages::STORAGE,
-                        mapped_at_creation: false,
-                    });
+                    let (kb_opt, vb_opt) = if meta.kv_shared_from.is_none() {
+                        let per_buf_bytes = (len * meta.kv_dim * std::mem::size_of::<f32>()) as u64;
+                        let kb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("gpu-kv-k"),
+                            size: per_buf_bytes,
+                            usage: wgpu::BufferUsages::STORAGE,
+                            mapped_at_creation: false,
+                        });
+                        let vb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("gpu-kv-v"),
+                            size: per_buf_bytes,
+                            usage: wgpu::BufferUsages::STORAGE,
+                            mapped_at_creation: false,
+                        });
+                        total_kv_bytes += per_buf_bytes * 2;
+                        (Some(kb), Some(vb))
+                    } else {
+                        (None, None)
+                    };
+                    let src_idx = meta.kv_shared_from.unwrap_or(l_idx);
+                    let kb_ref = kb_opt
+                        .as_ref()
+                        .unwrap_or_else(|| k_bufs[src_idx].as_ref().expect("kv producer K"));
+                    let vb_ref = vb_opt
+                        .as_ref()
+                        .unwrap_or_else(|| v_bufs[src_idx].as_ref().expect("kv producer V"));
                     let r_bg = self
                         .engine
                         .device
@@ -1825,27 +2523,31 @@ impl GpuFullModel {
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 1,
-                                    resource: self.q_buf.as_entire_binding(),
+                                    resource: layer.attn_params_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 2,
-                                    resource: self.k_buf.as_entire_binding(),
+                                    resource: self.q_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 3,
-                                    resource: self.v_buf.as_entire_binding(),
+                                    resource: self.k_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 4,
-                                    resource: kb.as_entire_binding(),
+                                    resource: self.v_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 5,
-                                    resource: vb.as_entire_binding(),
+                                    resource: kb_ref.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 6,
-                                    resource: self.rope_inv_freq_buf.as_entire_binding(),
+                                    resource: vb_ref.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 7,
+                                    resource: layer.rope_inv_freq_buf.as_entire_binding(),
                                 },
                             ],
                         });
@@ -1862,49 +2564,69 @@ impl GpuFullModel {
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 1,
-                                    resource: self.q_buf.as_entire_binding(),
+                                    resource: layer.attn_params_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 2,
-                                    resource: kb.as_entire_binding(),
+                                    resource: self.q_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 3,
-                                    resource: vb.as_entire_binding(),
+                                    resource: kb_ref.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 4,
+                                    resource: vb_ref.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 5,
                                     resource: self.attn_out_buf.as_entire_binding(),
                                 },
                             ],
                         });
-                    total_kv_bytes += per_buf_bytes * 2;
-                    k_bufs.push(kb);
-                    v_bufs.push(vb);
+                    k_bufs.push(kb_opt);
+                    v_bufs.push(vb_opt);
+                    scale_bufs.push(None);
                     rope_kv_bgs.push(r_bg);
                     attn_bgs.push(a_bg);
                 }
                 GpuKvMode::Int8 => {
-                    let per_buf_bytes = (len * kv_dim).max(4) as u64;
-                    let scale_bytes =
-                        (len * self.config.num_kv_heads * 2 * std::mem::size_of::<f32>()) as u64;
-                    let kb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("gpu-kv-k-i8"),
-                        size: per_buf_bytes,
-                        usage: wgpu::BufferUsages::STORAGE,
-                        mapped_at_creation: false,
-                    });
-                    let vb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("gpu-kv-v-i8"),
-                        size: per_buf_bytes,
-                        usage: wgpu::BufferUsages::STORAGE,
-                        mapped_at_creation: false,
-                    });
-                    let sb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("gpu-kv-scales"),
-                        size: scale_bytes,
-                        usage: wgpu::BufferUsages::STORAGE,
-                        mapped_at_creation: false,
+                    let (kb_opt, vb_opt, sb_opt) = if meta.kv_shared_from.is_none() {
+                        let per_buf_bytes = (len * meta.kv_dim).max(4) as u64;
+                        let scale_bytes =
+                            (len * meta.num_kv_heads * 2 * std::mem::size_of::<f32>()) as u64;
+                        let kb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("gpu-kv-k-i8"),
+                            size: per_buf_bytes,
+                            usage: wgpu::BufferUsages::STORAGE,
+                            mapped_at_creation: false,
+                        });
+                        let vb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("gpu-kv-v-i8"),
+                            size: per_buf_bytes,
+                            usage: wgpu::BufferUsages::STORAGE,
+                            mapped_at_creation: false,
+                        });
+                        let sb = self.engine.device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("gpu-kv-scales"),
+                            size: scale_bytes,
+                            usage: wgpu::BufferUsages::STORAGE,
+                            mapped_at_creation: false,
+                        });
+                        total_kv_bytes += per_buf_bytes * 2 + scale_bytes;
+                        (Some(kb), Some(vb), Some(sb))
+                    } else {
+                        (None, None, None)
+                    };
+                    let src_idx = meta.kv_shared_from.unwrap_or(l_idx);
+                    let kb_ref = kb_opt
+                        .as_ref()
+                        .unwrap_or_else(|| k_bufs[src_idx].as_ref().expect("kv producer K"));
+                    let vb_ref = vb_opt
+                        .as_ref()
+                        .unwrap_or_else(|| v_bufs[src_idx].as_ref().expect("kv producer V"));
+                    let sb_ref = sb_opt.as_ref().unwrap_or_else(|| {
+                        scale_bufs[src_idx].as_ref().expect("kv producer scales")
                     });
                     let r_bg = self
                         .engine
@@ -1919,31 +2641,35 @@ impl GpuFullModel {
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 1,
-                                    resource: self.q_buf.as_entire_binding(),
+                                    resource: layer.attn_params_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 2,
-                                    resource: self.k_buf.as_entire_binding(),
+                                    resource: self.q_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 3,
-                                    resource: self.v_buf.as_entire_binding(),
+                                    resource: self.k_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 4,
-                                    resource: kb.as_entire_binding(),
+                                    resource: self.v_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 5,
-                                    resource: vb.as_entire_binding(),
+                                    resource: kb_ref.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 6,
-                                    resource: sb.as_entire_binding(),
+                                    resource: vb_ref.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 7,
-                                    resource: self.rope_inv_freq_buf.as_entire_binding(),
+                                    resource: sb_ref.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 8,
+                                    resource: layer.rope_inv_freq_buf.as_entire_binding(),
                                 },
                             ],
                         });
@@ -1960,30 +2686,33 @@ impl GpuFullModel {
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 1,
-                                    resource: self.q_buf.as_entire_binding(),
+                                    resource: layer.attn_params_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 2,
-                                    resource: kb.as_entire_binding(),
+                                    resource: self.q_buf.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 3,
-                                    resource: vb.as_entire_binding(),
+                                    resource: kb_ref.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 4,
-                                    resource: sb.as_entire_binding(),
+                                    resource: vb_ref.as_entire_binding(),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 5,
+                                    resource: sb_ref.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 6,
                                     resource: self.attn_out_buf.as_entire_binding(),
                                 },
                             ],
                         });
-                    total_kv_bytes += per_buf_bytes * 2 + scale_bytes;
-                    k_bufs.push(kb);
-                    v_bufs.push(vb);
-                    scale_bufs.push(sb);
+                    k_bufs.push(kb_opt);
+                    v_bufs.push(vb_opt);
+                    scale_bufs.push(sb_opt);
                     rope_kv_bgs.push(r_bg);
                     attn_bgs.push(a_bg);
                 }
@@ -2023,8 +2752,6 @@ impl GpuFullModel {
         pass: &mut wgpu::ComputePass<'a>,
         cache: &'a GpuKvCache,
         hidden_wg: u32,
-        inter_wg: u32,
-        rope_wg: u32,
     ) {
         for (l_idx, layer) in self.layers.iter().enumerate() {
             // 1. Pre-attention RMSNorm
@@ -2032,7 +2759,7 @@ impl GpuFullModel {
             pass.set_bind_group(0, &layer.input_norm_bg, &[]);
             pass.dispatch_workgroups(1, 1, 1);
 
-            // 2. Q, K, V compressed projections (+ optional Qwen2 biases & Qwen3 per-head RMSNorm)
+            // 2. Q, K, V projections (+ optional biases, Q/K/V norms, k_eq_v copy)
             self.dispatch_op(pass, &layer.q_proj);
             if let Some((bg, wg)) = &layer.q_bias_add {
                 pass.set_pipeline(&self.pipeline_vec_add);
@@ -2044,8 +2771,23 @@ impl GpuFullModel {
                 pass.set_bind_group(0, bg, &[]);
                 pass.dispatch_workgroups(self.config.num_heads as u32, 1, 1);
             }
-            self.dispatch_op(pass, &layer.k_proj);
-            if let Some((bg, wg)) = &layer.k_bias_add {
+            if let Some(kp) = &layer.k_proj {
+                self.dispatch_op(pass, kp);
+                if let Some((bg, wg)) = &layer.k_bias_add {
+                    pass.set_pipeline(&self.pipeline_vec_add);
+                    pass.set_bind_group(0, bg, &[]);
+                    pass.dispatch_workgroups(*wg, 1, 1);
+                }
+            }
+            if let Some(vp) = &layer.v_proj {
+                self.dispatch_op(pass, vp);
+            } else if let Some((bg, wg)) = &layer.k_to_v_copy {
+                // k_eq_v must copy raw k_proj output before k_norm mutates k_buf.
+                pass.set_pipeline(&self.pipeline_vec_copy);
+                pass.set_bind_group(0, bg, &[]);
+                pass.dispatch_workgroups(*wg, 1, 1);
+            }
+            if let Some((bg, wg)) = &layer.v_bias_add {
                 pass.set_pipeline(&self.pipeline_vec_add);
                 pass.set_bind_group(0, bg, &[]);
                 pass.dispatch_workgroups(*wg, 1, 1);
@@ -2053,13 +2795,12 @@ impl GpuFullModel {
             if let Some(bg) = &layer.k_norm_bg {
                 pass.set_pipeline(&self.pipeline_head_rmsnorm);
                 pass.set_bind_group(0, bg, &[]);
-                pass.dispatch_workgroups(self.config.num_kv_heads as u32, 1, 1);
+                pass.dispatch_workgroups(layer.num_kv_heads as u32, 1, 1);
             }
-            self.dispatch_op(pass, &layer.v_proj);
-            if let Some((bg, wg)) = &layer.v_bias_add {
-                pass.set_pipeline(&self.pipeline_vec_add);
+            if let Some(bg) = &layer.v_norm_bg {
+                pass.set_pipeline(&self.pipeline_head_rmsnorm);
                 pass.set_bind_group(0, bg, &[]);
-                pass.dispatch_workgroups(*wg, 1, 1);
+                pass.dispatch_workgroups(layer.num_kv_heads as u32, 1, 1);
             }
 
             // 3. In-place RoPE + append K/V to VRAM KV-cache (FP32 or packed INT8)
@@ -2067,33 +2808,46 @@ impl GpuFullModel {
                 GpuKvMode::Fp32 => {
                     pass.set_pipeline(&self.pipeline_rope_kv);
                     pass.set_bind_group(0, &cache.rope_kv_bgs[l_idx], &[]);
-                    pass.dispatch_workgroups(rope_wg, 1, 1);
+                    pass.dispatch_workgroups(layer.rope_wg, 1, 1);
 
-                    // 4. Causal GQA Attention in VRAM (FP32 KV)
+                    // 4. Causal / Sliding-Window GQA Attention in VRAM (FP32 KV)
                     pass.set_pipeline(&self.pipeline_gqa_attn);
                     pass.set_bind_group(0, &cache.attn_bgs[l_idx], &[]);
                     pass.dispatch_workgroups(self.config.num_heads as u32, 1, 1);
                 }
                 GpuKvMode::Int8 => {
-                    let head_wg = self.config.num_heads.max(self.config.num_kv_heads) as u32;
+                    let head_wg = if layer.kv_shared {
+                        self.config.num_heads as u32
+                    } else {
+                        self.config.num_heads.max(layer.num_kv_heads) as u32
+                    };
                     pass.set_pipeline(&self.pipeline_rope_kv_int8);
                     pass.set_bind_group(0, &cache.rope_kv_bgs[l_idx], &[]);
                     pass.dispatch_workgroups(head_wg, 1, 1);
 
-                    // 4. Causal GQA Attention in VRAM (packed INT8 KV)
+                    // 4. Causal / Sliding-Window GQA Attention in VRAM (packed INT8 KV)
                     pass.set_pipeline(&self.pipeline_gqa_attn_int8);
                     pass.set_bind_group(0, &cache.attn_bgs[l_idx], &[]);
                     pass.dispatch_workgroups(self.config.num_heads as u32, 1, 1);
                 }
             }
 
-            // 5. O projection + residual add
+            // 5. O projection (+ optional post-operator norm) + residual add
             self.dispatch_op(pass, &layer.o_proj);
-            pass.set_pipeline(&self.pipeline_vec_add);
-            pass.set_bind_group(0, &self.attn_res_add_bg, &[]);
-            pass.dispatch_workgroups(hidden_wg, 1, 1);
+            if let Some(post_op_bg) = &layer.post_operator_norm_bg {
+                pass.set_pipeline(&self.pipeline_rmsnorm);
+                pass.set_bind_group(0, post_op_bg, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+                pass.set_pipeline(&self.pipeline_vec_add);
+                pass.set_bind_group(0, &self.norm_res_add_bg, &[]);
+                pass.dispatch_workgroups(hidden_wg, 1, 1);
+            } else {
+                pass.set_pipeline(&self.pipeline_vec_add);
+                pass.set_bind_group(0, &self.attn_res_add_bg, &[]);
+                pass.dispatch_workgroups(hidden_wg, 1, 1);
+            }
 
-            // 6. Post-attention RMSNorm + SwiGLU MLP + residual add
+            // 6. Pre-feedforward RMSNorm + SwiGLU / GeGLU-tanh MLP (+ optional post-FFN norm) + residual add
             pass.set_pipeline(&self.pipeline_rmsnorm);
             pass.set_bind_group(0, &layer.post_attn_norm_bg, &[]);
             pass.dispatch_workgroups(1, 1, 1);
@@ -2101,14 +2855,54 @@ impl GpuFullModel {
             self.dispatch_op(pass, &layer.gate_proj);
             self.dispatch_op(pass, &layer.up_proj);
 
-            pass.set_pipeline(&self.pipeline_swiglu);
-            pass.set_bind_group(0, &self.swiglu_bg, &[]);
-            pass.dispatch_workgroups(inter_wg, 1, 1);
+            if layer.use_gelu_tanh {
+                pass.set_pipeline(&self.pipeline_geglu_tanh);
+            } else {
+                pass.set_pipeline(&self.pipeline_swiglu);
+            }
+            pass.set_bind_group(0, &layer.mlp_act_bg, &[]);
+            pass.dispatch_workgroups(layer.inter_wg, 1, 1);
 
             self.dispatch_op(pass, &layer.down_proj);
-            pass.set_pipeline(&self.pipeline_vec_add);
-            pass.set_bind_group(0, &self.mlp_res_add_bg, &[]);
-            pass.dispatch_workgroups(hidden_wg, 1, 1);
+            if let Some(post_ffn_bg) = &layer.post_ffn_norm_bg {
+                pass.set_pipeline(&self.pipeline_rmsnorm);
+                pass.set_bind_group(0, post_ffn_bg, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+                pass.set_pipeline(&self.pipeline_vec_add);
+                pass.set_bind_group(0, &self.norm_res_add_bg, &[]);
+                pass.dispatch_workgroups(hidden_wg, 1, 1);
+            } else {
+                pass.set_pipeline(&self.pipeline_vec_add);
+                pass.set_bind_group(0, &self.mlp_res_add_bg, &[]);
+                pass.dispatch_workgroups(hidden_wg, 1, 1);
+            }
+
+            // 7. Optional Gemma 4 Per-Layer Embedding (PLE) gated residual injection
+            if let (Some(pg_op), Some((act_bg, act_wg)), Some(pp_op), Some(pn_bg)) = (
+                &layer.ple_gate_op,
+                &layer.ple_act_bg,
+                &layer.ple_proj_op,
+                &layer.post_ple_norm_bg,
+            ) {
+                self.dispatch_op(pass, pg_op);
+                pass.set_pipeline(&self.pipeline_geglu_tanh_offset);
+                pass.set_bind_group(0, act_bg, &[]);
+                pass.dispatch_workgroups(*act_wg, 1, 1);
+                self.dispatch_op(pass, pp_op);
+                pass.set_pipeline(&self.pipeline_rmsnorm);
+                pass.set_bind_group(0, pn_bg, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+                pass.set_pipeline(&self.pipeline_vec_add);
+                pass.set_bind_group(0, &self.norm_res_add_bg, &[]);
+                pass.dispatch_workgroups(hidden_wg, 1, 1);
+            }
+
+            // 8. Optional Gemma 4 per-layer scalar
+            if let Some((bg, wg)) = &layer.layer_scalar_bg {
+                pass.set_pipeline(&self.pipeline_vec_scale);
+                pass.set_bind_group(0, bg, &[]);
+                pass.dispatch_workgroups(*wg, 1, 1);
+            }
         }
     }
 
@@ -2145,27 +2939,66 @@ impl GpuFullModel {
         Ok(result)
     }
 
-    fn step_params(&self, position: usize) -> StepParams {
-        let head_dim = self.config.head_dim;
-        let kv_dim = self.config.num_kv_heads * head_dim;
-        StepParams {
+    fn step_params(&self, position: usize) -> TokenStepParams {
+        TokenStepParams {
             pos: position as u32,
             seq_len: (position + 1) as u32,
-            num_heads: self.config.num_heads as u32,
-            num_kv_heads: self.config.num_kv_heads as u32,
-            head_dim: head_dim as u32,
-            kv_dim: kv_dim as u32,
-            rope_attention_factor: self.rope_attention_factor,
-            inv_sqrt_head_dim: 1.0 / (head_dim as f32).sqrt(),
+            _pad0: 0,
+            _pad1: 0,
         }
     }
 
-    /// Execute the GPU-resident prefix layers (`0..gpu_layers`) for one token (`embed_vec` at
-    /// `position`) in a single GPU submission, returning the post-prefix `hidden_size` `f32` vector
-    /// for CPU tail layers in Adaptive Split Residency.
+    fn flatten_ple_token(&self, ple_layers: &[Vec<f64>]) -> Result<Vec<f32>, GpuComputeError> {
+        let d = self.config.ple_dim;
+        if ple_layers.len() < self.layers.len() {
+            return Err(GpuComputeError::DimensionExceedsScratch {
+                dim: ple_layers.len(),
+                max_dim: self.layers.len(),
+            });
+        }
+        let mut flat = Vec::with_capacity(self.layers.len() * d);
+        for v in &ple_layers[..self.layers.len()] {
+            if v.len() != d {
+                return Err(GpuComputeError::DimensionExceedsScratch {
+                    dim: v.len(),
+                    max_dim: d,
+                });
+            }
+            flat.extend(v.iter().map(|&x| x as f32));
+        }
+        Ok(flat)
+    }
+
+    fn apply_softcapping(&self, logits: &mut [f32]) {
+        if let Some(cap) = self.config.final_logit_softcapping
+            && cap.is_finite()
+            && cap > 0.0
+        {
+            let cap32 = cap as f32;
+            let inv = 1.0_f32 / cap32;
+            for v in logits.iter_mut() {
+                *v = (*v * inv).tanh() * cap32;
+            }
+        }
+    }
+
+    /// Execute GPU-resident prefix layers (`0..gpu_layers`) for one token (`embed_vec` at
+    /// `position`) without PLE inputs.
     pub fn forward_prefix_hidden_f32(
         &self,
         embed_vec: &[f64],
+        position: usize,
+        cache: &mut GpuKvCache,
+    ) -> Result<Vec<f32>, GpuComputeError> {
+        self.forward_prefix_hidden_with_ple_f32(embed_vec, None, position, cache)
+    }
+
+    /// Execute GPU-resident prefix layers (`0..gpu_layers`) for one token (`embed_vec` + optional
+    /// per-layer `ple_inputs` at `position`) in a single GPU submission.
+    pub fn forward_prefix_hidden_with_ple_f32(
+        &self,
+        embed_vec: &[f64],
+        ple_inputs: Option<&[Vec<f64>]>,
         position: usize,
         cache: &mut GpuKvCache,
     ) -> Result<Vec<f32>, GpuComputeError> {
@@ -2175,6 +3008,15 @@ impl GpuFullModel {
                 max_dim: cache.max_kv_len,
             });
         }
+        let ple_flat = if self.config.ple_dim > 0 {
+            let ple = ple_inputs.ok_or(GpuComputeError::DimensionExceedsScratch {
+                dim: 0,
+                max_dim: self.config.ple_dim,
+            })?;
+            Some(self.flatten_ple_token(ple)?)
+        } else {
+            None
+        };
         cache.seq_len = cache.seq_len.max(position + 1);
 
         let _guard = self
@@ -2191,6 +3033,11 @@ impl GpuFullModel {
         self.engine
             .queue
             .write_buffer(&self.step_params_buf, 0, bytemuck::bytes_of(&step));
+        if let Some(flat) = ple_flat.as_deref() {
+            self.engine
+                .queue
+                .write_buffer(&self.ple_step_buf, 0, bytemuck::cast_slice(flat));
+        }
 
         let mut encoder =
             self.engine
@@ -2199,14 +3046,12 @@ impl GpuFullModel {
                     label: Some("qml-gpu-prefix-step"),
                 });
         let hidden_wg = (self.config.hidden_size as u32).div_ceil(64);
-        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
-        let rope_wg = ((self.config.num_heads * (self.config.head_dim / 2)) as u32).div_ceil(64);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("qml-gpu-prefix-pass"),
                 timestamp_writes: None,
             });
-            self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
+            self.record_transformer_layers(&mut pass, cache, hidden_wg);
         }
         let out_bytes = (self.config.hidden_size * std::mem::size_of::<f32>()) as u64;
         encoder.copy_buffer_to_buffer(&self.hidden_buf, 0, &self.hidden_readback_buf, 0, out_bytes);
@@ -2214,12 +3059,22 @@ impl GpuFullModel {
         self.map_read_f32(&self.hidden_readback_buf, self.config.hidden_size)
     }
 
-    /// Batch-prefill up to [`GPU_PREFILL_CHUNK_SIZE`] prompt tokens through GPU prefix layers
-    /// (`0..gpu_layers`) in ONE GPU submission, returning the post-prefix hidden states for each
-    /// token in the chunk.
+    /// Batch-prefill up to [`GPU_PREFILL_CHUNK_SIZE`] prompt tokens through GPU prefix layers.
     pub fn prefill_prefix_embeddings_chunk(
         &self,
         embeds: &[Vec<f64>],
+        start_position: usize,
+        cache: &mut GpuKvCache,
+    ) -> Result<Vec<Vec<f32>>, GpuComputeError> {
+        self.prefill_prefix_embeddings_chunk_with_ple(embeds, None, start_position, cache)
+    }
+
+    /// Batch-prefill up to [`GPU_PREFILL_CHUNK_SIZE`] prompt tokens (with optional per-token PLE
+    /// slices) through GPU prefix layers in ONE GPU submission.
+    pub fn prefill_prefix_embeddings_chunk_with_ple(
+        &self,
+        embeds: &[Vec<f64>],
+        ple_per_token: Option<&[Vec<Vec<f64>>]>,
         start_position: usize,
         cache: &mut GpuKvCache,
     ) -> Result<Vec<Vec<f32>>, GpuComputeError> {
@@ -2239,6 +3094,27 @@ impl GpuFullModel {
                 max_dim: cache.max_kv_len,
             });
         }
+        let has_ple = self.config.ple_dim > 0;
+        let ple_tok_elems = self.layers.len() * self.config.ple_dim;
+        let mut flat_ple = if has_ple {
+            let ples = ple_per_token.ok_or(GpuComputeError::DimensionExceedsScratch {
+                dim: 0,
+                max_dim: self.config.ple_dim,
+            })?;
+            if ples.len() != embeds.len() {
+                return Err(GpuComputeError::DimensionExceedsScratch {
+                    dim: ples.len(),
+                    max_dim: embeds.len(),
+                });
+            }
+            let mut out = Vec::with_capacity(embeds.len() * ple_tok_elems);
+            for p in ples {
+                out.extend(self.flatten_ple_token(p)?);
+            }
+            Some(out)
+        } else {
+            None
+        };
         cache.seq_len = cache.seq_len.max(start_position + embeds.len());
 
         let _guard = self
@@ -2264,6 +3140,13 @@ impl GpuFullModel {
             0,
             bytemuck::cast_slice(&steps),
         );
+        if let Some(fp) = flat_ple.take() {
+            self.engine.queue.write_buffer(
+                &self.prefill_ple_stage_buf,
+                0,
+                bytemuck::cast_slice(&fp),
+            );
+        }
 
         let mut encoder =
             self.engine
@@ -2272,10 +3155,9 @@ impl GpuFullModel {
                     label: Some("qml-gpu-prefix-prefill-chunk"),
                 });
         let hidden_bytes = (h * std::mem::size_of::<f32>()) as u64;
-        let step_bytes = std::mem::size_of::<StepParams>() as u64;
+        let step_bytes = std::mem::size_of::<TokenStepParams>() as u64;
+        let ple_bytes = (ple_tok_elems * std::mem::size_of::<f32>()) as u64;
         let hidden_wg = (h as u32).div_ceil(64);
-        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
-        let rope_wg = ((self.config.num_heads * (self.config.head_dim / 2)) as u32).div_ceil(64);
 
         for i in 0..embeds.len() {
             encoder.copy_buffer_to_buffer(
@@ -2292,12 +3174,21 @@ impl GpuFullModel {
                 0,
                 step_bytes,
             );
+            if has_ple {
+                encoder.copy_buffer_to_buffer(
+                    &self.prefill_ple_stage_buf,
+                    (i as u64) * ple_bytes,
+                    &self.ple_step_buf,
+                    0,
+                    ple_bytes,
+                );
+            }
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("qml-gpu-prefix-prefill-pass"),
                     timestamp_writes: None,
                 });
-                self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
+                self.record_transformer_layers(&mut pass, cache, hidden_wg);
             }
             encoder.copy_buffer_to_buffer(
                 &self.hidden_buf,
@@ -2321,6 +3212,18 @@ impl GpuFullModel {
         position: usize,
         cache: &mut GpuKvCache,
     ) -> Result<Vec<f32>, GpuComputeError> {
+        self.forward_embedding_with_ple_f32(embed_vec, None, position, cache)
+    }
+
+    /// Execute a COMPLETE transformer forward pass for one token (`embed_vec` + optional
+    /// per-layer `ple_inputs` at `position`) in a **SINGLE GPU submission**.
+    pub fn forward_embedding_with_ple_f32(
+        &self,
+        embed_vec: &[f64],
+        ple_inputs: Option<&[Vec<f64>]>,
+        position: usize,
+        cache: &mut GpuKvCache,
+    ) -> Result<Vec<f32>, GpuComputeError> {
         let (Some(final_norm_bg), Some(lm_head), Some(logits_buf), Some(logits_readback_buf)) = (
             self.final_norm_bg.as_ref(),
             self.lm_head.as_ref(),
@@ -2338,6 +3241,15 @@ impl GpuFullModel {
                 max_dim: cache.max_kv_len,
             });
         }
+        let ple_flat = if self.config.ple_dim > 0 {
+            let ple = ple_inputs.ok_or(GpuComputeError::DimensionExceedsScratch {
+                dim: 0,
+                max_dim: self.config.ple_dim,
+            })?;
+            Some(self.flatten_ple_token(ple)?)
+        } else {
+            None
+        };
         cache.seq_len = cache.seq_len.max(position + 1);
 
         let _guard = self
@@ -2354,6 +3266,11 @@ impl GpuFullModel {
         self.engine
             .queue
             .write_buffer(&self.step_params_buf, 0, bytemuck::bytes_of(&step));
+        if let Some(flat) = ple_flat.as_deref() {
+            self.engine
+                .queue
+                .write_buffer(&self.ple_step_buf, 0, bytemuck::cast_slice(flat));
+        }
 
         let mut encoder =
             self.engine
@@ -2362,8 +3279,6 @@ impl GpuFullModel {
                     label: Some("qml-gpu-full-step"),
                 });
         let hidden_wg = (self.config.hidden_size as u32).div_ceil(64);
-        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
-        let rope_wg = ((self.config.num_heads * (self.config.head_dim / 2)) as u32).div_ceil(64);
 
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -2371,9 +3286,9 @@ impl GpuFullModel {
                 timestamp_writes: None,
             });
 
-            self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
+            self.record_transformer_layers(&mut pass, cache, hidden_wg);
 
-            // 7. Final RMSNorm + LM Head
+            // Final RMSNorm + LM Head
             pass.set_pipeline(&self.pipeline_rmsnorm);
             pass.set_bind_group(0, final_norm_bg, &[]);
             pass.dispatch_workgroups(1, 1, 1);
@@ -2385,7 +3300,9 @@ impl GpuFullModel {
         encoder.copy_buffer_to_buffer(logits_buf, 0, logits_readback_buf, 0, out_bytes);
         self.engine.queue.submit(Some(encoder.finish()));
 
-        self.map_read_f32(logits_readback_buf, self.config.vocab_size)
+        let mut logits = self.map_read_f32(logits_readback_buf, self.config.vocab_size)?;
+        self.apply_softcapping(&mut logits);
+        Ok(logits)
     }
 
     /// Execute a COMPLETE transformer forward pass for one token (`embed_vec` at `position`)
@@ -2400,14 +3317,43 @@ impl GpuFullModel {
         Ok(f32s.into_iter().map(f64::from).collect())
     }
 
+    /// Execute a COMPLETE transformer forward pass for one token (`embed_vec` + optional PLE inputs),
+    /// returning `vocab_size` `f64` logits.
+    pub fn forward_embedding_with_ple(
+        &self,
+        embed_vec: &[f64],
+        ple_inputs: Option<&[Vec<f64>]>,
+        position: usize,
+        cache: &mut GpuKvCache,
+    ) -> Result<Vec<f64>, GpuComputeError> {
+        let f32s = self.forward_embedding_with_ple_f32(embed_vec, ple_inputs, position, cache)?;
+        Ok(f32s.into_iter().map(f64::from).collect())
+    }
+
     /// Batch-prefill up to [`GPU_PREFILL_CHUNK_SIZE`] prompt tokens in ONE GPU `CommandEncoder`
     /// submission, **completely skipping `lm_head` and host readback on all non-final tokens**.
-    ///
-    /// When `compute_last_logits` is `true`, runs `final_norm + lm_head` on the final token in the
-    /// chunk and returns its `f32` logits; otherwise returns `Ok(None)` after advancing the KV cache.
     pub fn prefill_embeddings_chunk(
         &self,
         embeds: &[Vec<f64>],
+        start_position: usize,
+        cache: &mut GpuKvCache,
+        compute_last_logits: bool,
+    ) -> Result<Option<Vec<f32>>, GpuComputeError> {
+        self.prefill_embeddings_chunk_with_ple(
+            embeds,
+            None,
+            start_position,
+            cache,
+            compute_last_logits,
+        )
+    }
+
+    /// Batch-prefill up to [`GPU_PREFILL_CHUNK_SIZE`] prompt tokens (with optional per-token PLE
+    /// slices) in ONE GPU `CommandEncoder` submission.
+    pub fn prefill_embeddings_chunk_with_ple(
+        &self,
+        embeds: &[Vec<f64>],
+        ple_per_token: Option<&[Vec<Vec<f64>>]>,
         start_position: usize,
         cache: &mut GpuKvCache,
         compute_last_logits: bool,
@@ -2439,7 +3385,28 @@ impl GpuFullModel {
                 max_dim: cache.max_kv_len,
             });
         }
-        let head_dim = self.config.head_dim;
+        let has_ple = self.config.ple_dim > 0;
+        let ple_tok_elems = self.layers.len() * self.config.ple_dim;
+        let mut flat_ple = if has_ple {
+            let ples = ple_per_token.ok_or(GpuComputeError::DimensionExceedsScratch {
+                dim: 0,
+                max_dim: self.config.ple_dim,
+            })?;
+            if ples.len() != embeds.len() {
+                return Err(GpuComputeError::DimensionExceedsScratch {
+                    dim: ples.len(),
+                    max_dim: embeds.len(),
+                });
+            }
+            let mut out = Vec::with_capacity(embeds.len() * ple_tok_elems);
+            for p in ples {
+                out.extend(self.flatten_ple_token(p)?);
+            }
+            Some(out)
+        } else {
+            None
+        };
+
         let final_seq_len = start_position + embeds.len();
         cache.seq_len = cache.seq_len.max(final_seq_len);
 
@@ -2465,6 +3432,13 @@ impl GpuFullModel {
             0,
             bytemuck::cast_slice(&steps),
         );
+        if let Some(fp) = flat_ple.take() {
+            self.engine.queue.write_buffer(
+                &self.prefill_ple_stage_buf,
+                0,
+                bytemuck::cast_slice(&fp),
+            );
+        }
 
         let mut encoder =
             self.engine
@@ -2473,10 +3447,9 @@ impl GpuFullModel {
                     label: Some("qml-gpu-prefill-chunk"),
                 });
         let hidden_bytes = (self.config.hidden_size * std::mem::size_of::<f32>()) as u64;
-        let step_bytes = std::mem::size_of::<StepParams>() as u64;
+        let step_bytes = std::mem::size_of::<TokenStepParams>() as u64;
+        let ple_bytes = (ple_tok_elems * std::mem::size_of::<f32>()) as u64;
         let hidden_wg = (self.config.hidden_size as u32).div_ceil(64);
-        let inter_wg = (self.config.intermediate_size as u32).div_ceil(64);
-        let rope_wg = ((self.config.num_heads * (head_dim / 2)) as u32).div_ceil(64);
 
         for i in 0..embeds.len() {
             encoder.copy_buffer_to_buffer(
@@ -2493,12 +3466,21 @@ impl GpuFullModel {
                 0,
                 step_bytes,
             );
+            if has_ple {
+                encoder.copy_buffer_to_buffer(
+                    &self.prefill_ple_stage_buf,
+                    (i as u64) * ple_bytes,
+                    &self.ple_step_buf,
+                    0,
+                    ple_bytes,
+                );
+            }
             let is_final = compute_last_logits && i + 1 == embeds.len();
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("qml-gpu-prefill-token-pass"),
                 timestamp_writes: None,
             });
-            self.record_transformer_layers(&mut pass, cache, hidden_wg, inter_wg, rope_wg);
+            self.record_transformer_layers(&mut pass, cache, hidden_wg);
             if is_final {
                 pass.set_pipeline(&self.pipeline_rmsnorm);
                 pass.set_bind_group(0, final_norm_bg, &[]);
@@ -2511,10 +3493,9 @@ impl GpuFullModel {
             let out_bytes = (self.config.vocab_size * std::mem::size_of::<f32>()) as u64;
             encoder.copy_buffer_to_buffer(logits_buf, 0, logits_readback_buf, 0, out_bytes);
             self.engine.queue.submit(Some(encoder.finish()));
-            Ok(Some(self.map_read_f32(
-                logits_readback_buf,
-                self.config.vocab_size,
-            )?))
+            let mut logits = self.map_read_f32(logits_readback_buf, self.config.vocab_size)?;
+            self.apply_softcapping(&mut logits);
+            Ok(Some(logits))
         } else {
             self.engine.queue.submit(Some(encoder.finish()));
             // Wait for chunk completion so the staging buffers can be safely reused on the next chunk

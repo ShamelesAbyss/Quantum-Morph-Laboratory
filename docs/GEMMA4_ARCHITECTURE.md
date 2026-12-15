@@ -1,6 +1,6 @@
 # Gemma 4 Architecture Specification & QML Support Matrix
 
-> **Scope Notice:** QML (`v0.12.0 | CONVERGENCE`) implements pure-Rust text-decoder architecture inspection, admission, compression, calibration, and native inference semantics for Google's Gemma 4 (`model_type: "gemma4"` / `"gemma4_unified"`) family under Apache-2.0. Audio encoders (`audio_tower`) and vision encoders (`vision_tower`) remain architectural audit / deferred multimodal stages and are explicitly separated from validated text execution.
+> **Scope Notice:** QML (`v0.12.2 | REFRACTION`) implements pure-Rust text-decoder architecture inspection, admission, compression, calibration, and native execution (CPU, `GpuHybrid`, and dense/PLE/KV-shared `GpuFull`) for Google's Gemma 4 (`model_type: "gemma4"` / `"gemma4_unified"`) family under Apache-2.0. Audio encoders (`audio_tower`) and vision encoders (`vision_tower`) remain architectural audit / deferred multimodal stages and are explicitly separated from validated text execution.
 
 ## 1. Official Google Gemma 4 Model Inventory
 
@@ -45,7 +45,7 @@ On `enable_moe_block = true`, `hidden_states` feeds BOTH the dense MLP (`post_fe
 ### 2.4 Tokenizer & Chat Template
 Gemma 4 `tokenizer.json` uses a `BPE` model (`262,144` vocab, `514,639` merges) with SentencePiece-style whitespace normalization (`" "` → `"▁"`), `Split(" ", MergedWithPrevious)` pre-tokenization, `ByteFallback` (`<0xXX>`), and turn/thought special tokens (`<bos>`, `<eos>`, `<|turn>`, `<turn|>`, `<|thought>`, `<thought|>`).
 
-## 3. QML v0.12.0 Support Matrix
+## 3. QML v0.12.2 Support Matrix
 
 | Capability | Text Backbone (`E2B`, `E4B`, `12B`, `26B-A4B`, `31B`) | Vision (`vision_tower`) | Audio (`audio_tower`) |
 |---|---|---|---|
@@ -54,8 +54,9 @@ Gemma 4 `tokenizer.json` uses a `BPE` model (`262,144` vocab, `514,639` merges) 
 | Tensor Role Classification (`qml-scope`) | Native (`per_layer_*`, `router.*`, `experts.*`, `layer_scalar`) | Classified `Other` | Classified `Other` |
 | Tokenizer & Chat Template (`qml-tokenizer`) | Native (`Metaspace`/`ByteFallback` + `<\|turn\|>` + `<\|thought\|>`) | Image token IDs reserved | Audio token IDs reserved |
 | Protected Control Weights (`is_protected_control_weight`) | Protected (`Norm`, `Bias`, `MoeRouter`, `LayerScalar`, `PerLayerScale`) | — | — |
-| Native Execution (`Cpu` / `GpuHybrid`) | Supported on validated text tensors (PLE, Shared KV, `k_eq_v`, Prop-RoPE, Softcap, Dense/MoE) | Unsupported (explicit diagnostic) | Unsupported (explicit diagnostic) |
+| Native Execution (`Cpu` / `GpuHybrid` / `GpuFull`) | `GpuFull` (`Fp32`/`Int8` KV, `head_dim <= 512`) for Dense/PLE/KV-shared (`E2B`, `E4B`, `12B`, `31B`); `GpuHybrid` + `Cpu` for `26B-A4B` MoE | Unsupported (explicit diagnostic) | Unsupported (explicit diagnostic) |
 | Compression (`INT3`, `QMR`, `MAP-B`) | Text linear projections & PLE projections | Preserved/Excluded from text runtime | Preserved/Excluded from text runtime |
 
 Hardware safety on an 8 GiB VRAM laptop (RTX 4070 + 32 GiB RAM):
 - **Recommended validation & text target:** `google/gemma-4-E2B-it` (`~9.54 GiB` full multimodal Safetensors) or text-only synthetic/compressed bundles; `31B` (~60+ GiB BF16) and `26B-A4B` (~50+ GiB BF16) exceed single-laptop full BF16 VRAM and require bounded streaming / disk-backed QMF compression or explicit host memory preflight before loading.
+- **`v0.12.2 | REFRACTION` Native `GpuFull` Verification:** Synthetic HF-matching fixtures establish `<= 3.36e-6` max (`<= 4.26e-7` mean) `CPU Fp64` vs `GpuFull Fp32 KV` parity across E2B (PLE + KV-share + double-wide MLP), 12B (`k_eq_v` + global KV), and `head_dim = 256/512` sliding-window eviction, while per-head symmetric `Int8 KV` tracks CPU `Int8` quantization variance (`0.3023` max / `0.0376` mean vs CPU's `0.2633` max / `0.0292` mean at `head_dim = 512`, `attn_scale = 1.0`).

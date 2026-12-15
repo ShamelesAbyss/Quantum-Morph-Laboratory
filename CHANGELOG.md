@@ -1,3 +1,11 @@
+## v0.12.2 | REFRACTION (2026-12-14)
+
+Native single-submission **Gemma 4 `GpuFull`** execution (`docs/releases/v0.12.2.md`):
+
+- Expanded `qml-hardware::gpu_full` WGSL kernels (`TokenStepParams`, `LayerAttnParams`, `head_dim <= 512`, `sh_k`/`sh_v` `512` floats, 8 per-thread attention accumulators) to support alternating sliding-window attention (`head_dim = 256`) and full attention (`global_head_dim = 512`), proportional RoPE (`rotary_pairs`), fixed `attn_scale`, raw K->V copy (`VEC_COPY_WGSL` for `attention_k_eq_v`), scaleless `v_norm`, and zero-allocation KV sharing across consumer layers (`num_kv_shared_layers`).
+- Implemented `GEGLU_TANH_WGSL`, per-layer `intermediate_size` (`use_double_wide_mlp`), 4-norm decoder sandwich (`post_operator_norm`, `post_ffn_norm`), `GEGLU_TANH_OFFSET_WGSL` for chunked-prefill and decode **Per-Layer Embeddings (PLE)**, `VEC_SCALE_WGSL` (`layer_scalar`), $\sqrt{d_{\text{model}}}$ embedding scaling, and `final_logit_softcapping`.
+- Admitted dense/PLE/KV-shared Gemma 4 (`E2B`, `E4B`, `12B`, `31B`) in `try_build_gpu_full_or_split` while fail-closing `26B-A4B` sparse MoE, Liquid `ShortConv`, and gated-attention layers to `GpuHybrid`, and added synthetic `head_dim = 512`, PLE, KV-share, `k_eq_v`, `INT3` Hadamard, and prefix-reuse `GpuFull` parity suites (`< 1e-3` `Fp32` KV and bounded `Int8` KV vs CPU).
+
 ## Research archive — COGNITION Model 5 & Wave I Closure (`DeepSeek-R1-Distill-Qwen-14B` + Consolidated Family Study, 2026-12-14, no new application release)
 
 - Published and anonymously verified `ShamelesAbyss/DeepSeek-R1-Distill-Qwen-14B-QMF` (rev `589603ee54a47e1c3261824e6b4fbe5e7213ee6a`, MIT, `v0.12.1 | RESONANCE`): `int3-general.qmf` (`6,003,510,565` B, `3.2517` bpp, PPL `10.4706 -> 11.3484`, Top-1 `89.20%`, composite `90.74%`, TITAN `6/12`, CONVERGENCE `8/24`) and `qmr-300-general.qmf` (`5,538,753,679` B, `3.0000` bpp, PPL `11.8964`, Top-1 `85.23%`, composite `86.62%`), reconciling the master collection to **15 repositories, 42 QMFs, `106,521,198,845` weight bytes**.

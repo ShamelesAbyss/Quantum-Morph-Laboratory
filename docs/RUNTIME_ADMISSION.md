@@ -24,6 +24,10 @@ Primary semantic references: [HF Llama defaults](https://github.com/huggingface/
 
 Building on the historical v0.6.4 SENTINEL contract above and v0.12.0 CONVERGENCE (Gemma 4, Qwen3 `head_dim`), **v0.12.1 | RESONANCE** adds mathematically faithful native support for `llama3` wavelength-band RoPE scaling and `yarn` NTK-by-parts RoPE scaling (`legacy_attn_factor` provenance tracking for upstream `attn_factor` without aliasing Hugging Face `attention_factor`) across CPU, `GpuHybrid`, streaming BF16 reference/calibration, and `GpuFull`. Unsupported active variants (`dynamic`, `longrope`, unknown) and conflicting parameter combinations remain strictly fail-closed.
 
+## v0.12.2 | REFRACTION Gemma 4 `GpuFull` Addendum
+
+**v0.12.2 | REFRACTION** enables native single-submission `GpuFull` WGPU/Vulkan execution (`head_dim <= 512`, `Fp32` and `Int8` KV caches) for dense, Per-Layer Embedding (PLE), KV-shared, and `attention_k_eq_v` Gemma 4 text models (`E2B`, `E4B`, `12B`, `31B`), including per-layer `LayerAttnParams`, hardware sliding-window bounds, `rotary_pairs` proportional RoPE, `GEGLU_TANH`, 4-norm sandwich normalization, `layer_scalar`, and `final_logit_softcapping`. Partial split residency guards against splitting across a KV-sharing boundary, and `26B-A4B` sparse MoE (`enable_moe_block`) plus Liquid `ShortConv` / `Lfm2Moe` fail closed cleanly to `GpuHybrid`.
+
 ## Optional q/k/v attention biases
 
 All three loaders use the same distinction:

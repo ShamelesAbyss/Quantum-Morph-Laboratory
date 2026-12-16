@@ -19,11 +19,15 @@ physically hardware-qualified, not run, unavailable, failed, skipped.
 - Other remote branch: `keystone-qualification` (historical, untouched).
 - Workspace: 15 crates; `qml-desktop` (eframe/egui 0.31 + wgpu 24) contains the
   current Q-Synapse implementation (`src/qsynapse.rs` and `src/qsynapse/`).
-- Gemma 4 E2B-it PRISMATIC campaign: **not complete**. The local campaign was
-  halted by an emergency closure after a host BSOD; `qmr-300-general`
-  reasoning cases R05, R06, R10, R11, R12 are incomplete. Hugging Face
-  `ShamelesAbyss/Gemma-4-E2B-it-QMF` remains at `e417e9f` (checked
-  2026-12-15). No newer findings are published.
+- Gemma 4 E2B-it PRISMATIC Model 1: **published under emergency closure** at
+  Hugging Face `ShamelesAbyss/Gemma-4-E2B-it-QMF` (`e417e9f`) with all three QMF
+  representations (`int3-general`, `qmr-300-general`, `qmr-275-latex`). Only
+  the five extended `qmr-300-general` reasoning cases (R05, R06, R10, R11, R12)
+  and final CI qualification remain outstanding. PRISMATIC is not restarted or
+  modified by LUMINA.
+- Hugging Face library registration (`quantum-morph-laboratory`) merged
+  upstream: huggingface/huggingface.js PR #3064, merged 2026-12-15T10:12:06Z.
+  LUMINA preserves this integration unchanged.
 - Historical updater investigation: no updater implementation exists in any
   commit of any branch (searched for `self_update`, `check_for_update`,
   `Updater`, GitHub Releases API usage). The only matches are governance text

@@ -33,3 +33,19 @@ physically hardware-qualified, not run, unavailable, failed, skipped.
   located in this repository; no history is inferred.
 - Frozen research executables (`D:\QML-GENESIS\tools\v0.12.x`) are on the
   owner's machine and are not accessible or affected from this environment.
+
+## C1 — Division structure (2026-12-15)
+
+Independent specialist agents, each in its own sandbox and branch off `lumina`;
+root (AEGIS) integrates into `lumina` and owns HANDOFF/CHANGELOG/README/ROADMAP/
+RELEASE_NOTES/version metadata.
+
+| Division | Branch | Scope (directive sections) |
+|---|---|---|
+| Q-UPDATE | `lumina-qupdate` | X, XVIII (updater), packaging/governance amendment, Windows/Linux E2E |
+| LUMINA + QUICKSILVER (desktop) | `lumina-qsynapse` | IV–IX, XVII, XX.A |
+| AXIOM + QUASAR | `lumina-axiom` | XI, XII.A/B/D, XV, XX.C |
+| SPECTER + PRISM + SENTINEL | `lumina-specter` | XII.C, XIII, XIV, XVI, XVIII, XX.B/E |
+| AEGIS (root) | `lumina` | integration, CI, release candidate, handoff, XXVII report |
+
+CI (`Rust CI`) now runs on pushes to `lumina` and `lumina-**`.

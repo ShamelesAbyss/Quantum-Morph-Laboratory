@@ -1,6 +1,6 @@
-# v0.12.4 | TITANFORGE
+# v0.13.0 | LUMINA
 
-TITANFORGE resolves the Gemma 4 real-checkpoint engineering blockers discovered on KEYSTONE: bounded-memory row-chunked compression for multi-billion-element PLE tables, explicit text-only multimodal scope isolation, segmented WGPU storage buffers, and upstream multi-EOS and channel reasoning compliance. See the [version-specific release notes](docs/releases/v0.12.4.md) for qualification results on `google/gemma-4-E2B-it` and compatibility details, or visit [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases). Previous frozen platforms ([KEYSTONE v0.12.3](docs/releases/v0.12.3.md), [REFRACTION v0.12.2](docs/releases/v0.12.2.md)) remain preserved.
+LUMINA delivers the Q-Synapse obsidian/amethyst conversational workspace redesign, the native transactional Q-UPDATE application lifecycle subsystem (`qml-update` + `qml-updater`), single-pass shared chunked MAP-B screening, and targeted mathematical, GPU, and architecture audits while preserving TITANFORGE/KEYSTONE safeguards and historical research compatibility. See the [version-specific release notes](docs/releases/v0.13.0.md) for full details and qualification evidence, or visit [GitHub Releases](https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases). Previous frozen platforms ([TITANFORGE v0.12.4](docs/releases/v0.12.4.md), [KEYSTONE v0.12.3](docs/releases/v0.12.3.md)) remain preserved.
 
 ### In Loving Memory of Ashlan Haley Rapponotti
 

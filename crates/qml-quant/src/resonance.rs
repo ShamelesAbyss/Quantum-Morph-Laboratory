@@ -4055,4 +4055,75 @@ mod tests {
         );
         assert_eq!(prof_single.candidates.len(), 9);
     }
+
+    #[test]
+    #[ignore = "LUMINA controlled release benchmark for single-pass chunked MAP-B screening"]
+    fn bench_single_pass_mapb_chunked_screening() {
+        use std::time::Instant;
+        // Synthetic [4096, 8960] BF16-scale matrix (70 MiB BF16 / 280 MiB FP64 full;
+        // chunk_rows=1024 keeps active FP64 chunk at ~70 MiB).
+        let rows = 4096usize;
+        let cols = 8960usize;
+        let row_chunk = 1024usize;
+        let mut rng = DeterministicRng::new(0x1300_2026);
+        let bf16_data: Vec<u16> = (0..rows * cols)
+            .map(|_| {
+                let v = (rng.next_normal() * 0.03) as f32;
+                (v.to_bits() >> 16) as u16
+            })
+            .collect();
+        let decode_chunk = |s: usize, n: usize| -> Result<DenseMatrix, MatrixError> {
+            let mut out = Vec::with_capacity(n * cols);
+            for &bits in &bf16_data[s * cols..(s + n) * cols] {
+                out.push(f32::from_bits((bits as u32) << 16) as f64);
+            }
+            DenseMatrix::from_flat(n, cols, out)
+        };
+
+        let decode_calls = std::cell::Cell::new(0usize);
+        let decode_ns = std::cell::Cell::new(0u128);
+        let t0 = Instant::now();
+        let prof = profile_tensor_for_resonance_chunked(
+            "bench.embed_tokens_per_layer.weight",
+            0,
+            rows,
+            cols,
+            1.0,
+            false,
+            None,
+            42,
+            row_chunk,
+            |s, n| {
+                decode_calls.set(decode_calls.get() + 1);
+                let dt = Instant::now();
+                let m = decode_chunk(s, n)?;
+                decode_ns.set(decode_ns.get() + dt.elapsed().as_nanos());
+                Ok(m)
+            },
+        )
+        .unwrap();
+        let single_pass_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let one_pass_decode_ms = decode_ns.get() as f64 / 1_000_000.0;
+
+        // Measure 9 additional BF16->FP64 decode passes (pre-C5 performed 10 decode passes total).
+        let t_extra = Instant::now();
+        let mut sink = 0.0f64;
+        for _pass in 0..9 {
+            let mut r = 0usize;
+            while r < rows {
+                let n = (rows - r).min(row_chunk);
+                let m = decode_chunk(r, n).unwrap();
+                sink += m.as_slice()[0];
+                r += n;
+            }
+        }
+        let nine_extra_decode_ms = t_extra.elapsed().as_secs_f64() * 1000.0;
+        let est_ten_pass_decode_only_ms = one_pass_decode_ms + nine_extra_decode_ms;
+
+        println!(
+            "MAPB_BENCH shape=[{rows},{cols}] row_chunk={row_chunk} candidates={} decode_calls={} single_pass_total_ms={single_pass_ms:.2} one_pass_decode_ms={one_pass_decode_ms:.2} nine_extra_decode_ms={nine_extra_decode_ms:.2} ten_pass_decode_total_ms={est_ten_pass_decode_only_ms:.2} saved_decode_ms={nine_extra_decode_ms:.2} sink={sink:.6}",
+            prof.candidates.len(),
+            decode_calls.get(),
+        );
+    }
 }

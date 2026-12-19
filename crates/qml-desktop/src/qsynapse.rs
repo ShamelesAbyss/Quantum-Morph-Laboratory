@@ -3121,20 +3121,22 @@ impl QSynapseState {
                         );
                         ui.add_space(6.0);
                         if let Some((mid, backend, vram_b)) = &model_summary {
-                            let fam = model_telemetry
-                                .as_ref()
-                                .map(|t| t.family_badge)
-                                .unwrap_or("NATIVE");
-                            let badge_txt = if *vram_b > 0 {
-                                format!(
-                                    "{mid} · {fam} · {backend} ({:.0} MiB)",
-                                    *vram_b as f64 / (1024.0 * 1024.0)
-                                )
-                            } else {
-                                format!("{mid} · {fam} · {backend}")
-                            };
-                            theme::pill_badge(ui, &badge_txt, palette::ACCENT_VIOLET);
-                        } else {
+                            if ui.available_width() >= 280.0 {
+                                let fam = model_telemetry
+                                    .as_ref()
+                                    .map(|t| t.family_badge)
+                                    .unwrap_or("NATIVE");
+                                let badge_txt = if *vram_b > 0 {
+                                    format!(
+                                        "{mid} · {fam} · {backend} ({:.0} MiB)",
+                                        *vram_b as f64 / (1024.0 * 1024.0)
+                                    )
+                                } else {
+                                    format!("{mid} · {fam} · {backend}")
+                                };
+                                theme::pill_badge(ui, &badge_txt, palette::ACCENT_VIOLET);
+                            }
+                        } else if ui.available_width() >= 260.0 {
                             theme::pill_badge(ui, "No model loaded", theme::AMBER);
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3211,7 +3213,7 @@ impl QSynapseState {
                                     );
                                     ui.add_space(4.0);
                                     let query = self.search.to_lowercase();
-                                    let list_h = (ui.available_height() - 230.0).clamp(140.0, 420.0);
+                                    let list_h = (ui.available_height() - 210.0).clamp(64.0, 460.0);
                                     egui::ScrollArea::vertical()
                                         .id_salt("qsynapse_sidebar_scroll")
                                         .max_height(list_h)
@@ -3251,10 +3253,22 @@ impl QSynapseState {
                                                     .corner_radius(egui::CornerRadius::same(7))
                                                     .inner_margin(egui::Margin::symmetric(8, 5))
                                                     .show(ui, |ui| {
-                                                        if ui
-                                                            .selectable_label(active, lbl)
-                                                            .clicked()
-                                                        {
+                                                        ui.set_width(ui.available_width());
+                                                        let text_col = if active {
+                                                            palette::TEXT_PRIMARY
+                                                        } else {
+                                                            palette::TEXT_SECONDARY
+                                                        };
+                                                        let resp = ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(lbl)
+                                                                    .color(text_col)
+                                                                    .size(12.5),
+                                                            )
+                                                            .truncate()
+                                                            .sense(egui::Sense::click()),
+                                                        );
+                                                        if resp.clicked() {
                                                             self.selected = index;
                                                             self.rename_buffer =
                                                                 conversation.title.clone();
@@ -3487,31 +3501,39 @@ impl QSynapseState {
                                                                     palette::user_bubble_frame()
                                                                         .show(ui, |ui| {
                                                                             ui.set_max_width(max_b);
-                                                                            if ui
-                                                                                .add(
-                                                                                    egui::TextEdit::multiline(&mut message.content)
-                                                                                        .frame(false)
-                                                                                        .desired_rows(1)
-                                                                                        .desired_width(max_b - 24.0)
-                                                                                        .text_color(palette::TEXT_PRIMARY),
-                                                                                )
-                                                                                .changed()
-                                                                            {
-                                                                                self.context_preview_dirty = true;
-                                                                            }
-                                                                            ui.horizontal(|ui| {
-                                                                                if !self.worker_active
-                                                                                    && ui.small_button("Resend").clicked()
-                                                                                {
-                                                                                    resend_edited = Some((index, message.content.clone()));
-                                                                                }
-                                                                                if ui.small_button("Branch").on_hover_text("Fork a new conversation from this message").clicked() {
-                                                                                    branch_at = Some(index + 1);
-                                                                                }
-                                                                                if ui.small_button("Copy").clicked() {
-                                                                                    ui.ctx().copy_text(message.content.clone());
-                                                                                }
-                                                                            });
+                                                                            ui.with_layout(
+                                                                                egui::Layout::top_down(
+                                                                                    egui::Align::LEFT,
+                                                                                ),
+                                                                                |ui| {
+                                                                                    if ui
+                                                                                        .add(
+                                                                                            egui::TextEdit::multiline(&mut message.content)
+                                                                                                .frame(false)
+                                                                                                .desired_rows(1)
+                                                                                                .desired_width(max_b - 24.0)
+                                                                                                .text_color(palette::TEXT_PRIMARY),
+                                                                                        )
+                                                                                        .changed()
+                                                                                    {
+                                                                                        self.context_preview_dirty = true;
+                                                                                    }
+                                                                                    ui.add_space(4.0);
+                                                                                    ui.horizontal(|ui| {
+                                                                                        if ui.small_button("Copy").clicked() {
+                                                                                            ui.ctx().copy_text(message.content.clone());
+                                                                                        }
+                                                                                        if ui.small_button("Branch").on_hover_text("Fork a new conversation from this message").clicked() {
+                                                                                            branch_at = Some(index + 1);
+                                                                                        }
+                                                                                        if !self.worker_active
+                                                                                            && ui.small_button("Resend").clicked()
+                                                                                        {
+                                                                                            resend_edited = Some((index, message.content.clone()));
+                                                                                        }
+                                                                                    });
+                                                                                },
+                                                                            );
                                                                         });
                                                                 },
                                                             );

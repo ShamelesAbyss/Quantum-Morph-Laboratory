@@ -50,7 +50,10 @@ impl ManagedFilesManifest {
         for entry in &self.files {
             validate_relative_safe_path(&entry.relative_path)?;
             if entry.sha256.len() != 64 || !entry.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(format!("invalid sha256 in manifest: {}", entry.relative_path));
+                return Err(format!(
+                    "invalid sha256 in manifest: {}",
+                    entry.relative_path
+                ));
             }
         }
         Ok(())
@@ -199,7 +202,8 @@ pub fn write_journal_atomic(path: &Path, tx: &UpdateTransaction) -> Result<(), S
         fs::create_dir_all(parent).map_err(|e| format!("create journal parent failed: {e}"))?;
     }
     let tmp = path.with_extension("json.tmp");
-    let data = serde_json::to_vec_pretty(tx).map_err(|e| format!("serialize journal failed: {e}"))?;
+    let data =
+        serde_json::to_vec_pretty(tx).map_err(|e| format!("serialize journal failed: {e}"))?;
     {
         let mut f = File::create(&tmp).map_err(|e| format!("create temp journal failed: {e}"))?;
         f.write_all(&data)
@@ -214,7 +218,8 @@ pub fn write_journal_atomic(path: &Path, tx: &UpdateTransaction) -> Result<(), S
 }
 
 pub fn read_journal(path: &Path) -> Result<UpdateTransaction, String> {
-    let bytes = fs::read(path).map_err(|e| format!("read journal {} failed: {e}", path.display()))?;
+    let bytes =
+        fs::read(path).map_err(|e| format!("read journal {} failed: {e}", path.display()))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("parse journal failed: {e}"))
 }
 
@@ -311,7 +316,10 @@ pub fn prepare_transaction(
 /// Core transactional apply + startup verification + automatic rollback engine.
 /// `launch_and_verify` receives `(exe_path, tx)` and returns `Ok(())` iff the newly
 /// spawned process launched and emitted a valid startup health marker.
-pub fn execute_transaction<F>(journal_path: &Path, launch_and_verify: F) -> Result<UpdateTransaction, String>
+pub fn execute_transaction<F>(
+    journal_path: &Path,
+    launch_and_verify: F,
+) -> Result<UpdateTransaction, String>
 where
     F: FnOnce(&Path, &UpdateTransaction) -> Result<(), String>,
 {
@@ -322,7 +330,8 @@ where
     let mut tx = read_journal(journal_path)?;
     if tx.attempts >= tx.max_attempts {
         tx.state = TransactionState::Failed;
-        tx.error_message = Some("maximum retry attempts reached; refusing endless restart loop".into());
+        tx.error_message =
+            Some("maximum retry attempts reached; refusing endless restart loop".into());
         tx.updated_unix = unix_now();
         let _ = write_journal_atomic(journal_path, &tx);
         return Err("max update attempts reached".into());
@@ -361,9 +370,11 @@ where
         if target.exists() {
             let bak = tx.backup_dir.join(&rel);
             if let Some(parent) = bak.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("create backup parent failed: {e}"))?;
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("create backup parent failed: {e}"))?;
             }
-            fs::copy(&target, &bak).map_err(|e| format!("backup {} failed: {e}", target.display()))?;
+            fs::copy(&target, &bak)
+                .map_err(|e| format!("backup {} failed: {e}", target.display()))?;
             tx.pre_existing_files.push(entry.relative_path.clone());
         } else {
             tx.newly_added_files.push(entry.relative_path.clone());
@@ -383,28 +394,45 @@ where
         if let Some(parent) = dst.parent()
             && let Err(e) = fs::create_dir_all(parent)
         {
-            return rollback_tx(journal_path, &mut tx, format!("mkdir {} failed: {e}", parent.display()));
+            return rollback_tx(
+                journal_path,
+                &mut tx,
+                format!("mkdir {} failed: {e}", parent.display()),
+            );
         }
         let tmp = dst.with_extension("qml-new");
         if let Err(e) = fs::copy(&src, &tmp) {
-            return rollback_tx(journal_path, &mut tx, format!("stage copy {} failed: {e}", dst.display()));
+            return rollback_tx(
+                journal_path,
+                &mut tx,
+                format!("stage copy {} failed: {e}", dst.display()),
+            );
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             if let Ok(meta) = fs::metadata(&src) {
-                let _ = fs::set_permissions(&tmp, PermissionsExt::from_mode(meta.permissions().mode()));
+                let _ =
+                    fs::set_permissions(&tmp, PermissionsExt::from_mode(meta.permissions().mode()));
             }
         }
         if dst.exists()
             && let Err(e) = fs::remove_file(&dst)
         {
             let _ = fs::remove_file(&tmp);
-            return rollback_tx(journal_path, &mut tx, format!("remove old {} failed: {e}", dst.display()));
+            return rollback_tx(
+                journal_path,
+                &mut tx,
+                format!("remove old {} failed: {e}", dst.display()),
+            );
         }
         if let Err(e) = fs::rename(&tmp, &dst) {
             let _ = fs::remove_file(&tmp);
-            return rollback_tx(journal_path, &mut tx, format!("rename {} failed: {e}", dst.display()));
+            return rollback_tx(
+                journal_path,
+                &mut tx,
+                format!("rename {} failed: {e}", dst.display()),
+            );
         }
     }
 
@@ -416,7 +444,11 @@ where
     let exe_rel = validate_relative_safe_path(&tx.primary_exe_rel)?;
     let exe_path = tx.install_dir.join(&exe_rel);
     if let Err(e) = launch_and_verify(&exe_path, &tx) {
-        return rollback_tx(journal_path, &mut tx, format!("startup health check failed: {e}"));
+        return rollback_tx(
+            journal_path,
+            &mut tx,
+            format!("startup health check failed: {e}"),
+        );
     }
 
     // Phase 4: Commit!
@@ -467,7 +499,10 @@ fn rollback_tx(
         Ok(tx.clone())
     } else {
         tx.state = TransactionState::Failed;
-        tx.error_message = Some(format!("{reason}; rollback errors: {}", rollback_errs.join("; ")));
+        tx.error_message = Some(format!(
+            "{reason}; rollback errors: {}",
+            rollback_errs.join("; ")
+        ));
         tx.updated_unix = unix_now();
         let _ = write_journal_atomic(journal_path, tx);
         Err(tx.error_message.clone().unwrap())

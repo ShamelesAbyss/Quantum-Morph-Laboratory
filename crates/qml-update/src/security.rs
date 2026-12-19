@@ -361,7 +361,10 @@ pub fn extract_zip_safe(
             continue;
         }
         let rel = validate_relative_safe_path(raw_name)?;
-        let norm_key = rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        let norm_key = rel
+            .to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase();
         if !seen.insert(norm_key) {
             return Err(format!("duplicate zip entry rejected: {raw_name}"));
         }
@@ -546,10 +549,16 @@ pub fn extract_tar_gz_safe(
         }
         count += 1;
         if count > limits.max_files {
-            return Err(format!("tar entry count exceeds limit {}", limits.max_files));
+            return Err(format!(
+                "tar entry count exceeds limit {}",
+                limits.max_files
+            ));
         }
         let rel = validate_relative_safe_path(&full_raw)?;
-        let norm_key = rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        let norm_key = rel
+            .to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase();
         if !seen.insert(norm_key) {
             return Err(format!("duplicate tar entry rejected: {full_raw}"));
         }

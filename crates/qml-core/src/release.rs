@@ -9,7 +9,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Program (milestone series) this release belongs to.
 pub const PROJECT: &str = "CONVERGENCE";
 /// Release title as published in `RELEASE_NOTES.md` (`# v<VERSION> | <RELEASE_TITLE>`).
-pub const RELEASE_TITLE: &str = "TITANFORGE";
+pub const RELEASE_TITLE: &str = "LUMINA";
 
 /// Short identity label, e.g. `v0.11.1 Divergence`.
 pub fn identity_label() -> String {

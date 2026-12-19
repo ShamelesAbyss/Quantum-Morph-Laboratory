@@ -14,7 +14,12 @@ use std::path::Path;
 use std::process::Command;
 use tempfile::TempDir;
 
-fn compile_dummy_app(src_dir: &Path, name: &str, version: &str, crash_on_boot: bool) -> std::path::PathBuf {
+fn compile_dummy_app(
+    src_dir: &Path,
+    name: &str,
+    version: &str,
+    crash_on_boot: bool,
+) -> std::path::PathBuf {
     let rs = src_dir.join(format!("{name}.rs"));
     let exe_name = if cfg!(windows) {
         format!("{name}.exe")
@@ -91,7 +96,11 @@ fn real_process_handoff_replace_restart_and_rollback() {
     fs::copy(&old_bin, install_dir.join(exe_rel)).unwrap();
     // Seed user-owned files that Q-UPDATE must NEVER touch.
     fs::write(install_dir.join("models/user.qmf"), b"SACRED_USER_WEIGHTS").unwrap();
-    fs::write(install_dir.join("conversations.json"), b"[{\"title\":\"keep\"}]").unwrap();
+    fs::write(
+        install_dir.join("conversations.json"),
+        b"[{\"title\":\"keep\"}]",
+    )
+    .unwrap();
     let old_sha = hash_file_sha256(&install_dir.join(exe_rel)).unwrap().1;
 
     // --- Case 1: Bad v0.13.0 crashes on startup -> automatic rollback ---
@@ -138,7 +147,10 @@ fn real_process_handoff_replace_restart_and_rollback() {
     );
     let rb_tx = read_journal(&bad_journal).unwrap();
     assert_eq!(rb_tx.state, TransactionState::RolledBack);
-    assert_eq!(hash_file_sha256(&install_dir.join(exe_rel)).unwrap().1, old_sha);
+    assert_eq!(
+        hash_file_sha256(&install_dir.join(exe_rel)).unwrap().1,
+        old_sha
+    );
     assert_eq!(
         fs::read(install_dir.join("models/user.qmf")).unwrap(),
         b"SACRED_USER_WEIGHTS"
@@ -190,13 +202,19 @@ fn real_process_handoff_replace_restart_and_rollback() {
     );
     let ok_tx = read_journal(&ok_journal).unwrap();
     assert_eq!(ok_tx.state, TransactionState::Committed);
-    assert_eq!(hash_file_sha256(&install_dir.join(exe_rel)).unwrap().1, ok_sha);
+    assert_eq!(
+        hash_file_sha256(&install_dir.join(exe_rel)).unwrap().1,
+        ok_sha
+    );
 
     let ver_out = Command::new(install_dir.join(exe_rel))
         .arg("--version")
         .output()
         .unwrap();
-    assert_eq!(String::from_utf8_lossy(&ver_out.stdout).trim(), "dummy 0.13.0");
+    assert_eq!(
+        String::from_utf8_lossy(&ver_out.stdout).trim(),
+        "dummy 0.13.0"
+    );
     assert_eq!(
         fs::read(install_dir.join("models/user.qmf")).unwrap(),
         b"SACRED_USER_WEIGHTS"

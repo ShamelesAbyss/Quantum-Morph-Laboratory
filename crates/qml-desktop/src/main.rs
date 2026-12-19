@@ -1791,7 +1791,7 @@ impl eframe::App for QmlDesktopApp {
                         );
                         theme::pill_badge(
                             ui,
-                            &qml_core::release::identity_label(),
+                            &qml_core::release::release_heading(),
                             theme::ULTRAVIOLET,
                         );
                         if let Some((badge, col)) = self.qupdate.has_attention_badge() {
@@ -1811,24 +1811,37 @@ impl eframe::App for QmlDesktopApp {
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let gpu_label = self
-                                .hardware
-                                .gpus
-                                .first()
-                                .map(|g| format!("GPU: {}", g.name))
-                                .unwrap_or_else(|| "GPU: CPU Fallback".to_owned());
-                            theme::pill_badge(ui, &gpu_label, theme::EMERALD);
-                            let render_badge = if self.wgpu_ready {
-                                format!("PRISM WGPU • {:.0} FPS", self.smoothed_fps)
-                            } else {
-                                "2.5D FALLBACK".to_owned()
-                            };
-                            theme::pill_badge(ui, &render_badge, theme::CYAN);
-                            theme::pill_badge(
-                                ui,
-                                &format!("CPU: {}T", self.hardware.logical_cores),
-                                theme::AMETHYST,
-                            );
+                            let avail = ui.available_width();
+                            if avail >= 210.0 {
+                                let gpu_label = self
+                                    .hardware
+                                    .gpus
+                                    .first()
+                                    .map(|g| {
+                                        if avail >= 540.0 {
+                                            format!("GPU: {}", g.name)
+                                        } else {
+                                            "GPU Ready".to_owned()
+                                        }
+                                    })
+                                    .unwrap_or_else(|| "GPU: CPU Fallback".to_owned());
+                                theme::pill_badge(ui, &gpu_label, theme::EMERALD);
+                            }
+                            if avail >= 320.0 {
+                                let render_badge = if self.wgpu_ready {
+                                    format!("PRISM WGPU • {:.0} FPS", self.smoothed_fps)
+                                } else {
+                                    "2.5D FALLBACK".to_owned()
+                                };
+                                theme::pill_badge(ui, &render_badge, theme::CYAN);
+                            }
+                            if avail >= 420.0 {
+                                theme::pill_badge(
+                                    ui,
+                                    &format!("CPU: {}T", self.hardware.logical_cores),
+                                    theme::AMETHYST,
+                                );
+                            }
                         });
                     });
                 });
@@ -1951,7 +1964,7 @@ impl eframe::App for QmlDesktopApp {
                         ui.add_space(2.0);
                     }
 
-                    if !self.nav_collapsed {
+                    if !self.nav_collapsed && ui.available_height() >= 540.0 {
                         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                             ui.label(
                                 RichText::new("Zero Python • 100% Safe Rust")

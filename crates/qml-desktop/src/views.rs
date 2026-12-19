@@ -280,7 +280,7 @@ pub fn show_command_center(app: &mut QmlDesktopApp, ui: &mut egui::Ui, ctx: &egu
                 ui.label(
                     RichText::new(format!(
                         "WELCOME TO QUANTUM MORPH LABORATORY — {}",
-                        qml_core::release::identity_label()
+                        qml_core::release::release_heading()
                     ))
                         .color(EMERALD)
                         .size(12.5)

@@ -2,8 +2,8 @@ use crc32fast::Hasher as Crc32Hasher;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use qml_update::{
-    ExtractLimits, GitHubAsset, GitHubRelease, ManagedFileEntry, ManagedFilesManifest,
-    MANAGED_FILES_FILENAME, SignaturePolicy, TransactionState, UpdateCheckOutcome, UpdateLock,
+    ExtractLimits, GitHubAsset, GitHubRelease, MANAGED_FILES_FILENAME, ManagedFileEntry,
+    ManagedFilesManifest, SignaturePolicy, TransactionState, UpdateCheckOutcome, UpdateLock,
     check_no_active_workloads, evaluate_release, execute_transaction, extract_tar_gz_safe,
     extract_zip_safe, hash_file_sha256, is_compatible_upgrade, parse_semver_tag,
     prepare_transaction, validate_official_url, validate_relative_safe_path,
@@ -143,25 +143,45 @@ fn semver_and_prerelease_rules() {
     assert!(!is_compatible_upgrade(&cur, &newer, false, true));
     assert!(!is_compatible_upgrade(&cur, &pre, false, false));
 
-    match evaluate_release(&make_release("v0.13.0", false, false), &cur, "windows", "x86_64")
-        .unwrap()
+    match evaluate_release(
+        &make_release("v0.13.0", false, false),
+        &cur,
+        "windows",
+        "x86_64",
+    )
+    .unwrap()
     {
         UpdateCheckOutcome::Available(r) => assert_eq!(r.codename, "LUMINA"),
         other => panic!("expected Available, got {other:?}"),
     }
     assert!(matches!(
-        evaluate_release(&make_release("v0.13.0", false, true), &cur, "windows", "x86_64").unwrap(),
+        evaluate_release(
+            &make_release("v0.13.0", false, true),
+            &cur,
+            "windows",
+            "x86_64"
+        )
+        .unwrap(),
         UpdateCheckOutcome::SkippedPrereleaseOrDraft { .. }
     ));
     assert!(matches!(
-        evaluate_release(&make_release("v0.12.4", false, false), &cur, "windows", "x86_64").unwrap(),
+        evaluate_release(
+            &make_release("v0.12.4", false, false),
+            &cur,
+            "windows",
+            "x86_64"
+        )
+        .unwrap(),
         UpdateCheckOutcome::UpToDate { .. }
     ));
 }
 
 #[test]
 fn origin_allowlist_and_signature_policy_never_downgrade() {
-    assert!(validate_official_url("https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases").is_ok());
+    assert!(
+        validate_official_url("https://github.com/ShamelesAbyss/Quantum-Morph-Laboratory/releases")
+            .is_ok()
+    );
     assert!(validate_official_url("https://objects.githubusercontent.com/abc").is_ok());
     assert!(validate_official_url("http://github.com/a").is_err());
     assert!(validate_official_url("https://evil.example.com/pkg.zip").is_err());
@@ -197,55 +217,122 @@ fn origin_allowlist_and_signature_policy_never_downgrade() {
     );
 
     assert!(verify_sha256_sums_text(&format!("{digest}  pkg.zip\n"), "pkg.zip", &digest).is_ok());
-    assert!(verify_sha256_sums_text(&format!("{}  pkg.zip\n", "b".repeat(64)), "pkg.zip", &digest).is_err());
+    assert!(
+        verify_sha256_sums_text(
+            &format!("{}  pkg.zip\n", "b".repeat(64)),
+            "pkg.zip",
+            &digest
+        )
+        .is_err()
+    );
 }
 
 #[test]
 fn archive_extractors_reject_traversal_symlinks_duplicates_and_bombs() {
     let tmp = TempDir::new().unwrap();
     for bad in ["../evil", "C:/win", "/abs", "a\\..\\b", "CON.txt", "a\0b"] {
-        assert!(validate_relative_safe_path(bad).is_err(), "should reject {bad}");
+        assert!(
+            validate_relative_safe_path(bad).is_err(),
+            "should reject {bad}"
+        );
     }
 
     // Valid zip
     let ok_zip = tmp.path().join("ok.zip");
-    fs::write(&ok_zip, build_stored_zip(&[("bin/qml.exe", b"hello", 0, 0)])).unwrap();
-    let files = extract_zip_safe(&ok_zip, &tmp.path().join("out_ok"), ExtractLimits::default()).unwrap();
+    fs::write(
+        &ok_zip,
+        build_stored_zip(&[("bin/qml.exe", b"hello", 0, 0)]),
+    )
+    .unwrap();
+    let files = extract_zip_safe(
+        &ok_zip,
+        &tmp.path().join("out_ok"),
+        ExtractLimits::default(),
+    )
+    .unwrap();
     assert_eq!(files.len(), 1);
 
     // Traversal zip
     let trav_zip = tmp.path().join("trav.zip");
     fs::write(&trav_zip, build_stored_zip(&[("../pwn.exe", b"x", 0, 0)])).unwrap();
-    assert!(extract_zip_safe(&trav_zip, &tmp.path().join("out_trav"), ExtractLimits::default()).is_err());
+    assert!(
+        extract_zip_safe(
+            &trav_zip,
+            &tmp.path().join("out_trav"),
+            ExtractLimits::default()
+        )
+        .is_err()
+    );
 
     // Unix symlink zip
     let sym_zip = tmp.path().join("sym.zip");
-    fs::write(&sym_zip, build_stored_zip(&[("link", b"/etc/passwd", 3 << 8, 0o120777 << 16)])).unwrap();
-    assert!(extract_zip_safe(&sym_zip, &tmp.path().join("out_sym"), ExtractLimits::default()).is_err());
+    fs::write(
+        &sym_zip,
+        build_stored_zip(&[("link", b"/etc/passwd", 3 << 8, 0o120777 << 16)]),
+    )
+    .unwrap();
+    assert!(
+        extract_zip_safe(
+            &sym_zip,
+            &tmp.path().join("out_sym"),
+            ExtractLimits::default()
+        )
+        .is_err()
+    );
 
     // Duplicate zip
     let dup_zip = tmp.path().join("dup.zip");
-    fs::write(&dup_zip, build_stored_zip(&[("App.exe", b"1", 0, 0), ("app.exe", b"2", 0, 0)])).unwrap();
-    assert!(extract_zip_safe(&dup_zip, &tmp.path().join("out_dup"), ExtractLimits::default()).is_err());
+    fs::write(
+        &dup_zip,
+        build_stored_zip(&[("App.exe", b"1", 0, 0), ("app.exe", b"2", 0, 0)]),
+    )
+    .unwrap();
+    assert!(
+        extract_zip_safe(
+            &dup_zip,
+            &tmp.path().join("out_dup"),
+            ExtractLimits::default()
+        )
+        .is_err()
+    );
 
     // Size limit bomb zip
     let bomb_zip = tmp.path().join("bomb.zip");
-    fs::write(&bomb_zip, build_stored_zip(&[("big.bin", b"0123456789", 0, 0)])).unwrap();
-    let tiny = ExtractLimits { max_files: 10, max_single_file_bytes: 4, max_total_bytes: 4 };
+    fs::write(
+        &bomb_zip,
+        build_stored_zip(&[("big.bin", b"0123456789", 0, 0)]),
+    )
+    .unwrap();
+    let tiny = ExtractLimits {
+        max_files: 10,
+        max_single_file_bytes: 4,
+        max_total_bytes: 4,
+    };
     assert!(extract_zip_safe(&bomb_zip, &tmp.path().join("out_bomb"), tiny).is_err());
 
     // Tar symlink rejected
     let sym_tgz = tmp.path().join("sym.tar.gz");
     fs::write(&sym_tgz, build_tar_gz("badlink", b'2', b"")).unwrap();
-    assert!(extract_tar_gz_safe(&sym_tgz, &tmp.path().join("out_tarsym"), ExtractLimits::default()).is_err());
+    assert!(
+        extract_tar_gz_safe(
+            &sym_tgz,
+            &tmp.path().join("out_tarsym"),
+            ExtractLimits::default()
+        )
+        .is_err()
+    );
 
     // Tar valid
     let ok_tgz = tmp.path().join("ok.tar.gz");
     fs::write(&ok_tgz, build_tar_gz("pkg/qml", b'0', b"bin")).unwrap();
     assert_eq!(
-        extract_tar_gz_safe(&ok_tgz, &tmp.path().join("out_tarok"), ExtractLimits::default())
-            .unwrap()
-            .len(),
+        extract_tar_gz_safe(
+            &ok_tgz,
+            &tmp.path().join("out_tarok"),
+            ExtractLimits::default()
+        )
+        .unwrap()
+        .len(),
         1
     );
 }
@@ -269,7 +356,11 @@ fn workload_lock_toctou_and_rollback_preserve_user_data() {
     fs::create_dir_all(&staging_dir).unwrap();
 
     fs::write(install_dir.join("app.bin"), b"OLD_V1").unwrap();
-    fs::write(install_dir.join("models/user.qmf"), b"USER_MODEL_DO_NOT_TOUCH").unwrap();
+    fs::write(
+        install_dir.join("models/user.qmf"),
+        b"USER_MODEL_DO_NOT_TOUCH",
+    )
+    .unwrap();
     fs::write(staging_dir.join("app.bin"), b"NEW_V2").unwrap();
     let (sz, sha) = hash_file_sha256(&staging_dir.join("app.bin")).unwrap();
     let manifest = ManagedFilesManifest {

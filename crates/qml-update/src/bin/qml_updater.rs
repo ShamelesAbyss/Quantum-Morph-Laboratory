@@ -113,7 +113,9 @@ fn launch_and_wait_health(exe_path: &Path, tx: &UpdateTransaction) -> Result<(),
                 .map_err(|e| format!("read health marker failed: {e}"))?;
             let marker: StartupHealthMarker = serde_json::from_str(&raw)
                 .map_err(|e| format!("invalid health marker JSON: {e}"))?;
-            if marker.ok && marker.transaction_id == tx.transaction_id && marker.version == tx.to_version
+            if marker.ok
+                && marker.transaction_id == tx.transaction_id
+                && marker.version == tx.to_version
             {
                 return Ok(());
             }

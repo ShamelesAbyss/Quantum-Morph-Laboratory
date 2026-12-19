@@ -80,3 +80,10 @@ CI (`Rust CI`) now runs on pushes to `lumina` and `lumina-**`.
   - Added `src/qupdate_ui.rs` wired into `src/main.rs`: `emit_startup_health_marker_if_requested`, non-blocking startup/manual GitHub Releases check, consent-based auto-download toggle, progress/speed/cancel, unsigned disclosure, prominent `Update ready | Install and Restart` action with active-workload refusal (`is_generating`/`is_busy`/`campaigns.is_running`/`is_serving`), and rollback diagnostic surfacing.
 - **Verified (`unit-tested`):** `cargo test -p qml-desktop` (39/39 passed, 1 ignored local QMR-200 lifecycle test; includes WGPU PRISM shader validation), `cargo clippy -p qml-desktop --all-targets -- -D warnings` (0 warnings), `repository-policy-check` passed.
 - **Next:** Milestone 4 (`C5`) — `QUASAR` shared single-pass chunked MAP-B screening + `AXIOM`/`SPECTER`/`PRISM`/`SENTINEL` audits & measurements.
+
+## C5 — `QUASAR` single-pass MAP-B & `AXIOM`/`PRISM`/`SPECTER`/`SENTINEL` audits (2026-12-19)
+
+- **Optimized (`crates/qml-quant/src/resonance.rs`):** Refactored `profile_tensor_for_resonance_chunked` into a single shared bounded-memory row-chunk scan aligned to `lcm(align_q4, align_q8)` evaluating all 9 linear quantizers (`tern128..q8`) in parallel via Rayon and immediately dropping each quantized chunk matrix. Verified exact `total_bytes`, `< 1e-12` matvec error parity vs `profile_tensor_for_resonance_calibrated`, and `read_chunk` call count strictly `1×` per chunk (`10× -> 1×`).
+- **Audited:** Recorded `AXIOM`, `QUASAR`, `PRISM` (`ROPE_AND_KV_APPEND_INT8_WGSL` `head_dim=512` single-scalar absmax root cause), `SPECTER` (cross-architecture matrix), and `SENTINEL` findings in `docs/lumina/MATHEMATICAL_AND_ARCHITECTURE_AUDIT.md`.
+- **Verified:** `cargo test -p qml-quant` (37/37 passed, 2 ignored research benches), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), `cargo fmt --all -- --check`, `repository-policy-check`.
+- **Next:** Milestone 5 (`C6`) — physical RTX 4070 qualification & screenshots, version bump to `0.13.0 | LUMINA`, full workspace gates, CI, merge, tag & stable release publication.

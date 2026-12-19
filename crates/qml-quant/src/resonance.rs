@@ -2741,50 +2741,205 @@ where
         })
         .unwrap_or_default();
 
-    // Stream row chunks once to accumulate exact Frobenius norm and reference probe matvecs.
-    let step = row_chunk.max(1);
+    // Single shared bounded-memory row-chunk scan: read each chunk ONCE, compute exact Frobenius
+    // norm + reference probe matvecs, and evaluate all 9 row-chunked candidates in parallel via Rayon
+    // while immediately dropping each quantized chunk matrix.
+    let align_q4 = qml_model_align_helper(cols, 32, true);
+    let align_q8 = qml_model_align_helper(cols, 64, false);
+    let align_lcm = {
+        let (mut a, mut b) = (align_q4, align_q8);
+        while b != 0 {
+            let t = a % b;
+            a = b;
+            b = t;
+        }
+        align_q4.saturating_mul(align_q8 / a.max(1)).max(1)
+    };
+    let step = {
+        let base = row_chunk.max(1);
+        let rounded = base.div_ceil(align_lcm).saturating_mul(align_lcm);
+        if rounded <= base.saturating_mul(2) {
+            rounded
+        } else {
+            base
+        }
+    };
+    let had = HadamardSpec::new(64, seed ^ (tensor_index as u64).wrapping_mul(0x9e37_79b9));
+
+    #[derive(Clone)]
+    struct ChunkCandAccum {
+        kind: ResonanceCandidateKind,
+        header_bytes: usize,
+        body_bytes: usize,
+        err_sq: Vec<f64>,
+        h_err_sq: Vec<f64>,
+    }
+    impl ChunkCandAccum {
+        fn new(kind: ResonanceCandidateKind, n_p: usize, n_hp: usize) -> Self {
+            Self {
+                kind,
+                header_bytes: 0,
+                body_bytes: 0,
+                err_sq: vec![0.0; n_p],
+                h_err_sq: vec![0.0; n_hp],
+            }
+        }
+    }
+
+    let kinds = [
+        ResonanceCandidateKind::TernaryHadamardG128,
+        ResonanceCandidateKind::TernaryHadamardG64,
+        ResonanceCandidateKind::Int2HadamardG256,
+        ResonanceCandidateKind::Int2HadamardG128,
+        ResonanceCandidateKind::Int2HadamardG64,
+        ResonanceCandidateKind::Int3HadamardG128,
+        ResonanceCandidateKind::Int3HadamardG64,
+        ResonanceCandidateKind::Int4SymG32,
+        ResonanceCandidateKind::Int8SymG64,
+    ];
+    let mut accums: Vec<ChunkCandAccum> = kinds
+        .iter()
+        .map(|&k| ChunkCandAccum::new(k, probes.len(), h_probes.len()))
+        .collect();
+
     let mut frob_sq = 0.0_f64;
-    let mut ref_outputs: Vec<Vec<f64>> = vec![Vec::with_capacity(rows); probes.len()];
-    let mut h_ref_outputs: Vec<Vec<f64>> = vec![Vec::with_capacity(rows); h_probes.len()];
+    let mut ref_sq = vec![0.0_f64; probes.len()];
+    let mut h_ref_sq = vec![0.0_f64; h_probes.len()];
+    let mut ref_outputs: Vec<Vec<f64>> = if include_vq {
+        vec![Vec::with_capacity(rows); probes.len()]
+    } else {
+        Vec::new()
+    };
+    let mut h_ref_outputs: Vec<Vec<f64>> = if include_vq {
+        vec![Vec::with_capacity(rows); h_probes.len()]
+    } else {
+        Vec::new()
+    };
+
     let mut r_start = 0_usize;
+    let mut first_chunk = true;
     while r_start < rows {
         let count = (rows - r_start).min(step);
         let chunk = read_chunk(r_start, count)?;
         frob_sq += chunk.as_slice().iter().map(|v| v * v).sum::<f64>();
+        let mut chunk_refs: Vec<Vec<f64>> = Vec::with_capacity(probes.len());
         for (pi, p) in probes.iter().enumerate() {
-            ref_outputs[pi].extend_from_slice(&chunk.matvec(p)?);
+            let y = chunk.matvec(p)?;
+            ref_sq[pi] += y.iter().map(|v| v * v).sum::<f64>();
+            if include_vq {
+                ref_outputs[pi].extend_from_slice(&y);
+            }
+            chunk_refs.push(y);
         }
+        let mut chunk_h_refs: Vec<Vec<f64>> = Vec::with_capacity(h_probes.len());
         for (hi, hp) in h_probes.iter().enumerate() {
-            h_ref_outputs[hi].extend_from_slice(&chunk.matvec(hp)?);
+            let y = chunk.matvec(hp)?;
+            h_ref_sq[hi] += y.iter().map(|v| v * v).sum::<f64>();
+            if include_vq {
+                h_ref_outputs[hi].extend_from_slice(&y);
+            }
+            chunk_h_refs.push(y);
         }
+
+        type ChunkEval = (usize, usize, Vec<f64>, Vec<f64>);
+        // Evaluate all 9 quantizers on `&chunk` in parallel via Rayon and immediately drop them.
+        use rayon::prelude::*;
+        let chunk_evals: Result<Vec<ChunkEval>, MatrixError> = kinds
+            .par_iter()
+            .map(|&kind| {
+                fn eval_op<O: LinearOperator>(
+                    op: &O,
+                    probes: &[Vec<f64>],
+                    h_probes: &[Vec<f64>],
+                    chunk_refs: &[Vec<f64>],
+                    chunk_h_refs: &[Vec<f64>],
+                ) -> Result<(usize, usize, Vec<f64>, Vec<f64>), MatrixError> {
+                    let sb = op.storage_breakdown();
+                    let body = sb.payload_bytes + sb.scale_metadata_bytes + sb.structure_bytes;
+                    let mut p_err = Vec::with_capacity(probes.len());
+                    for (expected, probe) in chunk_refs.iter().zip(probes) {
+                        let actual = op.matvec(probe)?;
+                        let sq = expected
+                            .iter()
+                            .zip(&actual)
+                            .map(|(a, b)| (a - b) * (a - b))
+                            .sum::<f64>();
+                        p_err.push(sq);
+                    }
+                    let mut h_err = Vec::with_capacity(h_probes.len());
+                    for (expected, probe) in chunk_h_refs.iter().zip(h_probes) {
+                        let actual = op.matvec(probe)?;
+                        let sq = expected
+                            .iter()
+                            .zip(&actual)
+                            .map(|(a, b)| (a - b) * (a - b))
+                            .sum::<f64>();
+                        h_err.push(sq);
+                    }
+                    Ok((sb.header_bytes, body, p_err, h_err))
+                }
+                match kind {
+                    ResonanceCandidateKind::TernaryHadamardG128 => {
+                        let op = TernaryPackedMatrix::quantize(&chunk, 128, had)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::TernaryHadamardG64 => {
+                        let op = TernaryPackedMatrix::quantize(&chunk, 64, had)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::Int2HadamardG256 => {
+                        let op = Int2AsymGroupMatrix::quantize(&chunk, 256, had)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::Int2HadamardG128 => {
+                        let op = Int2AsymGroupMatrix::quantize(&chunk, 128, had)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::Int2HadamardG64 => {
+                        let op = Int2AsymGroupMatrix::quantize(&chunk, 64, had)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::Int3HadamardG128 => {
+                        let op = Int3AsymGroupMatrix::quantize(&chunk, 128, had)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::Int3HadamardG64 => {
+                        let op = Int3AsymGroupMatrix::quantize(&chunk, 64, had)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::Int4SymG32 => {
+                        let op = Int4SymGroupMatrix::quantize(&chunk, 32)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::Int8SymG64 => {
+                        let op = Int8SymMatrix::quantize(&chunk, 64)?;
+                        eval_op(&op, &probes, &h_probes, &chunk_refs, &chunk_h_refs)
+                    }
+                    ResonanceCandidateKind::VqD8Hadamard
+                    | ResonanceCandidateKind::TernaryEchoR8
+                    | ResonanceCandidateKind::Int2EchoR8 => unreachable!(),
+                }
+            })
+            .collect();
+
+        for (acc, (hdr, body, p_err, h_err)) in accums.iter_mut().zip(chunk_evals?) {
+            if first_chunk {
+                acc.header_bytes = hdr;
+            }
+            acc.body_bytes += body;
+            for (dst, src) in acc.err_sq.iter_mut().zip(p_err) {
+                *dst += src;
+            }
+            for (dst, src) in acc.h_err_sq.iter_mut().zip(h_err) {
+                *dst += src;
+            }
+        }
+        first_chunk = false;
         r_start += count;
     }
-    let spectral_norm = frob_sq.sqrt() / (rows.min(cols) as f64).sqrt().max(1.0);
-    let had = HadamardSpec::new(64, seed ^ (tensor_index as u64).wrapping_mul(0x9e37_79b9));
-    let mut candidates = Vec::new();
 
-    macro_rules! push_eval {
-        ($kind:expr, $op:expr) => {{
-            let op = $op;
-            let sb = op.storage_breakdown();
-            let total_bytes = sb.total_bytes();
-            let effective_bpp = sb.effective_bits_per_param(param_count);
-            let mv_err = fast_probe_matvec_error(&ref_outputs, &probes, &op)?;
-            let hessian_rel_error = if !h_probes.is_empty() {
-                Some(fast_probe_matvec_error(&h_ref_outputs, &h_probes, &op)?)
-            } else {
-                None
-            };
-            candidates.push(ResonanceCandidateEval {
-                kind: $kind,
-                total_bytes,
-                effective_bpp,
-                rel_frob_error: mv_err,
-                matvec_rel_error: mv_err,
-                hessian_rel_error,
-            });
-        }};
-    }
+    let spectral_norm = frob_sq.sqrt() / (rows.min(cols) as f64).sqrt().max(1.0);
+    let mut candidates = Vec::with_capacity(accums.len() + usize::from(include_vq));
 
     if include_vq && cols >= 8 {
         let cb_k = if rows > 8192 || cols > 8192 { 64 } else { 256 };
@@ -2800,91 +2955,63 @@ where
             step,
             &mut read_chunk,
         )?;
-        push_eval!(ResonanceCandidateKind::VqD8Hadamard, vq);
+        let sb = vq.storage_breakdown();
+        let total_bytes = sb.total_bytes();
+        let effective_bpp = sb.effective_bits_per_param(param_count);
+        let mv_err = fast_probe_matvec_error(&ref_outputs, &probes, &vq)?;
+        let hessian_rel_error = if !h_probes.is_empty() {
+            Some(fast_probe_matvec_error(&h_ref_outputs, &h_probes, &vq)?)
+        } else {
+            None
+        };
+        candidates.push(ResonanceCandidateEval {
+            kind: ResonanceCandidateKind::VqD8Hadamard,
+            total_bytes,
+            effective_bpp,
+            rel_frob_error: mv_err,
+            matvec_rel_error: mv_err,
+            hessian_rel_error,
+        });
     }
 
-    let tern128 = quantize_from_row_chunks(
-        rows,
-        step,
-        &mut read_chunk,
-        |c| TernaryPackedMatrix::quantize(c, 128, had),
-        |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, 128, had, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::TernaryHadamardG128, tern128);
-
-    let tern64 = quantize_from_row_chunks(
-        rows,
-        step,
-        &mut read_chunk,
-        |c| TernaryPackedMatrix::quantize(c, 64, had),
-        |cs| TernaryPackedMatrix::from_row_chunks(rows, cols, 64, had, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::TernaryHadamardG64, tern64);
-
-    let q2_256 = quantize_from_row_chunks(
-        rows,
-        step,
-        &mut read_chunk,
-        |c| Int2AsymGroupMatrix::quantize(c, 256, had),
-        |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 256, had, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::Int2HadamardG256, q2_256);
-
-    let q2_128 = quantize_from_row_chunks(
-        rows,
-        step,
-        &mut read_chunk,
-        |c| Int2AsymGroupMatrix::quantize(c, 128, had),
-        |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::Int2HadamardG128, q2_128);
-
-    let q2_64 = quantize_from_row_chunks(
-        rows,
-        step,
-        &mut read_chunk,
-        |c| Int2AsymGroupMatrix::quantize(c, 64, had),
-        |cs| Int2AsymGroupMatrix::from_row_chunks(rows, cols, 64, had, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::Int2HadamardG64, q2_64);
-
-    let q3_128 = quantize_from_row_chunks(
-        rows,
-        step,
-        &mut read_chunk,
-        |c| Int3AsymGroupMatrix::quantize(c, 128, had),
-        |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, 128, had, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::Int3HadamardG128, q3_128);
-
-    let q3_64 = quantize_from_row_chunks(
-        rows,
-        step,
-        &mut read_chunk,
-        |c| Int3AsymGroupMatrix::quantize(c, 64, had),
-        |cs| Int3AsymGroupMatrix::from_row_chunks(rows, cols, 64, had, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::Int3HadamardG64, q3_64);
-
-    let step_q4 = step.max(qml_model_align_helper(cols, 32, true));
-    let q4 = quantize_from_row_chunks(
-        rows,
-        step_q4,
-        &mut read_chunk,
-        |c| Int4SymGroupMatrix::quantize(c, 32),
-        |cs| Int4SymGroupMatrix::from_row_chunks(rows, cols, 32, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::Int4SymG32, q4);
-
-    let step_q8 = step.max(qml_model_align_helper(cols, 64, false));
-    let q8 = quantize_from_row_chunks(
-        rows,
-        step_q8,
-        &mut read_chunk,
-        |c| Int8SymMatrix::quantize(c, 64),
-        |cs| Int8SymMatrix::from_row_chunks(rows, cols, 64, cs),
-    )?;
-    push_eval!(ResonanceCandidateKind::Int8SymG64, q8);
+    for acc in accums {
+        let total_bytes = acc.header_bytes + acc.body_bytes;
+        let effective_bpp = (total_bytes as f64 * 8.0) / param_count.max(1) as f64;
+        let mut sum_rel = 0.0_f64;
+        for (&esq, &rsq) in acc.err_sq.iter().zip(&ref_sq) {
+            let e_norm = esq.sqrt();
+            let r_norm = rsq.sqrt();
+            sum_rel += if r_norm > 1e-15 {
+                e_norm / r_norm
+            } else {
+                e_norm
+            };
+        }
+        let mv_err = sum_rel / probes.len().max(1) as f64;
+        let hessian_rel_error = if !h_probes.is_empty() {
+            let mut h_sum = 0.0_f64;
+            for (&esq, &rsq) in acc.h_err_sq.iter().zip(&h_ref_sq) {
+                let e_norm = esq.sqrt();
+                let r_norm = rsq.sqrt();
+                h_sum += if r_norm > 1e-15 {
+                    e_norm / r_norm
+                } else {
+                    e_norm
+                };
+            }
+            Some(h_sum / h_probes.len().max(1) as f64)
+        } else {
+            None
+        };
+        candidates.push(ResonanceCandidateEval {
+            kind: acc.kind,
+            total_bytes,
+            effective_bpp,
+            rel_frob_error: mv_err,
+            matvec_rel_error: mv_err,
+            hessian_rel_error,
+        });
+    }
 
     candidates.sort_by(|a, b| {
         a.total_bytes
@@ -3901,5 +4028,31 @@ mod tests {
             assert_eq!(a.total_bytes, b.total_bytes);
             assert!((a.matvec_rel_error - b.matvec_rel_error).abs() < 1e-12);
         }
+
+        // Verify shared single-pass scan invokes read_chunk only ONCE per row chunk across all 9 linear quantizers.
+        let calls = std::cell::Cell::new(0usize);
+        let prof_single = profile_tensor_for_resonance_chunked(
+            "model.language_model.embed_tokens_per_layer.weight",
+            3,
+            rows,
+            cols,
+            2.4,
+            false,
+            Some(&cal),
+            42,
+            1024,
+            |r0, cnt| {
+                calls.set(calls.get() + 1);
+                read_chunk(r0, cnt)
+            },
+        )
+        .unwrap();
+        let expected_chunks = rows.div_ceil(1024);
+        assert_eq!(
+            calls.get(),
+            expected_chunks,
+            "shared MAP-B scan must read each row chunk exactly once"
+        );
+        assert_eq!(prof_single.candidates.len(), 9);
     }
 }

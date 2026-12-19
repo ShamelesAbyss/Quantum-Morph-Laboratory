@@ -53,3 +53,11 @@ RELEASE_NOTES/version metadata.
 | AEGIS (root) | `lumina` | integration, CI, release candidate, handoff, XXVII report |
 
 CI (`Rust CI`) now runs on pushes to `lumina` and `lumina-**`.
+
+## C2 — Local workstation takeover, governance amendment & incident audit (2026-12-19)
+
+- **Takeover:** Checked out local branch `lumina` from `origin/lumina` (`0091d7fbf835ef70739b2f999cb8bcb7a49d1f30`); verified `main` at `54b66f4`, `keystone-qualification` untouched, `rustc 1.100.1`, `cargo 1.100.1`, `gh 2.106.1`, `C:\` `121.27 GiB` free, `D:\` `499.61 GiB` free.
+- **Frozen baseline verified:** `D:\QML-GENESIS\tools\v0.12.4\portable\qml.exe` SHA-256 `6a8f3d0e16fb504b47560c6701ef131e63e17d956b28e06227bb39647a4c8c90` (exact match to archived provenance).
+- **Governance amended (`implemented`):** Updated `docs/GITHUB_DISTRIBUTION_POLICY.md`, `docs/RELEASE_PROTOCOL.md`, and `AGENTS.md` to record the narrowly scoped owner-authorized native `Q-UPDATE` updater (official GitHub Releases HTTPS origins only; zero bypass URLs in docs; memorial rules untouched).
+- **Non-destructive incident audit (`source-audited`):** Recorded exact Windows Event Log facts in `docs/lumina/INCIDENT_AUDIT.md` — `qml.exe` (`v0.12.4`) `0xc0000005` clustered at offsets `0x90784e`/`0x90785c`, **7 separate `MsMpEng.exe` `0xc0000005` crashes + `setup.tmp` `0xc0000005`** across `12/13–12/18`, plus `BugCheck 0x3b` (`12/15`, `121526-20750-01.dmp`) and earlier `12/05` minidump (`120526-24421-01.dmp`). Root cause honestly reported as unresolved pending independent host/dump analysis.
+- **Next:** Milestone 2 (`C3`) — implement `crates/qml-update`, `qml-updater` helper, packaging/release-contract wiring, and real isolated Windows E2E replacement + rollback qualification.

@@ -59,6 +59,7 @@ Follow [docs/GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md) 
 - Keep artwork committed locally with correctly cased relative image paths; informational badges must not initiate artifact downloads.
 - Preserve the exact permanent dedication as the final README section. CI and release validation must enforce documentation compliance and memorial integrity.
 - Do not weaken this rule without explicit owner authorization AND clarification from GitHub Support.
+- **Authorized Native Updater (`Q-UPDATE`):** Per the owner-authorized exception recorded in [docs/GITHUB_DISTRIBUTION_POLICY.md](docs/GITHUB_DISTRIBUTION_POLICY.md), QML's native `qml-update` / `qml-updater` subsystem may consume official `ShamelesAbyss/Quantum-Morph-Laboratory` GitHub Releases over validated HTTPS with strict integrity/signature checks and managed-file transaction safety. It must never embed direct release-asset links in documentation or bypass native GitHub Releases.
 
 ## Permanent attribution policy — owner directive
 
@@ -83,7 +84,7 @@ These rules apply to every future development agent and contributor tool.
 
 ## Git workflow
 
-- Work only on `main`. Do not create branches, force-push, or rewrite published history.
+- Work only on `main` (except owner-authorized temporary `lumina` / `lumina-**` development branches during OPERATION LUMINA). Do not create unauthorized branches, force-push, or rewrite published history.
 - Before every research-documentation or Hugging Face inventory commit, compile and execute the existing `scripts/repository_policy.rs` checker locally against the repository. Never commit or push those documentation changes without a successful local compliance result. Preserve enforcement unchanged; correct offending navigation in the documentation instead.
 - Inspect the working tree and existing changes before editing; do not overwrite work from another agent.
 - Commit and push each meaningful validated milestone with a descriptive, focused message. Update `HANDOFF.md` before each milestone push and keep it accurate as status changes.

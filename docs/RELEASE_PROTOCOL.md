@@ -1,6 +1,6 @@
 # Permanent release protocol
 
-All distribution follows [the permanent owner policy](GITHUB_DISTRIBUTION_POLICY.md). The sole public distribution location is the repository's native GitHub Releases section. Never add asset URLs, download buttons, mirrors, proxies or alternate distribution files.
+All distribution follows [the permanent owner policy](GITHUB_DISTRIBUTION_POLICY.md). The sole public distribution location is the repository's native GitHub Releases section. Never add asset URLs, download buttons, mirrors, proxies or alternate distribution files. The owner-authorized native `Q-UPDATE` application updater consumes exclusively these official GitHub Releases under strict HTTPS origin allowlists, manifest/SHA-256 verification, optional signature enforcement (no silent downgrade), and transactional replacement via `qml-updater`.
 
 A cohesive application milestone increments the workspace version, updates the lockfile, badge, changelog, handoff and release notes, and receives an immutable matching annotated tag on main. Never reuse or move a published tag. Preserve all historical releases and measurements.
 

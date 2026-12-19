@@ -4,6 +4,8 @@
 pub mod agent;
 mod comparison;
 pub mod latex;
+pub mod palette;
+pub mod reasoning;
 
 use crate::theme;
 use agent::{AgentPermissions, AgentStepRecord, enabled_tool_definitions, execute_tool_call};
@@ -88,6 +90,8 @@ struct Conversation {
     title: String,
     updated_unix: u64,
     messages: Vec<ChatMessage>,
+    #[serde(default)]
+    parent_id: Option<u64>,
 }
 
 enum Event {
@@ -187,6 +191,10 @@ pub struct QSynapseState {
     comparison_variants: Vec<ComparisonBundleInput>,
     comparison_report: Option<ComparisonRunReport>,
     comparison_cancel: Option<Arc<AtomicBool>>,
+    sidebar_open: bool,
+    inspector_open: bool,
+    confirm_delete_id: Option<u64>,
+    follow_stream_bottom: bool,
 }
 
 impl Default for QSynapseState {
@@ -315,6 +323,10 @@ impl Default for QSynapseState {
             comparison_variants: Vec::new(),
             comparison_report: None,
             comparison_cancel: None,
+            sidebar_open: true,
+            inspector_open: false,
+            confirm_delete_id: None,
+            follow_stream_bottom: true,
         }
     }
 }
@@ -408,6 +420,10 @@ impl QSynapseState {
 
     pub fn is_busy(&self) -> bool {
         self.worker_active || self.is_generating()
+    }
+
+    pub fn is_serving(&self) -> bool {
+        self.serve_handle.is_some() || self.standalone_addr.is_some()
     }
 
     pub fn is_model_loaded(&self) -> bool {
@@ -1429,6 +1445,7 @@ impl QSynapseState {
             title: "New conversation".into(),
             updated_unix: now_unix(),
             messages: Vec::new(),
+            parent_id: None,
         });
         self.selected = self.conversations.len() - 1;
         self.rename_buffer.clear();
@@ -3035,247 +3052,900 @@ impl QSynapseState {
         });
     }
 
+    fn branch_conversation(&mut self, from_index: usize, up_to_message: usize) {
+        let Some(src) = self.conversations.get(from_index).cloned() else {
+            return;
+        };
+        let end = up_to_message.min(src.messages.len());
+        let id = now_unix()
+            .wrapping_mul(1_000_003)
+            .wrapping_add(self.conversations.len() as u64)
+            .wrapping_add(7);
+        self.conversations.push(Conversation {
+            id,
+            title: format!("{} · branch", src.title),
+            updated_unix: now_unix(),
+            messages: src.messages[..end].to_vec(),
+            parent_id: Some(src.id),
+        });
+        self.selected = self.conversations.len() - 1;
+        self.rename_buffer.clear();
+        self.pending_attachments.clear();
+        self.confirm_delete_id = None;
+        self.context_preview_dirty = true;
+        self.follow_stream_bottom = true;
+        self.save();
+    }
+
     fn draw_chat(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let selected_conversation_id = self.conversations.get(self.selected).map(|c| c.id);
-        ui.columns(2, |columns| {
-            let side = &mut columns[0];
-            side.set_min_width(235.0);
-            side.horizontal(|ui| {
-                ui.heading("Conversations");
-                if ui.button("+ New").on_hover_text("New conversation").clicked() { self.new_conversation(); }
-            });
-            side.text_edit_singleline(&mut self.search).on_hover_text("Search conversation titles and messages");
-            let query = self.search.to_lowercase();
-            egui::ScrollArea::vertical().max_height(260.0).show(side, |ui| {
-                for index in 0..self.conversations.len() {
-                    let conversation = &self.conversations[index];
-                    let matches = query.is_empty() || conversation.title.to_lowercase().contains(&query) || conversation.messages.iter().any(|m| m.content.to_lowercase().contains(&query));
-                    if matches && ui.selectable_label(self.selected == index, &conversation.title).clicked() {
-                        self.selected = index;
-                        self.rename_buffer = conversation.title.clone();
-                        self.pending_attachments.clear();
-                        self.context_preview_dirty = true;
-                    }
-                }
-            });
-            if let Some(conversation) = self.conversations.get(self.selected).cloned() {
-                if self.rename_buffer.is_empty() { self.rename_buffer = conversation.title.clone(); }
-                side.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut self.rename_buffer);
-                    if ui.small_button("Rename").clicked() {
-                        if let Some(c) = self.conversations.get_mut(self.selected) { c.title = self.rename_buffer.trim().to_owned(); }
-                        self.save();
-                    }
-                });
-                side.horizontal(|ui| {
-                    if ui.small_button("Duplicate").clicked() {
-                        let mut duplicate = conversation.clone();
-                        duplicate.id = now_unix().wrapping_mul(1_000_003).wrapping_add(self.conversations.len() as u64);
-                        duplicate.title.push_str(" (copy)");
-                        duplicate.updated_unix = now_unix();
-                        self.conversations.push(duplicate);
-                        self.selected = self.conversations.len() - 1;
-                        self.pending_attachments.clear();
-                        self.context_preview_dirty = true;
-                        self.save();
-                    }
-                    if ui.small_button("Delete").clicked() {
-                        self.conversations.remove(self.selected);
-                        self.selected = self.selected.min(self.conversations.len().saturating_sub(1));
-                        self.rename_buffer.clear();
-                        self.pending_attachments.clear();
-                        self.context_preview_dirty = true;
-                        self.save();
-                    }
-                    if ui.small_button("Export JSON…").clicked()
-                        && let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("qsynapse-conversation.json").save_file()
-                        && let Some(c) = self.conversations.get(self.selected)
-                    {
-                        let export = serde_json::to_vec_pretty(c).and_then(|bytes| fs::write(path, bytes).map_err(serde_json::Error::io));
-                        if let Err(error) = export { self.status = format!("Conversation export failed: {error}"); }
-                    }
-                });
-            }
-            side.separator();
-            egui::CollapsingHeader::new("System prompt & generation").default_open(false).show(side, |ui| {
-                ui.label("System prompt");
-                let mut context_settings_changed = ui
-                    .add(egui::TextEdit::multiline(&mut self.system_prompt).desired_rows(3))
-                    .changed();
-                context_settings_changed |= ui
-                    .add(egui::Slider::new(&mut self.max_tokens, 1..=2048).text("Maximum new tokens"))
-                    .changed();
-                ui.add(egui::Slider::new(&mut self.temperature, 0.0..=2.0).text("Temperature"));
-                ui.add(egui::Slider::new(&mut self.top_p, 0.05..=1.0).text("Top-P"));
-                ui.add(egui::Slider::new(&mut self.repeat_penalty, 1.0..=1.8).text("Repeat penalty"));
-                context_settings_changed |= ui
-                    .add(
-                        egui::Slider::new(&mut self.context_turns, 0..=MAX_CONTEXT_HISTORY_TURNS)
-                            .text("Prior turns to send"),
-                    )
-                    .changed();
-                ui.label("Only this many recent user turns plus the current turn are sent. Older messages remain in the saved conversation.");
-                if context_settings_changed {
-                    self.context_preview_dirty = true;
-                }
-            });
-            let main = &mut columns[1];
-            let title = self.conversations.get(self.selected).map(|c| c.title.clone()).unwrap_or_else(|| "Conversation".into());
-            main.heading(title);
-            let reasoning_mode = self.mode == Mode::Reasoning;
-            if reasoning_mode {
-                main.label("Only complete literal <think>...</think> spans actually emitted by the model are separated. Other text stays ordinary output; Copy/export retain the unedited raw message, and no hidden reasoning is inferred.");
-                main.weak("Metrics below are total Q-Core/service metrics when available; separate reasoning-token and reasoning-duration measurements are not exposed.");
-            }
-            let mut regenerate = false;
-            let mut resend_edited: Option<(usize, String)> = None;
-            let transcript_h = (main.available_height() - 230.0).max(240.0);
-            egui::ScrollArea::vertical()
-                .max_height(transcript_h)
-                .stick_to_bottom(true)
-                .show(main, |ui| {
-                if let Some(conversation) = self.conversations.get_mut(self.selected) {
-                    let message_count = conversation.messages.len();
-                    for (index, message) in conversation.messages.iter_mut().enumerate().take(message_count) {
-                        let who = if message.role == "assistant" { "Q-Core" } else { "You" };
-                        let bubble_frame = if message.role == "assistant" {
-                            theme::glass_card()
+        let model_summary = self.loaded_model_summary();
+        let model_telemetry = self.loaded_telemetry();
+        let reasoning_mode = self.mode == Mode::Reasoning;
+
+        // Clean obsidian/amethyst outer container (#0D0B14)
+        egui::Frame::new()
+            .fill(palette::BG_PRIMARY)
+            .corner_radius(egui::CornerRadius::same(12))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                // Header bar (#171320): sidebar toggle, title, real model badge, inspector toggle
+                let header_title = self
+                    .conversations
+                    .get(self.selected)
+                    .map(|c| {
+                        if c.parent_id.is_some() {
+                            format!("{}  (branch)", c.title)
                         } else {
-                            theme::accent_card()
-                        };
-                        bubble_frame.show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(who)
-                                        .strong()
-                                        .size(14.5)
-                                        .color(if message.role == "assistant" {
-                                            theme::CYAN
-                                        } else {
-                                            theme::AMETHYST
-                                        }),
-                                );
-                                if ui.small_button("Copy").clicked() { ui.ctx().copy_text(message.content.clone()); }
-                                if message.role == "assistant" && index + 1 == message_count && !self.worker_active && ui.small_button("Regenerate").clicked() { regenerate = true; }
-                            });
-                            ui.add_space(2.0);
-                            if message.role == "user" {
-                                if ui.add(egui::TextEdit::multiline(&mut message.content).desired_rows(2).desired_width(f32::INFINITY)).changed() {
-                                    self.context_preview_dirty = true;
-                                }
-                                if !self.worker_active && ui.small_button("Resend edited prompt").clicked() {
-                                    resend_edited = Some((index, message.content.clone()));
-                                }
-                            } else if reasoning_mode {
-                                let parsed = parse_emitted_reasoning(&message.content);
-                                if parsed.detected {
-                                    egui::CollapsingHeader::new("Emitted reasoning · literal <think> markers")
-                                        .default_open(true)
-                                        .show(ui, |ui| show_markdown(ui, &parsed.reasoning));
-                                    ui.separator();
-                                    ui.strong("Response");
-                                    show_markdown(ui, &parsed.answer);
-                                } else if self.worker_active
-                                    && index + 1 == message_count
-                                    && let Some(open_pos) = message.content.find("<think>")
-                                {
-                                    let partial_think = &message.content[open_pos + "<think>".len()..];
-                                    egui::CollapsingHeader::new("Streaming emitted reasoning (<think> open)…")
-                                        .default_open(true)
-                                        .show(ui, |ui| show_markdown(ui, partial_think));
-                                } else {
-                                    ui.weak(if self.worker_active {
-                                        "No <think> marker detected yet; streaming raw model output."
-                                    } else {
-                                        "No complete <think>...</think> span was emitted; showing ordinary response unchanged."
-                                    });
-                                    show_markdown(ui, &message.content);
-                                }
+                            c.title.clone()
+                        }
+                    })
+                    .unwrap_or_else(|| "New conversation".into());
+
+                palette::header_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let sb_lbl = if self.sidebar_open { "« Chats" } else { "» Chats" };
+                        if ui
+                            .small_button(RichText::new(sb_lbl).color(palette::TEXT_SECONDARY))
+                            .on_hover_text("Toggle conversation sidebar")
+                            .clicked()
+                        {
+                            self.sidebar_open = !self.sidebar_open;
+                        }
+                        ui.separator();
+                        ui.label(
+                            RichText::new(&header_title)
+                                .strong()
+                                .size(15.0)
+                                .color(palette::TEXT_PRIMARY),
+                        );
+                        ui.add_space(6.0);
+                        if let Some((mid, backend, vram_b)) = &model_summary {
+                            let fam = model_telemetry
+                                .as_ref()
+                                .map(|t| t.family_badge)
+                                .unwrap_or("NATIVE");
+                            let badge_txt = if *vram_b > 0 {
+                                format!(
+                                    "{mid} · {fam} · {backend} ({:.0} MiB)",
+                                    *vram_b as f64 / (1024.0 * 1024.0)
+                                )
                             } else {
-                                show_markdown(ui, &message.content);
+                                format!("{mid} · {fam} · {backend}")
+                            };
+                            theme::pill_badge(ui, &badge_txt, palette::ACCENT_VIOLET);
+                        } else {
+                            theme::pill_badge(ui, "No model loaded", theme::AMBER);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let insp_lbl = if self.inspector_open {
+                                "Hide Inspector"
+                            } else {
+                                "Inspector"
+                            };
+                            if ui
+                                .small_button(RichText::new(insp_lbl).color(theme::CYAN))
+                                .on_hover_text("Toggle Runtime Intelligence Inspector")
+                                .clicked()
+                            {
+                                self.inspector_open = !self.inspector_open;
+                            }
+                            let drawer_lbl = if self.show_model_drawer {
+                                "Hide Models"
+                            } else {
+                                "Models"
+                            };
+                            if ui
+                                .small_button(RichText::new(drawer_lbl).color(palette::TEXT_SECONDARY))
+                                .on_hover_text("Toggle Q-Hub / Local Model Drawer")
+                                .clicked()
+                            {
+                                self.show_model_drawer = !self.show_model_drawer;
                             }
                         });
-                    }
-                }
-            });
-            if let Some((index, edited_text)) = resend_edited {
-                if let Some(conversation) = self.conversations.get_mut(self.selected) { conversation.messages.truncate(index); }
-                self.composer = edited_text;
-                self.begin_chat(ctx, false);
-            } else if regenerate {
-                self.begin_chat(ctx, true);
-            }
-            main.separator();
-            main.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(!self.worker_active, egui::Button::new("Attach text…"))
-                    .on_hover_text("UTF-8 text only; 256 KiB per file, 512 KiB total, at most four files")
-                    .clicked()
-                {
-                    self.choose_text_attachments();
-                }
-                ui.weak("TXT/MD/RST/CSV/JSON/YAML/TOML/XML/HTML/CSS/JS/TS/Rust/Python/log; UTF-8 only.");
-            });
-            if !self.pending_attachments.is_empty() {
-                let mut remove_attachment = None;
-                for (index, attachment) in self.pending_attachments.iter().enumerate() {
-                    main.horizontal(|ui| {
-                        ui.label(format!("{} · {} bytes", attachment.name, attachment.content.len()));
-                        if ui.small_button("Remove").clicked() {
-                            remove_attachment = Some(index);
-                        }
                     });
-                }
-                if let Some(index) = remove_attachment {
-                    self.pending_attachments.remove(index);
-                    self.context_preview_dirty = true;
-                }
-            }
-            let composer_resp = main.add(
-                egui::TextEdit::multiline(&mut self.composer)
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Message Q-Core… (Ctrl+Enter to send • Esc to stop generation)"),
-            );
-            if composer_resp.changed() {
-                self.context_preview_dirty = true;
-            }
-            let ctrl_enter = composer_resp.has_focus()
-                && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
-            if ctrl_enter
-                && !self.worker_active
-                && (!self.composer.trim().is_empty() || !self.pending_attachments.is_empty())
-            {
-                self.begin_chat(ctx, false);
-            }
-            if self.worker_active
-                && self.chat_cancel.is_some()
-                && ctx.input(|i| i.key_pressed(egui::Key::Escape))
-            {
-                if let Some(cancel) = &self.chat_cancel {
-                    cancel.store(true, Ordering::SeqCst);
-                }
-                self.status = "Cancellation requested (Esc); partial output retained.".into();
-            }
-            if self.context_preview_dirty {
-                self.refresh_context_preview();
-            }
-            if let Some(preview) = &self.context_preview {
-                main.label(RichText::new(preview).color(Color32::from_rgb(119, 203, 192)));
-            }
-            main.horizontal(|ui| {
-                if ui.add_enabled(!self.worker_active && (!self.composer.trim().is_empty() || !self.pending_attachments.is_empty()), egui::Button::new("Send")).clicked() { self.begin_chat(ctx, false); }
-                if self.worker_active && self.chat_cancel.is_some() && ui.button("Stop generation").clicked() {
-                    if let Some(cancel) = &self.chat_cancel { cancel.store(true, Ordering::SeqCst); }
-                    self.status = "Cancellation requested; current generated text will be retained.".into();
+                });
+
+                ui.add_space(8.0);
+
+                // Three-region horizontal workspace
+                let mut regenerate = false;
+                let mut resend_edited: Option<(usize, String)> = None;
+                let mut branch_at: Option<usize> = None;
+
+                ui.horizontal_top(|ui| {
+                    // Region 1: Collapsible Left Sidebar (#14111E)
+                    if self.sidebar_open {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(248.0, ui.available_height()),
+                            egui::Layout::top_down(egui::Align::LEFT),
+                            |ui| {
+                                palette::sidebar_frame().show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new("Q-SYNAPSE")
+                                                .strong()
+                                                .size(13.5)
+                                                .color(palette::ACCENT_VIOLET),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .button(
+                                                        RichText::new("+ New Chat")
+                                                            .color(palette::TEXT_PRIMARY),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    self.new_conversation();
+                                                }
+                                            },
+                                        );
+                                    });
+                                    ui.add_space(4.0);
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.search)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text("Search conversations…"),
+                                    );
+                                    ui.add_space(4.0);
+                                    let query = self.search.to_lowercase();
+                                    let list_h = (ui.available_height() - 230.0).clamp(140.0, 420.0);
+                                    egui::ScrollArea::vertical()
+                                        .id_salt("qsynapse_sidebar_scroll")
+                                        .max_height(list_h)
+                                        .show(ui, |ui| {
+                                            for index in (0..self.conversations.len()).rev() {
+                                                let conversation = &self.conversations[index];
+                                                let matches = query.is_empty()
+                                                    || conversation
+                                                        .title
+                                                        .to_lowercase()
+                                                        .contains(&query)
+                                                    || conversation.messages.iter().any(|m| {
+                                                        m.content.to_lowercase().contains(&query)
+                                                    });
+                                                if !matches {
+                                                    continue;
+                                                }
+                                                let active = self.selected == index;
+                                                let lbl = if conversation.parent_id.is_some() {
+                                                    format!("↳ {}", conversation.title)
+                                                } else {
+                                                    conversation.title.clone()
+                                                };
+                                                let frame_bg = if active {
+                                                    palette::BG_USER_BUBBLE
+                                                } else {
+                                                    Color32::TRANSPARENT
+                                                };
+                                                let border = if active {
+                                                    palette::BORDER_VIOLET
+                                                } else {
+                                                    Color32::TRANSPARENT
+                                                };
+                                                egui::Frame::new()
+                                                    .fill(frame_bg)
+                                                    .stroke(egui::Stroke::new(1.0_f32, border))
+                                                    .corner_radius(egui::CornerRadius::same(7))
+                                                    .inner_margin(egui::Margin::symmetric(8, 5))
+                                                    .show(ui, |ui| {
+                                                        if ui
+                                                            .selectable_label(active, lbl)
+                                                            .clicked()
+                                                        {
+                                                            self.selected = index;
+                                                            self.rename_buffer =
+                                                                conversation.title.clone();
+                                                            self.confirm_delete_id = None;
+                                                            self.pending_attachments.clear();
+                                                            self.context_preview_dirty = true;
+                                                            self.follow_stream_bottom = true;
+                                                        }
+                                                    });
+                                            }
+                                        });
+                                    ui.separator();
+                                    if let Some(conversation) =
+                                        self.conversations.get(self.selected).cloned()
+                                    {
+                                        if self.rename_buffer.is_empty() {
+                                            self.rename_buffer = conversation.title.clone();
+                                        }
+                                        ui.horizontal(|ui| {
+                                            ui.add(
+                                                egui::TextEdit::singleline(&mut self.rename_buffer)
+                                                    .desired_width(145.0),
+                                            );
+                                            if ui.small_button("Rename").clicked() {
+                                                let trimmed = self.rename_buffer.trim();
+                                                if !trimmed.is_empty()
+                                                    && let Some(c) =
+                                                        self.conversations.get_mut(self.selected)
+                                                {
+                                                    c.title = trimmed.to_owned();
+                                                    self.save();
+                                                }
+                                            }
+                                        });
+                                        ui.horizontal_wrapped(|ui| {
+                                            if ui.small_button("Duplicate").clicked() {
+                                                let mut dup = conversation.clone();
+                                                dup.id = now_unix()
+                                                    .wrapping_mul(1_000_003)
+                                                    .wrapping_add(self.conversations.len() as u64);
+                                                dup.title.push_str(" (copy)");
+                                                dup.updated_unix = now_unix();
+                                                dup.parent_id = Some(conversation.id);
+                                                self.conversations.push(dup);
+                                                self.selected = self.conversations.len() - 1;
+                                                self.pending_attachments.clear();
+                                                self.context_preview_dirty = true;
+                                                self.save();
+                                            }
+                                            if ui.small_button("Export…").clicked()
+                                                && let Some(path) = rfd::FileDialog::new()
+                                                    .add_filter("JSON", &["json"])
+                                                    .set_file_name("qsynapse-conversation.json")
+                                                    .save_file()
+                                                && let Some(c) =
+                                                    self.conversations.get(self.selected)
+                                            {
+                                                let export = serde_json::to_vec_pretty(c)
+                                                    .and_then(|bytes| {
+                                                        fs::write(path, bytes)
+                                                            .map_err(serde_json::Error::io)
+                                                    });
+                                                if let Err(error) = export {
+                                                    self.status = format!(
+                                                        "Conversation export failed: {error}"
+                                                    );
+                                                }
+                                            }
+                                            // Safe delete with inline confirmation
+                                            if self.confirm_delete_id == Some(conversation.id) {
+                                                if ui
+                                                    .small_button(
+                                                        RichText::new("Confirm Delete")
+                                                            .color(theme::CRIMSON),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    self.conversations.remove(self.selected);
+                                                    self.selected = self.selected.min(
+                                                        self.conversations.len().saturating_sub(1),
+                                                    );
+                                                    self.rename_buffer.clear();
+                                                    self.confirm_delete_id = None;
+                                                    self.pending_attachments.clear();
+                                                    self.context_preview_dirty = true;
+                                                    self.save();
+                                                }
+                                                if ui.small_button("Cancel").clicked() {
+                                                    self.confirm_delete_id = None;
+                                                }
+                                            } else if ui
+                                                .small_button(
+                                                    RichText::new("Delete").color(theme::AMBER),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.confirm_delete_id = Some(conversation.id);
+                                            }
+                                        });
+                                    }
+                                    ui.separator();
+                                    egui::CollapsingHeader::new("Generation settings")
+                                        .default_open(false)
+                                        .show(ui, |ui| {
+                                            ui.label("System prompt");
+                                            let mut changed = ui
+                                                .add(
+                                                    egui::TextEdit::multiline(
+                                                        &mut self.system_prompt,
+                                                    )
+                                                    .desired_rows(2)
+                                                    .desired_width(f32::INFINITY),
+                                                )
+                                                .changed();
+                                            changed |= ui
+                                                .add(
+                                                    egui::Slider::new(
+                                                        &mut self.max_tokens,
+                                                        1..=4096,
+                                                    )
+                                                    .text("Max tokens"),
+                                                )
+                                                .changed();
+                                            ui.add(
+                                                egui::Slider::new(&mut self.temperature, 0.0..=2.0)
+                                                    .text("Temp"),
+                                            );
+                                            ui.add(
+                                                egui::Slider::new(&mut self.top_p, 0.05..=1.0)
+                                                    .text("Top-P"),
+                                            );
+                                            ui.add(
+                                                egui::Slider::new(
+                                                    &mut self.repeat_penalty,
+                                                    1.0..=1.8,
+                                                )
+                                                .text("Repeat"),
+                                            );
+                                            changed |= ui
+                                                .add(
+                                                    egui::Slider::new(
+                                                        &mut self.context_turns,
+                                                        0..=MAX_CONTEXT_HISTORY_TURNS,
+                                                    )
+                                                    .text("Prior turns"),
+                                                )
+                                                .changed();
+                                            if changed {
+                                                self.context_preview_dirty = true;
+                                            }
+                                        });
+                                });
+                            },
+                        );
+                        ui.add_space(10.0);
+                    }
+
+                    // Reserve right inspector width if open
+                    let inspector_reserve = if self.inspector_open { 276.0 } else { 0.0 };
+                    let center_w = (ui.available_width() - inspector_reserve).max(320.0);
+
+                    // Region 2: Spacious Centered Conversation Column
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(center_w, ui.available_height()),
+                        egui::Layout::top_down(egui::Align::LEFT),
+                        |ui| {
+                            let col_max = center_w.min(860.0);
+                            let side_pad = ((center_w - col_max) * 0.5).max(0.0);
+                            let transcript_h = (ui.available_height() - 196.0).max(200.0);
+
+                            let scroll_out = egui::ScrollArea::vertical()
+                                .id_salt("qsynapse_transcript_scroll")
+                                .max_height(transcript_h)
+                                .auto_shrink([false, false])
+                                .stick_to_bottom(self.follow_stream_bottom)
+                                .show(ui, |ui| {
+                                    ui.add_space(8.0);
+                                    let is_empty = self
+                                        .conversations
+                                        .get(self.selected)
+                                        .is_none_or(|c| c.messages.is_empty());
+                                    if is_empty {
+                                        ui.add_space(36.0);
+                                        ui.vertical_centered(|ui| {
+                                            ui.label(
+                                                RichText::new("Quantum Morph Laboratory")
+                                                    .size(22.0)
+                                                    .strong()
+                                                    .color(palette::TEXT_PRIMARY),
+                                            );
+                                            ui.add_space(4.0);
+                                            ui.label(
+                                                RichText::new("Native, local-first conversation backed by Q-Core & QMF v1.")
+                                                    .size(13.5)
+                                                    .color(palette::TEXT_SECONDARY),
+                                            );
+                                            if model_summary.is_none() {
+                                                ui.add_space(8.0);
+                                                ui.label(
+                                                    RichText::new("Select a local QMF model in the Models drawer to begin.")
+                                                        .color(theme::AMBER),
+                                                );
+                                            }
+                                        });
+                                    } else if let Some(conversation) =
+                                        self.conversations.get_mut(self.selected)
+                                    {
+                                        let message_count = conversation.messages.len();
+                                        for (index, message) in conversation
+                                            .messages
+                                            .iter_mut()
+                                            .enumerate()
+                                            .take(message_count)
+                                        {
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(side_pad);
+                                                ui.allocate_ui_with_layout(
+                                                    egui::vec2(col_max, 0.0),
+                                                    egui::Layout::top_down(egui::Align::LEFT),
+                                                    |ui| {
+                                                        if message.role == "user" {
+                                                            // Right-aligned user bubble (#302440)
+                                                            ui.with_layout(
+                                                                egui::Layout::right_to_left(
+                                                                    egui::Align::TOP,
+                                                                ),
+                                                                |ui| {
+                                                                    let max_b =
+                                                                        (col_max * 0.78).max(220.0);
+                                                                    palette::user_bubble_frame()
+                                                                        .show(ui, |ui| {
+                                                                            ui.set_max_width(max_b);
+                                                                            if ui
+                                                                                .add(
+                                                                                    egui::TextEdit::multiline(&mut message.content)
+                                                                                        .frame(false)
+                                                                                        .desired_rows(1)
+                                                                                        .desired_width(max_b - 24.0)
+                                                                                        .text_color(palette::TEXT_PRIMARY),
+                                                                                )
+                                                                                .changed()
+                                                                            {
+                                                                                self.context_preview_dirty = true;
+                                                                            }
+                                                                            ui.horizontal(|ui| {
+                                                                                if !self.worker_active
+                                                                                    && ui.small_button("Resend").clicked()
+                                                                                {
+                                                                                    resend_edited = Some((index, message.content.clone()));
+                                                                                }
+                                                                                if ui.small_button("Branch").on_hover_text("Fork a new conversation from this message").clicked() {
+                                                                                    branch_at = Some(index + 1);
+                                                                                }
+                                                                                if ui.small_button("Copy").clicked() {
+                                                                                    ui.ctx().copy_text(message.content.clone());
+                                                                                }
+                                                                            });
+                                                                        });
+                                                                },
+                                                            );
+                                                        } else {
+                                                            // Open, spacious assistant response
+                                                            palette::assistant_canvas_frame().show(
+                                                                ui,
+                                                                |ui| {
+                                                                    ui.set_max_width(col_max);
+                                                                    let parsed =
+                                                                        parse_emitted_reasoning(
+                                                                            &message.content,
+                                                                        );
+                                                                    let streaming_open = if !parsed
+                                                                        .detected
+                                                                        && self.worker_active
+                                                                        && index + 1 == message_count
+                                                                    {
+                                                                        reasoning::detect_open_streaming_reasoning(
+                                                                            &message.content,
+                                                                        )
+                                                                    } else {
+                                                                        None
+                                                                    };
+
+                                                                    if parsed.detected {
+                                                                        palette::reasoning_frame()
+                                                                            .show(ui, |ui| {
+                                                                                egui::CollapsingHeader::new(
+                                                                                    RichText::new("Thought process · emitted reasoning")
+                                                                                        .color(palette::ACCENT_VIOLET),
+                                                                                )
+                                                                                .id_salt(("reason", index))
+                                                                                .default_open(reasoning_mode)
+                                                                                .show(ui, |ui| {
+                                                                                    show_markdown(ui, &parsed.reasoning);
+                                                                                });
+                                                                            });
+                                                                        ui.add_space(6.0);
+                                                                        show_markdown(
+                                                                            ui,
+                                                                            &parsed.answer,
+                                                                        );
+                                                                    } else if let Some(open) =
+                                                                        streaming_open
+                                                                    {
+                                                                        let lbl = reasoning::reasoning_label(
+                                                                            open.kind,
+                                                                            open.is_open,
+                                                                        );
+                                                                        palette::reasoning_frame()
+                                                                            .show(ui, |ui| {
+                                                                                egui::CollapsingHeader::new(
+                                                                                    RichText::new(lbl)
+                                                                                        .color(theme::CYAN),
+                                                                                )
+                                                                                .id_salt(("reason_live", index))
+                                                                                .default_open(true)
+                                                                                .show(ui, |ui| {
+                                                                                    show_markdown(
+                                                                                        ui,
+                                                                                        &open.reasoning_text,
+                                                                                    );
+                                                                                });
+                                                                            });
+                                                                    } else {
+                                                                        show_markdown(
+                                                                            ui,
+                                                                            &message.content,
+                                                                        );
+                                                                    }
+
+                                                                    ui.add_space(4.0);
+                                                                    ui.horizontal(|ui| {
+                                                                        if ui
+                                                                            .small_button("Copy")
+                                                                            .clicked()
+                                                                        {
+                                                                            ui.ctx().copy_text(
+                                                                                message
+                                                                                    .content
+                                                                                    .clone(),
+                                                                            );
+                                                                        }
+                                                                        if index + 1
+                                                                            == message_count
+                                                                            && !self.worker_active
+                                                                            && ui
+                                                                                .small_button(
+                                                                                    "Regenerate",
+                                                                                )
+                                                                                .clicked()
+                                                                        {
+                                                                            regenerate = true;
+                                                                        }
+                                                                        if ui
+                                                                            .small_button("Branch")
+                                                                            .on_hover_text(
+                                                                                "Fork conversation here",
+                                                                            )
+                                                                            .clicked()
+                                                                        {
+                                                                            branch_at =
+                                                                                Some(index + 1);
+                                                                        }
+                                                                    });
+                                                                },
+                                                            );
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                            ui.add_space(12.0);
+                                        }
+                                    }
+                                });
+
+                            // Respect manual upward scrolling + Return to latest button
+                            let near_bottom = scroll_out.state.offset.y
+                                + scroll_out.inner_rect.height()
+                                + 40.0
+                                >= scroll_out.content_size.y;
+                            if self.follow_stream_bottom && !near_bottom {
+                                self.follow_stream_bottom = false;
+                            } else if near_bottom {
+                                self.follow_stream_bottom = true;
+                            }
+                            if !self.follow_stream_bottom {
+                                ui.vertical_centered(|ui| {
+                                    if ui
+                                        .small_button(
+                                            RichText::new("↓ Return to latest")
+                                                .color(theme::CYAN),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.follow_stream_bottom = true;
+                                    }
+                                });
+                            }
+
+                            // Centered Composer (#191422)
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(side_pad);
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(col_max, 0.0),
+                                    egui::Layout::top_down(egui::Align::LEFT),
+                                    |ui| {
+                                        if !self.pending_attachments.is_empty() {
+                                            let mut remove_att = None;
+                                            ui.horizontal_wrapped(|ui| {
+                                                for (idx, att) in
+                                                    self.pending_attachments.iter().enumerate()
+                                                {
+                                                    theme::pill_badge(
+                                                        ui,
+                                                        &format!(
+                                                            "{} ({} B)",
+                                                            att.name,
+                                                            att.content.len()
+                                                        ),
+                                                        palette::ACCENT_VIOLET,
+                                                    );
+                                                    if ui.small_button("×").clicked() {
+                                                        remove_att = Some(idx);
+                                                    }
+                                                }
+                                            });
+                                            if let Some(idx) = remove_att {
+                                                self.pending_attachments.remove(idx);
+                                                self.context_preview_dirty = true;
+                                            }
+                                            ui.add_space(4.0);
+                                        }
+
+                                        palette::composer_frame().show(ui, |ui| {
+                                            let resp = ui.add(
+                                                egui::TextEdit::multiline(&mut self.composer)
+                                                    .frame(false)
+                                                    .desired_rows(2)
+                                                    .desired_width(f32::INFINITY)
+                                                    .hint_text(
+                                                        "Message Q-Core… (Enter to send • Shift+Enter newline • Esc stop)",
+                                                    ),
+                                            );
+                                            if resp.changed() {
+                                                self.context_preview_dirty = true;
+                                            }
+                                            let send_key = resp.has_focus()
+                                                && ctx.input(|i| {
+                                                    i.key_pressed(egui::Key::Enter)
+                                                        && (i.modifiers.command
+                                                            || !i.modifiers.shift)
+                                                });
+                                            if send_key
+                                                && !self.worker_active
+                                                && (!self.composer.trim().is_empty()
+                                                    || !self.pending_attachments.is_empty())
+                                            {
+                                                self.follow_stream_bottom = true;
+                                                self.begin_chat(ctx, false);
+                                            }
+                                            if self.worker_active
+                                                && self.chat_cancel.is_some()
+                                                && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+                                            {
+                                                if let Some(cancel) = &self.chat_cancel {
+                                                    cancel.store(true, Ordering::SeqCst);
+                                                }
+                                                self.status = "Cancellation requested (Esc); partial output retained.".into();
+                                            }
+
+                                            ui.add_space(4.0);
+                                            ui.horizontal(|ui| {
+                                                if ui
+                                                    .add_enabled(
+                                                        !self.worker_active,
+                                                        egui::Button::new("Attach text…"),
+                                                    )
+                                                    .on_hover_text(
+                                                        "UTF-8 text only; max 4 files / 512 KiB total",
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    self.choose_text_attachments();
+                                                }
+                                                if self.context_preview_dirty {
+                                                    self.refresh_context_preview();
+                                                }
+                                                if let Some(preview) = &self.context_preview {
+                                                    ui.label(
+                                                        RichText::new(preview)
+                                                            .size(11.5)
+                                                            .color(palette::TEXT_DIM),
+                                                    );
+                                                }
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(egui::Align::Center),
+                                                    |ui| {
+                                                        if self.worker_active
+                                                            && self.chat_cancel.is_some()
+                                                        {
+                                                            if ui
+                                                                .button(
+                                                                    RichText::new("Stop")
+                                                                        .color(theme::CRIMSON)
+                                                                        .strong(),
+                                                                )
+                                                                .clicked()
+                                                            {
+                                                                if let Some(cancel) =
+                                                                    &self.chat_cancel
+                                                                {
+                                                                    cancel.store(
+                                                                        true,
+                                                                        Ordering::SeqCst,
+                                                                    );
+                                                                }
+                                                                self.status = "Cancellation requested; partial output retained.".into();
+                                                            }
+                                                        } else if ui
+                                                            .add_enabled(
+                                                                !self.worker_active
+                                                                    && (!self
+                                                                        .composer
+                                                                        .trim()
+                                                                        .is_empty()
+                                                                        || !self
+                                                                            .pending_attachments
+                                                                            .is_empty()),
+                                                                egui::Button::new(
+                                                                    RichText::new("Send")
+                                                                        .color(theme::TEXT_PRIMARY)
+                                                                        .strong(),
+                                                                ),
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            self.follow_stream_bottom = true;
+                                                            self.begin_chat(ctx, false);
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        });
+
+                                        if let Some(metrics) = metrics_for_conversation(
+                                            &self.latest_metrics,
+                                            selected_conversation_id,
+                                        ) {
+                                            ui.label(
+                                                RichText::new(metrics)
+                                                    .size(11.5)
+                                                    .color(Color32::from_rgb(100, 216, 187)),
+                                            );
+                                        } else {
+                                            ui.label(
+                                                RichText::new(&self.status)
+                                                    .size(11.5)
+                                                    .color(palette::TEXT_DIM),
+                                            );
+                                        }
+                                    },
+                                );
+                            });
+                        },
+                    );
+
+                    // Region 3: Collapsible Runtime Intelligence Inspector (measured values only)
+                    if self.inspector_open {
+                        ui.add_space(10.0);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(262.0, ui.available_height()),
+                            egui::Layout::top_down(egui::Align::LEFT),
+                            |ui| {
+                                palette::inspector_frame().show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new("RUNTIME INSPECTOR")
+                                            .strong()
+                                            .size(12.5)
+                                            .color(theme::CYAN),
+                                    );
+                                    ui.separator();
+                                    let row = |ui: &mut egui::Ui, k: &str, v: &str| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(k)
+                                                    .size(11.5)
+                                                    .color(palette::TEXT_DIM),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new(v)
+                                                            .size(11.5)
+                                                            .color(palette::TEXT_PRIMARY),
+                                                    );
+                                                },
+                                            );
+                                        });
+                                    };
+                                    if let Some((mid, backend, vram_b)) = &model_summary {
+                                        row(ui, "Model", mid);
+                                        row(ui, "Backend", backend);
+                                        row(
+                                            ui,
+                                            "Weight VRAM",
+                                            &if *vram_b > 0 {
+                                                format!(
+                                                    "{:.1} MiB",
+                                                    *vram_b as f64 / (1024.0 * 1024.0)
+                                                )
+                                            } else {
+                                                "Unavailable".into()
+                                            },
+                                        );
+                                        if let Some(tel) = &model_telemetry {
+                                            row(ui, "Architecture", tel.family_badge);
+                                            if tel.family_badge == "GEMMA 4" {
+                                                ui.add_space(4.0);
+                                                ui.colored_label(
+                                                    theme::AMBER,
+                                                    "PLE residency note: Gemma 4 embed_tokens_per_layer stays CPU-resident while decoder & LM head run on GPU.",
+                                                );
+                                            }
+                                            if let Some(moe) = &tel.sparse_moe {
+                                                row(
+                                                    ui,
+                                                    "MoE Cache Hit",
+                                                    &format!(
+                                                        "{:.1}%",
+                                                        moe.expert_cache_hit_rate * 100.0
+                                                    ),
+                                                );
+                                            }
+                                        }
+                                    } else {
+                                        row(ui, "Model", "None loaded");
+                                        row(ui, "Backend", "Unavailable");
+                                        row(ui, "Weight VRAM", "Unavailable");
+                                    }
+                                    row(
+                                        ui,
+                                        "KV Cache",
+                                        if self.use_int8_kv { "INT8" } else { "FP32" },
+                                    );
+                                    row(
+                                        ui,
+                                        "Context limit",
+                                        &self
+                                            .context_limit
+                                            .map(|c| c.to_string())
+                                            .unwrap_or_else(|| "Unavailable".into()),
+                                    );
+                                    ui.separator();
+                                    ui.label(
+                                        RichText::new("Latest measured telemetry")
+                                            .size(11.5)
+                                            .color(palette::TEXT_SECONDARY),
+                                    );
+                                    if let Some(metrics) = metrics_for_conversation(
+                                        &self.latest_metrics,
+                                        selected_conversation_id,
+                                    ) {
+                                        ui.label(
+                                            RichText::new(metrics)
+                                                .size(11.5)
+                                                .color(Color32::from_rgb(100, 216, 187)),
+                                        );
+                                    } else {
+                                        ui.weak("Unavailable until a turn completes.");
+                                    }
+                                });
+                            },
+                        );
+                    }
+                });
+
+                if let Some(end) = branch_at {
+                    self.branch_conversation(self.selected, end);
+                } else if let Some((index, edited_text)) = resend_edited {
+                    if let Some(conversation) = self.conversations.get_mut(self.selected) {
+                        conversation.messages.truncate(index);
+                    }
+                    self.composer = edited_text;
+                    self.follow_stream_bottom = true;
+                    self.begin_chat(ctx, false);
+                } else if regenerate {
+                    self.follow_stream_bottom = true;
+                    self.begin_chat(ctx, true);
                 }
             });
-            if let Some(metrics) = metrics_for_conversation(&self.latest_metrics, selected_conversation_id) {
-                main.label(RichText::new(metrics).color(Color32::from_rgb(100, 216, 187)));
-            }
-            main.label(RichText::new(&self.status).color(Color32::from_rgb(144, 156, 188)));
-        });
     }
 }
 
@@ -4665,6 +5335,7 @@ mod tests {
             title: "Test".into(),
             updated_unix: now_unix(),
             messages: vec![ChatMessage::new("user", "persist me")],
+            parent_id: None,
         };
         fs::write(&path, serde_json::to_vec(&vec![expected.clone()]).unwrap()).unwrap();
         let loaded = load_conversations(&path);

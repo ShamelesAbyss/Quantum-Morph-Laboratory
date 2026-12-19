@@ -28,7 +28,9 @@ qml-runtime = { path = "../qml-runtime" }
 qml-serve = { path = "../qml-serve" }
 qml-scope = { path = "../qml-scope" }
 qml-tokenizer = { path = "../qml-tokenizer" }
+qml-update = { path = "../qml-update" }
 rfd = "0.15"
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

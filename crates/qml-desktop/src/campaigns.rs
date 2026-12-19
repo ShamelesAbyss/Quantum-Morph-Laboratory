@@ -347,7 +347,7 @@ impl CampaignUi {
         out
     }
 
-    fn is_running(&self) -> bool {
+    pub fn is_running(&self) -> bool {
         self.runner.as_ref().is_some_and(CampaignRunner::is_running)
     }
 

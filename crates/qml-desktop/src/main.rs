@@ -6,6 +6,7 @@ mod diagnostics;
 mod frame_stats;
 mod prism;
 mod qsynapse;
+mod qupdate_ui;
 mod scribe;
 mod scribe_run;
 mod state;
@@ -254,6 +255,7 @@ pub struct QmlDesktopApp {
     pub infer_stats: Option<(usize, f64, f64)>,
     pub infer_fidelity: Option<qml_runtime::InferenceComparison>,
     pub qsynapse: qsynapse::QSynapseState,
+    pub qupdate: qupdate_ui::QUpdateUi,
     pub campaigns: campaigns::CampaignUi,
 
     // Q-Behavior Observatory state
@@ -420,6 +422,7 @@ impl QmlDesktopApp {
             infer_stats: None,
             infer_fidelity: None,
             qsynapse: qsynapse::QSynapseState::default(),
+            qupdate: qupdate_ui::QUpdateUi::default(),
             campaigns: campaigns::CampaignUi::default(),
 
             behavior_intervention_layer: 0,
@@ -1749,6 +1752,7 @@ impl eframe::App for QmlDesktopApp {
             }
         }
 
+        self.qupdate.poll(ctx);
         // Top laboratory header, breadcrumbs & live telemetry strip (hidden in Q-Core Zen mode)
         if !self.qcore_zen_mode {
             egui::TopBottomPanel::top("qml_top_bar")
@@ -1790,6 +1794,21 @@ impl eframe::App for QmlDesktopApp {
                             &qml_core::release::identity_label(),
                             theme::ULTRAVIOLET,
                         );
+                        if let Some((badge, col)) = self.qupdate.has_attention_badge() {
+                            if ui
+                                .small_button(RichText::new(badge).color(col).strong())
+                                .on_hover_text("Open Q-Update lifecycle panel")
+                                .clicked()
+                            {
+                                self.qupdate.panel_open = true;
+                            }
+                        } else if ui
+                            .small_button(RichText::new("Updates").color(theme::TEXT_MUTED))
+                            .on_hover_text("Check for official QML updates (Q-Update)")
+                            .clicked()
+                        {
+                            self.qupdate.panel_open = true;
+                        }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let gpu_label = self
@@ -1814,6 +1833,15 @@ impl eframe::App for QmlDesktopApp {
                     });
                 });
         }
+        self.qupdate.show_banner(ctx);
+        let serving_active = self.qsynapse.is_serving();
+        self.qupdate.show_window(
+            ctx,
+            self.qsynapse.is_generating(),
+            self.is_busy(),
+            self.campaigns.is_running(),
+            serving_active,
+        );
 
         // Bottom live status bar & active worker cancel control
         egui::TopBottomPanel::bottom("qml_status_bar")
@@ -2184,6 +2212,7 @@ fn main() -> eframe::Result<()> {
         }
     }
     install_crash_logger();
+    qml_update::emit_startup_health_marker_if_requested(qml_core::release::VERSION);
     append_log_line(
         "INFO",
         &format!(
